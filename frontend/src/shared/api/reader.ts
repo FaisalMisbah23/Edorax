@@ -10,6 +10,16 @@ import type { SyllabusModule } from "./syllabus";
 
 export type ReaderChapterLink = { slug: string; title: string; moduleOrder: number; order: number };
 
+export type ReaderHighlight = {
+  id: string;
+  color: "YELLOW" | "GREEN" | "BLUE" | "PINK";
+  quote: string;
+  prefix: string | null;
+  suffix: string | null;
+  occurrence: number;
+  note: string | null;
+};
+
 export type ChapterReaderContent = {
   /** Raw MDX (compiled when available). The web app renders it. */
   source: string;
@@ -24,11 +34,16 @@ export type ChapterReaderContent = {
   recap: { checks: string; open: string; next: string };
   streakMilestone: StreakMilestone | null;
   headingNotes: Record<string, string>;
+  highlights: ReaderHighlight[];
   predictGate: boolean;
   predictRevealed: boolean;
   helpThread: HelpThreadView | null;
   /** True when the learner finished more than half of the course, moved on, and has neither rated nor dismissed the prompt. */
   promptCourseRating?: boolean;
+  /** The learner's own course rating, so the lesson page can offer to change it. Null when none yet. */
+  myCourseRating?: { rating: number; review: string | null } | null;
+  /** True once the learner is past halfway, so the lesson page offers the rating button. */
+  canRateCourse?: boolean;
 };
 
 export type ChapterReaderView = {

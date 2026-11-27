@@ -1,10 +1,25 @@
 import { z } from "zod";
+import { CERTIFICATE_TEMPLATE_IDS } from "../shared/lib/certificates.js";
 import { COURSE_CATEGORIES } from "../shared/domain/enums.js";
 import { isSafeAssetUrl } from "../shared/lib/asset-url.js";
 import { VARIANT_ASSIGNMENTS } from "../shared/lib/course-tracks.js";
+import { AI_GRADING_MODELS } from "../shared/lib/ai-grading.js";
+import { ANNOUNCEMENT_LIMITS } from "../shared/api/course-announcements.js";
 import { id, params } from "./common.js";
 
 export const courseIdParams = params("courseId");
+
+// Course announcements: a message from an instructor to everyone enrolled in a course.
+const announcementFields = {
+  title: z.string().trim().min(1, "Add a title.").max(ANNOUNCEMENT_LIMITS.title),
+  message: z.string().trim().min(1, "Write the message.").max(ANNOUNCEMENT_LIMITS.message),
+  steps: z.array(z.string().trim().min(1).max(ANNOUNCEMENT_LIMITS.step)).max(ANNOUNCEMENT_LIMITS.steps).default([]),
+  images: z.array(z.string().trim().max(500).refine(isSafeAssetUrl, "Use an uploaded screenshot.")).max(ANNOUNCEMENT_LIMITS.images).default([]),
+  ctaLabel: z.string().trim().min(1, "Name the button.").max(ANNOUNCEMENT_LIMITS.ctaLabel),
+  ctaPath: z.string().trim().max(300).refine((value) => value.startsWith("/") && isSafeAssetUrl(value), "Use a path inside the app, such as /courses/your-course."),
+};
+export const announcementDraftBody = z.object(announcementFields);
+export const announcementSendBody = z.object({ ...announcementFields, expectedRecipientCount: z.number().int().min(0) });
 export const approveCourseZipUpdateBody = z.object({ previewId: id, confirm: z.literal(true) });
 export const courseSlugParams = params("courseSlug");
 export const courseCouponParams = z.object({ courseId: id, couponId: id });
@@ -63,8 +78,11 @@ export const courseSettingsBody = z.object({
   subcategory: z.string().trim().max(80).nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
   sequential: z.boolean(),
-  /** Text open questions grade with the learner's OpenRouter key instead of the mentor queue. */
-  autoGradeOpenQuestions: z.boolean(),
+  /**
+   * Older screens still send this. It only takes effect when it differs from what applies
+   * to the course today; the AI grading page is where it is set now.
+   */
+  autoGradeOpenQuestions: z.boolean().optional(),
   // How learners get a variant in a course family. Optional; omitted leaves it as it is.
   variantAssignment: z.enum(VARIANT_ASSIGNMENTS).optional(),
   pricingType: z.enum(["FREE", "PAID"]),
@@ -72,6 +90,9 @@ export const courseSettingsBody = z.object({
   currency: z.string().trim().length(3),
 });
 export type CourseSettingsBody = z.infer<typeof courseSettingsBody>;
+
+export const courseCertificateTemplateBody = z.object({ template: z.enum(CERTIFICATE_TEMPLATE_IDS) });
+export type CourseCertificateTemplateBody = z.infer<typeof courseCertificateTemplateBody>;
 
 const moduleTitle = z.string().trim().min(1).max(120);
 export const createModuleBody = z.object({ title: moduleTitle });
@@ -101,7 +122,9 @@ export const assignByEmailsBody = z.object({ emails: z.string().min(1).max(20_00
 
 export const reportsQuery = z.object({ chapterId: z.string().optional() });
 
-export const reviewQueueQuery = z.object({ courseId: z.string().optional() });
+export const reviewQueueQuery = z.object({ courseId: z.string().optional(), learnerId: z.string().max(64).optional() });
+
+export const nudgeManyBody = z.object({ enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(300) });
 export const submitReviewBody = z.object({
   verdict: z.enum(["APPROVED", "NEEDS_REVISION"]),
   feedback: z.string().min(1, "Feedback is required — the mentee sees this verbatim.").max(5000),
@@ -109,11 +132,56 @@ export const submitReviewBody = z.object({
 });
 export type SubmitReviewBody = z.infer<typeof submitReviewBody>;
 
+export const acceptAiDraftsBody = z.object({
+  responseIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+});
+
+export const threadIdParams = z.object({ threadId: z.string().min(1).max(64) });
+
+export const threadFeedbackBody = z.object({
+  scope: z.enum(["COURSE", "PLATFORM"]).nullable(),
+  note: z.string().trim().max(600).nullable().optional(),
+});
+
+const aiGradingModel = z.enum(AI_GRADING_MODELS);
+export const aiGradingBody = z
+  .object({
+    defaults: z.object({ reviewDraft: z.boolean(), instantGrading: z.boolean(), model: aiGradingModel }).partial().strict().optional(),
+    courses: z
+      .array(
+        z
+          .object({
+            courseId: id,
+            reviewDraft: z.boolean().nullable().optional(),
+            instantGrading: z.boolean().nullable().optional(),
+            model: aiGradingModel.nullable().optional(),
+          })
+          .strict()
+      )
+      .max(500)
+      .optional(),
+  })
+  .strict();
+export type AiGradingBody = z.infer<typeof aiGradingBody>;
+
+export const bulkCourseSettingsBody = z
+  .object({
+    courseIds: z.array(id).min(1).max(500),
+    sequential: z.boolean().optional(),
+    integritySnapshots: z.boolean().optional(),
+    reviewDraft: z.boolean().nullable().optional(),
+    instantGrading: z.boolean().nullable().optional(),
+    model: aiGradingModel.nullable().optional(),
+  })
+  .strict();
+export type BulkCourseSettingsBody = z.infer<typeof bulkCourseSettingsBody>;
+
 export const helpInboxQuery = z.object({
   courseId: z.string().optional(),
   status: z.enum(["open", "resolved", "all"]).optional(),
   /** "reports" narrows the inbox to lesson reports; "questions" hides them. */
   kind: z.enum(["all", "questions", "reports"]).optional(),
+  learnerId: z.string().max(64).optional(),
 });
 export type HelpInboxQuery = z.infer<typeof helpInboxQuery>;
 

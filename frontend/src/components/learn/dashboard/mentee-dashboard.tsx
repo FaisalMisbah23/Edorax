@@ -16,11 +16,14 @@ import { Progress, ProgressLabel } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { helpUiCopy } from "@/shared/lib/help-ui-copy";
 import { formatStudyAmount } from "@/lib/format-study-duration";
+import { CourseCertificateLink } from "@/components/learn/course-certificate-link";
 import { WeeklyGoalEditor } from "@/components/learn/dashboard/weekly-goal-editor";
 import { WeeklyQuests } from "@/components/learn/dashboard/weekly-quests";
+import { LeagueGoalCard } from "@/components/learn/dashboard/league-goal-card";
 import { CourseStageLine, LearningMomentum } from "@/components/learn/dashboard/gamification";
 import { showsGameElements } from "@/lib/gamification";
 import { MascotStill } from "@/components/mascot/mascot-tip";
+import { CourseCover } from "@/components/learn/course-cover";
 import type {
   DashboardAction,
   DashboardCourse,
@@ -386,6 +389,8 @@ function CourseCard({ course, featured }: { course: DashboardCourse; featured: b
   return (
     <article className={cn("overflow-hidden rounded-2xl border bg-card transition-shadow duration-200  focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none", featured && "border-primary/40")}>
       {featured ? <p className="border-b border-border bg-muted px-4 py-3 text-sm font-medium">{course.state === "IN_PROGRESS" ? "Continue where you left off" : "Your next step"}</p> : null}
+      {/* The course picture, or a flat Edorax cover when the course has none, as in the catalog. */}
+      <CourseCover coverUrl={course.coverUrl} title={course.title} aspect="banner" className="rounded-none" />
       <div className="flex min-h-24 items-stretch border-b bg-muted/30">
         <div className="min-w-0 flex-1 p-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -420,6 +425,7 @@ function CourseCard({ course, featured }: { course: DashboardCourse; featured: b
           >
             {course.actionLabel}
           </Link>
+          {course.state === "COMPLETED" ? <CourseCertificateLink courseSlug={course.slug} /> : null}
           <Link href={course.overviewHref} className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Course overview</Link>
         </div>
       </div>
@@ -490,6 +496,7 @@ export function MenteeDashboard({ model }: { model: MenteeDashboardViewModel }) 
       ) : (
         <div className="mt-6 space-y-6">
           <WeeklyQuests />
+          <LeagueGoalCard view={model.leaderboard} />
           {model.activity.runningSession ? <ResumeBanner session={model.activity.runningSession} /> : null}
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
             {model.primaryCourse ? <ContinueLearning course={model.primaryCourse} /> : null}

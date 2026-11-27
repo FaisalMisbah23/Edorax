@@ -12,13 +12,19 @@ import * as enrollments from "../services/teach/enrollments.js";
 import * as reports from "../services/teach/reports.js";
 import * as reviews from "../services/teach/reviews.js";
 import * as helpInbox from "../services/teach/help-inbox.js";
+import * as feedback from "../services/teach/feedback.js";
+import * as aiGrading from "../services/teach/ai-grading.js";
+import * as helpReplyDraft from "../services/teach/ai/help-reply-draft.js";
 import * as courseTeam from "../services/teach/course-team.js";
+import * as announcements from "../services/teach/announcements.js";
 import type {
   ChapterSettingsBody,
-  CourseSettingsBody,
+  CourseCertificateTemplateBody, CourseSettingsBody,
   CreateChapterBody,
   CreateCourseBody,
   HelpInboxQuery,
+  AiGradingBody,
+  BulkCourseSettingsBody,
   MoveDirection,
   SubmitReviewBody,
   courseInstructorInviteBody,
@@ -78,6 +84,22 @@ export async function getCourseTeam(req: Request, res: Response) {
   ok(res, await courseTeam.loadCourseTeam(req.user!, param(req, "courseSlug")));
 }
 
+export async function previewAnnouncement(req: Request, res: Response) {
+  ok(res, await announcements.previewAnnouncement(req.user!, param(req, "courseId"), req.body));
+}
+
+export async function sendTestAnnouncement(req: Request, res: Response) {
+  ok(res, await announcements.sendTestAnnouncement(req.user!, param(req, "courseId"), req.body));
+}
+
+export async function sendAnnouncement(req: Request, res: Response) {
+  created(res, await announcements.sendAnnouncement(req.user!, param(req, "courseId"), req.body));
+}
+
+export async function listAnnouncements(req: Request, res: Response) {
+  ok(res, await announcements.listAnnouncements(req.user!, param(req, "courseId")));
+}
+
 export async function inviteCourseInstructor(req: Request, res: Response) {
   created(res, await courseTeam.inviteCourseInstructor(req.user!, param(req, "courseId"), req.body as typeof courseInstructorInviteBody._output));
 }
@@ -99,6 +121,12 @@ export async function revokeCourseInstructorInvite(req: Request, res: Response) 
 // PATCH /api/v1/teach/courses/:courseId/settings
 export async function updateCourseSettings(req: Request, res: Response) {
   await courses.updateCourseSettings(req.user!, param(req, "courseId"), req.body as CourseSettingsBody);
+  noContent(res);
+}
+
+// PUT /api/v1/teach/courses/:courseId/certificate-template
+export async function setCourseCertificateTemplate(req: Request, res: Response) {
+  await courses.setCourseCertificateTemplate(req.user!, param(req, "courseId"), req.body as CourseCertificateTemplateBody);
   noContent(res);
 }
 
@@ -185,6 +213,13 @@ export async function removeChapter(req: Request, res: Response) {
   noContent(res);
 }
 
+// GET /api/v1/teach/mentees?courseId=
+export async function listAllMentees(req: Request, res: Response) {
+  const courseId = typeof req.query.courseId === "string" && req.query.courseId.trim() ? req.query.courseId.trim().slice(0, 64) : null;
+  const learnerId = typeof req.query.learnerId === "string" && req.query.learnerId.trim() ? req.query.learnerId.trim().slice(0, 64) : null;
+  ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId));
+}
+
 // GET /api/v1/teach/courses/:courseSlug/mentees
 export async function listMentees(req: Request, res: Response) {
   ok(res, await mentees.loadCourseMentees(req.user!, param(req, "courseSlug")));
@@ -245,8 +280,14 @@ export async function getCourseActivity(req: Request, res: Response) {
 
 // GET /api/v1/teach/review?courseId=
 export async function getReviewQueue(req: Request, res: Response) {
-  const { courseId } = req.query as { courseId?: string };
-  ok(res, await reviews.loadReviewQueue(req.user!, courseId));
+  const { courseId, learnerId } = req.query as { courseId?: string; learnerId?: string };
+  ok(res, await reviews.loadReviewQueue(req.user!, courseId, learnerId));
+}
+
+// GET /api/v1/teach/review/reviewed
+export async function getReviewedAnswers(req: Request, res: Response) {
+  const { courseId, learnerId } = req.query as { courseId?: string; learnerId?: string };
+  ok(res, await reviews.loadReviewedAnswers(req.user!, courseId, learnerId));
 }
 
 // GET /api/v1/teach/review/:responseId
@@ -261,11 +302,66 @@ export async function submitReview(req: Request, res: Response) {
 }
 
 // POST /api/v1/teach/review/:responseId/ai-draft
+// POST /api/v1/teach/review/:responseId/archive
+export async function archiveResponse(req: Request, res: Response) {
+  await reviews.archiveResponse(req.user!, param(req, "responseId"));
+  noContent(res);
+}
+
+// POST /api/v1/teach/review/:responseId/accept-ai-draft
+export async function acceptAiDraft(req: Request, res: Response) {
+  await reviews.acceptAiDraft(req.user!, param(req, "responseId"));
+  noContent(res);
+}
+
 export async function generateAiReviewDraft(req: Request, res: Response) {
   ok(res, await reviews.generateAiReviewDraft(req.user!, param(req, "responseId")));
 }
 
 // GET /api/v1/teach/help/threads?courseId=&status=
+// POST /api/v1/teach/enrollments/nudge
+export async function nudgeMany(req: Request, res: Response) {
+  ok(res, await enrollments.nudgeMany(req.user!, (req.body as { enrollmentIds: string[] }).enrollmentIds));
+}
+
+// POST /api/v1/teach/review/accept-ai-drafts
+export async function acceptAiDrafts(req: Request, res: Response) {
+  ok(res, await reviews.acceptAiDrafts(req.user!, (req.body as { responseIds: string[] }).responseIds));
+}
+
+// POST /api/v1/teach/help/threads/:threadId/ai-draft
+export async function draftHelpReply(req: Request, res: Response) {
+  ok(res, await helpReplyDraft.draftHelpReply(req.user!, param(req, "threadId")));
+}
+
+// GET and PUT /api/v1/teach/help/threads/:threadId/feedback
+export async function getThreadFeedback(req: Request, res: Response) {
+  ok(res, await feedback.loadThreadFeedback(req.user!, param(req, "threadId")));
+}
+export async function setThreadFeedback(req: Request, res: Response) {
+  ok(res, await feedback.setThreadFeedback(req.user!, param(req, "threadId"), req.body as { scope: "COURSE" | "PLATFORM" | null; note?: string | null }));
+}
+
+// GET /api/v1/teach/ai-grading
+export async function getAiGrading(req: Request, res: Response) {
+  ok(res, await aiGrading.loadAiGrading(req.user!));
+}
+
+// PUT /api/v1/teach/ai-grading
+export async function updateAiGrading(req: Request, res: Response) {
+  ok(res, await aiGrading.updateAiGrading(req.user!, req.body as AiGradingBody));
+}
+
+// PUT /api/v1/teach/courses/bulk-settings
+export async function updateCoursesInBulk(req: Request, res: Response) {
+  ok(res, await aiGrading.updateCoursesInBulk(req.user!, req.body as BulkCourseSettingsBody));
+}
+
+// GET /api/v1/teach/feedback
+export async function getFeedback(req: Request, res: Response) {
+  ok(res, await feedback.loadFeedback(req.user!));
+}
+
 export async function getHelpInbox(req: Request, res: Response) {
   ok(res, await helpInbox.loadMentorHelpInbox(req.user!, req.query as HelpInboxQuery));
 }

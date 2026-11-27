@@ -52,6 +52,8 @@ export const MDX_COMPONENT_NAMES = [
   "TraceRequest",
   "TraceStep",
   "InteractiveCanvas",
+  "HtmlPreview",
+  "RunnableJs",
   "Lab",
   "EcosystemGallery",
   "GoDeeper",

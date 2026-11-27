@@ -40,6 +40,14 @@ const schema = z.object({
   CORS_ORIGINS: commaList,
 
   AUTH_RESEND_KEY: optionalString,
+
+  /**
+   * Sign in with Google. Both must be set to turn it on; the API boots without them and the
+   * button stays hidden. In Google Cloud, add `${APP_URL}/api/v1/auth/google/callback` as an
+   * authorized redirect URI of the OAuth client.
+   */
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
   EMAIL_FROM: z.string().default("buildment <onboarding@resend.dev>"),
   ADMIN_NOTIFY_EMAIL: commaList,
 
@@ -97,6 +105,25 @@ const schema = z.object({
   LEARNER_QA_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(80),
   /** Questions the whole platform may answer per UTC day, the cap on the Anthropic bill. */
   LEARNER_QA_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(500),
+  /**
+   * Open questions written from a learner's earlier answers (`personalize: true`) use the
+   * learner's own AI key. This caps how many prompts one learner can have written per UTC
+   * day; past the cap, or without a key, the learner sees the authored question.
+   */
+  PERSONALIZED_PROMPT_DAILY_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
+  /**
+   * The home page's live AI demo (services/ai/home-demo): preset questions only, answers cached,
+   * a daily cap on model calls and a saved answer on any problem. On whenever ANTHROPIC_API_KEY is
+   * set; HOME_AI_DEMO_ENABLED=false turns it off and the page then shows the saved answers.
+   */
+  HOME_AI_DEMO_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  /** Model calls the demo may make per UTC day, across all visitors. */
+  HOME_AI_DEMO_DAILY_LIMIT: z.coerce.number().int().min(0).max(5_000).default(100),
+  /** How long one generated answer is reused for every visitor who picks the same question. */
+  HOME_AI_DEMO_CACHE_MINUTES: z.coerce.number().int().min(1).max(10_080).default(60),
 
   /**
    * Capstone checker (docs/16-capstone-checker-and-certificates.mdx): automated checks plus an AI
@@ -117,6 +144,23 @@ const schema = z.object({
   CAPSTONE_LEARNER_DAILY_LIMIT: z.coerce.number().int().min(1).max(50).default(3),
   /** AI grades the whole platform may run per UTC day, the cap on the Anthropic bill. */
   CAPSTONE_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(10_000).default(150),
+  /**
+   * Automatic first-pass reviews: every pending open answer gets an AI draft (feedback,
+   * verdict, score) on the platform's ANTHROPIC_API_KEY, and the mentor approves or edits it.
+   * Nothing reaches the learner until a mentor sends it. AI_REVIEW_AUTO_DRAFT=false turns it off.
+   */
+  AI_REVIEW_AUTO_DRAFT: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  AI_REVIEW_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
+  /**
+   * Suggested replies to learner questions. These are few and need the whole course in view
+   * (links, which chapter covers what), so they run on a stronger model than the bulk reviews.
+   */
+  HELP_REPLY_MODEL: z.string().trim().min(1).default("claude-sonnet-5-5"),
+  /** Drafts the whole platform may make per UTC day, the cap on the Anthropic bill. */
+  AI_REVIEW_DAILY_LIMIT: z.coerce.number().int().min(1).max(20_000).default(1_000),
   /** Optional fine-grained GitHub token, public read only. Without it the API allows 60 calls an hour, about 12 checks. */
   GITHUB_TOKEN: optionalString,
   /** Edorax's LinkedIn company id for Add to profile; without it LinkedIn gets the name "Edorax" as text. */
@@ -158,6 +202,14 @@ const schema = z.object({
     .optional()
     .transform((value) => value !== "false"),
   GAMIFICATION_LEADERBOARDS: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  GAMIFICATION_LEAGUE_TIERS: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  GAMIFICATION_RECOVERY: z
     .string()
     .optional()
     .transform((value) => value !== "false"),
@@ -225,7 +277,12 @@ export const rateLimitsEnabled = !(env.DISABLE_RATE_LIMITS && !isProduction);
 export const isTest = env.NODE_ENV === "test";
 /** Chapter questions need both the switch and a key; either missing hides the feature. */
 export const learnerQaAvailable = env.LEARNER_QA_ENABLED && Boolean(env.ANTHROPIC_API_KEY);
+
+export const homeAiDemoAvailable = env.HOME_AI_DEMO_ENABLED && Boolean(env.ANTHROPIC_API_KEY);
 /** Capstone AI checks need both the switch and the key; automated checks never run without them either. */
 export const capstoneCheckAvailable = env.CAPSTONE_CHECK_ENABLED && Boolean(env.ANTHROPIC_API_KEY);
 /** Paid course Polar checkout needs the org token and the webhook secret. */
 export const polarPaymentsConfigured = Boolean(env.POLAR_ACCESS_TOKEN && env.POLAR_WEBHOOK_SECRET);
+
+/** Automatic AI first-pass reviews for open answers, on the platform key. */
+export const aiReviewAutoDraftAvailable = env.AI_REVIEW_AUTO_DRAFT && Boolean(env.ANTHROPIC_API_KEY);

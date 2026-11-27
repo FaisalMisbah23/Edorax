@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Award, BookOpenText, CircleHelp, Coins, Compass, Flame, Home, Star, Trophy, TrendingUp, User, type LucideIcon } from "lucide-react";
+import { StreakPopover } from "@/components/learn/streak-popover";
+import { Award, BookOpenText, Building2,CircleHelp, Coins, Compass, Flame, GraduationCap, Highlighter, Home, Star, Trophy, TrendingUp, User, type LucideIcon } from "lucide-react";
 import { WorkspaceAccountMenu } from "@/components/workspace/workspace-account-menu";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,8 @@ function LearnerStatStrip({ stats }: { stats: LearnerStats }) {
   return (
     <div className="sticky top-16 z-30 flex items-center justify-end gap-x-4 gap-y-1 overflow-x-auto border-b border-border bg-card/80 px-4 py-2 text-sm backdrop-blur lg:top-0 lg:px-6">
       {items.map((item) => {
+        // The streak opens a small card with the last 7 days; the other badges are plain links.
+        if (item.label === "day streak") return <StreakPopover key={item.label} streak={stats.streak} />;
         const Icon = item.icon;
         return (
           <Link
@@ -73,15 +76,21 @@ export function MenteeWorkspaceShell({
   assignedCourses,
   openHelpRequests,
   pendingReviews,
+  classCount = 0,
+  organizationCount = 0,
   signOutAction,
   stats,
 }: {
   children: ReactNode;
-  user: { name?: string | null; email?: string | null; role?: string };
+  user: { name?: string | null; email?: string | null; image?: string | null; role?: string };
   instructorAccess: InstructorAccessView;
   assignedCourses: number;
   openHelpRequests: number;
   pendingReviews: number;
+  /** How many classes the learner is in. The "My classes" link only shows when this is above zero. */
+  classCount?: number;
+  /** How many organisations the person belongs to. The "Organisations" link only shows when this is above zero. */
+  organizationCount?: number;
   signOutAction: () => Promise<void>;
   stats?: LearnerStats;
 }) {
@@ -144,14 +153,35 @@ export function MenteeWorkspaceShell({
     active: pathname === "/my-courses",
     count: assignedCourses,
   };
+  const myClasses: LearnerNavItem = {
+    label: "My classes",
+    href: "/my-classes",
+    icon: GraduationCap,
+    active: pathname.startsWith("/my-classes"),
+    count: classCount,
+  };
+  const organizations: LearnerNavItem = {
+    label: "Organisations",
+    href: "/organizations",
+    icon: Building2,
+    active: pathname.startsWith("/organizations"),
+    count: organizationCount,
+  };
   const profile: LearnerNavItem = {
     label: "Profile",
     href: "/profile",
     icon: User,
     active: pathname === "/profile",
   };
+  const certificates: LearnerNavItem = {
+    label: "Certificates",
+    href: "/certificates",
+    icon: Award,
+    active: pathname.startsWith("/certificates"),
+  };
   const youItems: LearnerNavItem[] = [
     { label: "Progress", href: "/progress", icon: TrendingUp, active: pathname === "/progress" },
+    { label: "Highlights and notes", href: "/highlights", icon: Highlighter, active: pathname === "/highlights" },
     { label: "Leaderboard", mobileLabel: "Ranks", href: "/leaderboard", icon: Trophy, active: pathname === "/leaderboard" },
     {
       label: helpUiCopy.learnerNav,
@@ -165,7 +195,7 @@ export function MenteeWorkspaceShell({
   const sidebarGroups: { label?: string; items: LearnerNavItem[] }[] = [
     { items: [home] },
     { label: "Learn", items: areaItems },
-    { label: "You", items: [myLearning, youItems[0]!, profile, ...youItems.slice(1)] },
+    { label: "You", items: [myLearning, ...(classCount > 0 ? [myClasses] : []), ...(organizationCount > 0 ? [organizations] : []), youItems[0]!, profile, certificates, ...youItems.slice(1)] },
   ];
   // Five slots on a phone: the areas share one "Learn" tab that opens the hub, and the hub's tabs switch between them.
   const mobileItems: LearnerNavItem[] = [

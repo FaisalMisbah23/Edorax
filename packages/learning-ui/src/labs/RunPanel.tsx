@@ -1,14 +1,14 @@
 "use client";
 
-// The lab's right-hand test rail: brief, scenarios, live numbers and verification
-// checks. On smaller boards it drops below the canvas, but keeps the same readable
-// single-column hierarchy. Every check shows its target before a run and its
-// measurement plus an actionable explanation afterwards.
+// The system design lab's tests: brief, scenarios, live numbers and verification
+// checks. Where the panel sits (edge tab, bottom sheet, drawer, column) is the shared
+// TestsDock, the same one the networking labs use. Every check shows its target
+// before a run and its measurement plus an actionable explanation afterwards.
 
 import type { ChallengeReport, CheckResult } from "./challenge";
 import type { HldLabSpec } from "./types";
 import type { ModelResult } from "./tiered-architecture";
-import { CheckSlot, PHASE_MS, PhaseTimeline, okText } from "../lab-ui";
+import { CheckSlot, PHASE_MS, PhaseTimeline, TestsDock, TestsDockClose, okText, type TestsDockColumnFrom } from "../lab-ui";
 import { useNames } from "./names-context";
 
 export type RunState = "idle" | "running" | "done" | "stale";
@@ -241,8 +241,18 @@ export function ResultsDialog({
   );
 }
 
+export type RunPanelColumnFrom = TestsDockColumnFrom;
+
+// As a column the panel must not set the height of the row (its content is long): on a wide
+// board the grid has a fixed height, and on a medium one the panel is sized by the canvas
+// beside it (contain: size). Either way it scrolls inside.
+const COLUMN_LOOK: Record<RunPanelColumnFrom, string> = {
+  "6xl": "@6xl:h-full @6xl:bg-muted/45",
+  "4xl": "@4xl:[contain:size] @4xl:bg-muted/45 @6xl:h-full",
+};
+
 export function RunPanel({
-  spec, result, report, state, running, ran, load, previewId, collapsed, onLoad, onShow, onBack, onToggle, onOpenResults,
+  spec, result, report, state, running, ran, load, previewId, open, fullscreen = false, columnFrom = "6xl", onLoad, onShow, onBack, onToggle, onOpenResults,
 }: {
   spec: HldLabSpec;
   /** The design as it stands, at the offered load. */
@@ -255,7 +265,11 @@ export function RunPanel({
   load: number;
   /** A completed scenario currently projected onto the board. */
   previewId: string | null;
-  collapsed: boolean;
+  /** true: shown. false: closed to a tab on the edge. null: not chosen yet, so a wide board shows it and a narrower one shows the tab. */
+  open: boolean | null;
+  /** Full screen has no rail and never opens by itself: closed is always the edge tab. */
+  fullscreen?: boolean;
+  columnFrom?: RunPanelColumnFrom;
   onLoad: (n: number) => void;
   onShow: (scenario: string) => void;
   onBack: () => void;
@@ -290,25 +304,19 @@ export function RunPanel({
           ? "Running the design through every scenario..."
           : `${report.total} checks will run${functional.length > 0 ? `: ${functional.length} on what it does (functional) and ${nonFunctional.length} on how well it does it (non-functional)` : ""}. Press Run.`;
 
-  if (collapsed) {
-    return (
-      <aside className="flex min-h-[52px] items-center justify-center border-t-[1.5px] border-border bg-[color:var(--lab-recessed)]/55 @2xl:col-span-2 @6xl:col-span-1 @6xl:h-full @6xl:min-h-0 @6xl:border-l-[1.5px] @6xl:border-t-0" aria-label="Collapsed test suite">
-        <button type="button" onClick={onToggle} className="flex h-full w-full items-center justify-center gap-2 px-2 py-2 text-muted-foreground hover:bg-muted hover:text-foreground @6xl:flex-col" title="Expand test suite" aria-label="Expand test suite">
-          <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m15 18-6-6 6-6" /></svg>
-          <span className="lab-mono text-[9px] font-bold uppercase tracking-[0.16em] @6xl:[writing-mode:vertical-rl]">Tests</span>
-          <span className={`lab-mono rounded-full px-1.5 py-0.5 text-[9px] font-bold ${ran ? (report.allPass ? "bg-[color:var(--lab-ok)]/15 text-[color:var(--lab-ok-ink)]" : "bg-[color:var(--lab-down-fill)] text-[color:var(--lab-down-ink)]") : "bg-muted text-muted-foreground"}`}>{ran ? `${report.passed}/${report.total}` : report.total}</span>
-        </button>
-      </aside>
-    );
-  }
-
   return (
-    <aside
-      className="custom-scrollbar min-h-0 overflow-y-auto border-t-[1.5px] border-border bg-[color:var(--lab-recessed)]/45 @2xl:col-span-2 @6xl:col-span-1 @6xl:h-full @6xl:border-l-[1.5px] @6xl:border-t-0"
-      data-testid="run-panel"
-      aria-label="Test suite"
+    <TestsDock
+      // Full screen has no rail and never opens by itself: closed is always the edge tab.
+      open={fullscreen ? open === true : open}
+      columnFrom={columnFrom}
+      closedAs={fullscreen ? "tab" : "rail"}
+      badge={ran ? `${report.passed}/${report.total}` : String(report.total)}
+      tone={ran ? (report.allPass ? "pass" : "fail") : "idle"}
+      onOpen={onToggle}
+      className={COLUMN_LOOK[columnFrom]}
+      testId="run-panel"
     >
-      <div className="sticky top-0 z-10 border-b border-border bg-[color:var(--lab-module)]/95 px-3.5 py-3 backdrop-blur">
+      <div className="sticky top-0 z-10 border-b border-border bg-card/95 px-3.5 py-3 backdrop-blur">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="lab-mono text-[9.5px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Test suite</div>
@@ -320,9 +328,7 @@ export function RunPanel({
             <button type="button" onClick={onOpenResults} disabled={!ran} className={`lab-mono rounded-full border px-2.5 py-1 text-[11px] font-bold tabular-nums disabled:cursor-default ${state === "done" ? (report.allPass ? "border-[color:var(--lab-ok)]/60 bg-[color:var(--lab-ok)]/10 text-[color:var(--lab-ok-ink)]" : "border-[color:var(--lab-down)]/60 bg-[color:var(--lab-down-fill)]/50 text-[color:var(--lab-down-ink)]") : "border-border bg-muted text-muted-foreground"}`} title={ran ? "Open detailed results" : undefined}>
               {state === "done" ? `${report.passed}/${report.total} passed` : `${report.total} checks`}
             </button>
-            <button type="button" onClick={onToggle} className="flex size-7 items-center justify-center rounded-[5px] border border-border text-muted-foreground hover:bg-muted hover:text-foreground" title="Collapse test suite" aria-label="Collapse test suite">
-              <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m9 18 6-6-6-6" /></svg>
-            </button>
+            <TestsDockClose onClose={onToggle} />
           </div>
         </div>
         <p
@@ -434,6 +440,6 @@ export function RunPanel({
           </div>
         </section>
         </div>
-    </aside>
+    </TestsDock>
   );
 }

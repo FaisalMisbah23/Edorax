@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildStreakWeek,
   shouldShowStreakPopup,
+  streakMilestoneToCelebrate,
   streakDaySummary,
   weekdayInitial,
 } from "../../../../src/shared/lib/streak-popup.js";
@@ -11,33 +12,15 @@ describe("shouldShowStreakPopup", () => {
   const today = "2026-11-03";
 
   it("hides after dismiss on the same local day", () => {
-    expect(
-      shouldShowStreakPopup({ seenOn: today, today, streakCount: 4, todayActive: true })
-    ).toBe(false);
+    expect(shouldShowStreakPopup({ seenOn: today, today })).toBe(false);
   });
 
   it("shows again on a new local day", () => {
-    expect(
-      shouldShowStreakPopup({ seenOn: "2026-11-02", today, streakCount: 4, todayActive: false })
-    ).toBe(true);
+    expect(shouldShowStreakPopup({ seenOn: "2026-11-02", today })).toBe(true);
   });
 
-  it("shows when the learner has a streak even if today is still open", () => {
-    expect(
-      shouldShowStreakPopup({ seenOn: null, today, streakCount: 2, todayActive: false })
-    ).toBe(true);
-  });
-
-  it("shows for a first activity day with no prior streak", () => {
-    expect(
-      shouldShowStreakPopup({ seenOn: null, today, streakCount: 0, todayActive: true })
-    ).toBe(true);
-  });
-
-  it("hides for a brand-new learner with no streak and no activity", () => {
-    expect(
-      shouldShowStreakPopup({ seenOn: null, today, streakCount: 0, todayActive: false })
-    ).toBe(false);
+  it("shows on the first open, whatever the streak is", () => {
+    expect(shouldShowStreakPopup({ seenOn: null, today })).toBe(true);
   });
 });
 
@@ -115,6 +98,31 @@ describe("streak calculation for the popup week", () => {
     const today = "2026-11-03";
     const active = ["2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03"];
     expect(computeStreak(active, today).count).toBe(4);
-    expect(shouldShowStreakPopup({ seenOn: null, today, streakCount: 4, todayActive: true })).toBe(true);
+    expect(shouldShowStreakPopup({ seenOn: null, today })).toBe(true);
+  });
+});
+
+describe("streakMilestoneToCelebrate", () => {
+  it("celebrates the day after the milestone day, when the learner comes back", () => {
+    // 7 days done by yesterday, nothing yet today: the count is 7.
+    expect(streakMilestoneToCelebrate({ streakCount: 7, todayActive: false, celebrated: [3] })).toBe(7);
+  });
+
+  it("does not celebrate on the milestone day itself", () => {
+    // Today's activity made the streak 7, so only 6 days were finished before today.
+    expect(streakMilestoneToCelebrate({ streakCount: 7, todayActive: true, celebrated: [3] })).toBeNull();
+  });
+
+  it("still celebrates after the learner has studied again today", () => {
+    expect(streakMilestoneToCelebrate({ streakCount: 8, todayActive: true, celebrated: [3] })).toBe(7);
+  });
+
+  it("never repeats a milestone the learner has seen", () => {
+    expect(streakMilestoneToCelebrate({ streakCount: 7, todayActive: false, celebrated: [3, 7] })).toBeNull();
+  });
+
+  it("returns the highest new milestone and handles an empty streak", () => {
+    expect(streakMilestoneToCelebrate({ streakCount: 30, todayActive: false, celebrated: [3, 7, 14] })).toBe(30);
+    expect(streakMilestoneToCelebrate({ streakCount: 0, todayActive: false, celebrated: [] })).toBeNull();
   });
 });

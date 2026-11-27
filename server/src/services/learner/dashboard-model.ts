@@ -16,7 +16,7 @@ function chapterPath(courseSlug: string, chapterSlug: string): string {
   return `/courses/${courseSlug}/${cleanChapterSlug(chapterSlug)}`;
 }
 import type { LearnerHabit } from "../../shared/lib/streak.js";
-import type { GamificationSummary } from "../../shared/api/gamification.js";
+import type { GamificationSummary, LeaderboardHubView } from "../../shared/api/gamification.js";
 import type {
   DashboardAction,
   DashboardCourse,
@@ -116,7 +116,7 @@ export type {
 
 /** What a caller that loads no gamification gets: every feature off. */
 export const GAMIFICATION_OFF: GamificationSummary = {
-  features: { xp: false, streakFreezes: false, levels: false, career: false, credits: false, leaderboards: false },
+  features: { xp: false, streakFreezes: false, levels: false, career: false, credits: false, leaderboards: false, leagueTiers: false, recovery: false },
   hidden: false,
   leaderboardOptIn: false,
   xp: null,
@@ -158,12 +158,15 @@ export function buildMenteeDashboardViewModel(args: {
   responses: DashboardResponseInput[];
   helpThreads: DashboardHelpInput[];
   sessions: DashboardSessionInput[];
+  /** Slug of the chapter each enrollment was last studied in; the Continue button resumes there. */
+  lastChapterByEnrollment?: ReadonlyMap<string, string>;
   week: DashboardDay[];
   todayKey: string;
   openHelpCount?: number;
   bypassLocking?: boolean;
   habit?: LearnerHabit;
   gamification?: GamificationSummary;
+  leaderboard?: LeaderboardHubView | null;
 }): MenteeDashboardViewModel {
   const gamification = args.gamification ?? GAMIFICATION_OFF;
   const showXp = gamification.features.xp && !gamification.hidden;
@@ -192,7 +195,7 @@ export function buildMenteeDashboardViewModel(args: {
       })),
     });
     const flat = modules.flatMap((module) => module.chapters);
-    const target = pickContinueTarget(flat);
+    const target = pickContinueTarget(flat, args.lastChapterByEnrollment?.get(enrollment.id));
     const targetModule = target ? modules.find((module) => module.chapters.some((chapter) => chapter.id === target.id)) : null;
     const enrollmentResponses = latestByEnrollment.get(enrollment.id) ?? [];
     const revision = enrollmentResponses.find((response) => response.status === "NEEDS_REVISION");
@@ -408,5 +411,6 @@ export function buildMenteeDashboardViewModel(args: {
       goal: null,
     },
     gamification,
+    leaderboard: args.leaderboard ?? null,
   };
 }

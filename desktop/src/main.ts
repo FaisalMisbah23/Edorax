@@ -26,7 +26,6 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron';
 import path from 'node:path';
-import started from 'electron-squirrel-startup';
 import { backendBase } from './api';
 import { loadAudiobookLibrary } from './audiobooks/library';
 import { downloadBook, registerAudioProtocol, registerAudioScheme, removeBook } from './audiobooks/offline';
@@ -590,8 +589,7 @@ function createWindow() {
       .catch(showLoadError);
 }
 
-if (started) app.quit();
-else {
+{
   app.whenReady().then(async () => {
     await prepareEncryption();
     registerAudioProtocol();
@@ -889,6 +887,27 @@ else {
         broadcastSync({ pending: offline.pending().length, message: 'Saved offline.', code: 'QUEUED', synced: 0, dropped: [] });
         return { ok: true as const, data: { queued: true } };
       });
+    });
+    // Highlights and notes need the server. They are not queued offline, so the reader shows the error and the learner can retry.
+    ipcMain.handle('learning:highlights-chapter', (event, chapterId) => {
+      requireRenderer(event);
+      return previewClient.learning.highlights.chapter(chapterId);
+    });
+    ipcMain.handle('learning:highlights-all', (event) => {
+      requireRenderer(event);
+      return previewClient.learning.highlights.all();
+    });
+    ipcMain.handle('learning:highlights-create', (event, chapterId, input) => {
+      requireRenderer(event);
+      return previewClient.learning.highlights.create(chapterId, input);
+    });
+    ipcMain.handle('learning:highlights-update', (event, id, patch) => {
+      requireRenderer(event);
+      return previewClient.learning.highlights.update(id, patch);
+    });
+    ipcMain.handle('learning:highlights-remove', (event, id) => {
+      requireRenderer(event);
+      return previewClient.learning.highlights.remove(id);
     });
     ipcMain.handle('learning:save-log', (event, id, answers) => {
       requireRenderer(event);

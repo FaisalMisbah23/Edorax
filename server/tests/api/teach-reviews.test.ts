@@ -68,8 +68,10 @@ describe("/api/v1/teach/review", () => {
       question: { prompt: "Explain the trade-off you made.", rubric: "Names a concrete trade-off.", sampleAnswer: "Compares two options." },
       answerUrl: null,
       review: null,
-      history: [],
     });
+    expect(res.body.data.history).toEqual([
+      expect.objectContaining({ id: responseId, attempt: 1, current: true, review: null, answerText: expect.stringMatching(/^I chose Postgres/) }),
+    ]);
     expect(res.body.data.answerText).toMatch(/^I chose Postgres/);
 
     expect((await request(app).get(`/api/v1/teach/review/${responseId}`).set("Authorization", `Bearer ${fx.learnerToken}`)).status).toBe(403);
@@ -80,7 +82,7 @@ describe("/api/v1/teach/review", () => {
     const res = await request(app).post(`/api/v1/teach/review/${responseId}/ai-draft`).set(mentor());
     expect(res.status).toBe(422);
     expect(res.body.code).toBe("AI_DRAFT_UNAVAILABLE");
-    expect(res.body.message).toMatch(/OpenRouter key in Settings/);
+    expect(res.body.message).toMatch(/OpenRouter or Anthropic \(Claude\) key in Settings/);
   });
 
   it("records the verdict, caps the score and clears the pending counters", async () => {
@@ -101,7 +103,30 @@ describe("/api/v1/teach/review", () => {
 
     const detail = await request(app).get(`/api/v1/teach/review/${responseId}`).set(mentor());
     expect(detail.body.data.review).toEqual({ score: 5, verdict: "APPROVED" });
-    expect(detail.body.data.history).toEqual([{ id: responseId, attempt: 1, verdict: "APPROVED", feedback: "Clear reasoning.", reviewerName: "Test Mentor" }]);
+    expect(detail.body.data.history).toEqual([
+      expect.objectContaining({
+        id: responseId,
+        attempt: 1,
+        current: true,
+        submittedAt: expect.any(String),
+        review: { verdict: "APPROVED", feedback: "Clear reasoning.", reviewerName: "Test Mentor", reviewedAt: expect.any(String) },
+      }),
+    ]);
     expect((await request(app).get("/api/v1/teach/review").set(mentor())).body.data.items.map((i: { id: string }) => i.id)).not.toContain(responseId);
+  });
+
+  it("lists reviewed answers, newest review first, with links to the course and learner", async () => {
+    const res = await request(app).get("/api/v1/teach/review/reviewed").set(mentor());
+    expect(res.status).toBe(200);
+    const item = res.body.data.items.find((i: { id: string }) => i.id === responseId);
+    expect(item).toMatchObject({
+      attempt: 1,
+      verdict: "APPROVED",
+      feedback: "Clear reasoning.",
+      superseded: false,
+      learnerLabel: "Test Learner",
+      courseSlug: fx.course.slug,
+    });
+    expect(item.learnerHref).toContain("/mentees/");
   });
 });

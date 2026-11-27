@@ -1,6 +1,10 @@
+import type { Metadata } from "next";
+import { NOINDEX } from "@/lib/seo";
 import Link from "next/link";
 import { AuthCard, AuthPageShell } from "@/components/auth/auth-page-shell";
 import { LoginCardTabs } from "@/components/auth/login-card-tabs";
+import { GoogleSignIn } from "@/components/auth/google-sign-in";
+import { loadAuthProviders } from "@/lib/auth-providers-server";
 import { TestAccountPicker } from "@/components/auth/test-account-picker";
 import { devTestAccounts } from "@/server/auth/dev-test-accounts";
 import { safeRedirectTo } from "@/shared/lib/safe-redirect";
@@ -8,6 +12,9 @@ import { loginErrorMessage } from "@/lib/auth-errors";
 import { getSessionUser } from "@/server/auth/guards";
 import { homeRouteForRole } from "@/server/auth/access-rules";
 import { redirect } from "next/navigation";
+
+// Account and checkout pages stay out of search results (and so out of the sitelinks).
+export const metadata: Metadata = { title: "Sign in", robots: NOINDEX };
 
 export default async function LoginPage({
   searchParams,
@@ -32,12 +39,13 @@ export default async function LoginPage({
       ? `Email verified${params.email ? ` for ${params.email}` : ""}. Sign in to continue.`
       : null;
   const testAccounts = devTestAccounts();
+  const providers = await loadAuthProviders();
 
   return (
     <AuthPageShell>
       <AuthCard
         title="Sign in"
-        description="Use your email and password, or get a link by email."
+        description={providers.google ? "Use Google, your email and password, or get a link by email." : "Use your email and password, or get a link by email."}
         mood="wave"
         line="Welcome back."
       >
@@ -52,6 +60,7 @@ export default async function LoginPage({
           </p>
         ) : null}
 
+        {providers.google ? <GoogleSignIn redirectTo={redirectTo} /> : null}
         <LoginCardTabs
           redirectTo={redirectTo}
           defaultEmail={params.email}

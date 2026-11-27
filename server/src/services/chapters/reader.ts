@@ -5,7 +5,7 @@ import { learningLogToAnswers, learningLogToChecklist, parseLearningLog } from "
 import { prisma } from "../../db/prisma.js";
 import { NotFoundError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
-import { shouldBypassProgressGating } from "../auth/seed-access.js";
+import { shouldBypassProgressGatingForCourse } from "../auth/seed-access.js";
 import { requireBlockSubmissionAccess } from "../enrollment/api-learn-access.js";
 import { loadChapterThread } from "../help/threads.js";
 import { serializeHelpThread } from "../help/serialize.js";
@@ -17,6 +17,8 @@ import { loadLearnerHabit } from "../progress/learner-habit.js";
 import { milestoneReflectionBlocked } from "../progress/reflection.js";
 import { isCompletableBlock, previousChapterId } from "../progress/rules.js";
 import {
+  applyModuleVersions,
+  readModuleVersionChoices,
   releaseForEnrollment,
   releaseModulesWithBlocks,
   upgradeEnrollmentToRelease,
@@ -26,6 +28,7 @@ import {
 } from "../courses/releases.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { findChapterIndex } from "./chapter-slug.js";
+import { switchModuleVersionForChapter } from "../courses/module-versions.js";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -43,6 +46,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       projectGoal: true,
       sequential: true,
       familySlug: true,
+      mentorId: true,
       variantFamily: true,
       activeReleaseId: true,
       modules: {
@@ -87,7 +91,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     }
   }
 
-  const bypassLocking = shouldBypassProgressGating(user);
+  const bypassLocking = shouldBypassProgressGatingForCourse(user, course);
   let selectedRelease = await releaseForEnrollment(course.id, enrollment, course.familySlug);
   let courseModules = selectedRelease ? await releaseModulesWithBlocks(selectedRelease.modules) : course.modules;
 
@@ -116,8 +120,9 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
         });
         enrollment.variantSlug = variantSlug;
       }
-      selectedRelease = { ...selectedRelease, variant: variantSlug, modules };
-      courseModules = await releaseModulesWithBlocks(modules);
+      const resolved = applyModuleVersions(modules, readModuleVersionChoices(enrollment.moduleVersions));
+      selectedRelease = { ...selectedRelease, variant: variantSlug, modules: resolved, allModules: modules };
+      courseModules = await releaseModulesWithBlocks(resolved);
       flatChapters = courseModules.flatMap((mod) =>
         mod.chapters.map((ch) => ({
           ...ch,
@@ -128,6 +133,27 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       );
       index = findChapterIndex(flatChapters, chapterSlug);
       break;
+    }
+  }
+
+  // A shared link can open a lesson from another version of a module. Switch that module to the
+  // version that owns the lesson so the link works; a lesson in no version still 404s below.
+  if (index === -1 && selectedRelease) {
+    const choices = await switchModuleVersionForChapter(enrollment.id, selectedRelease.allModules, chapterSlug);
+    if (choices) {
+      enrollment.moduleVersions = choices;
+      const resolved = applyModuleVersions(selectedRelease.allModules, choices);
+      selectedRelease = { ...selectedRelease, modules: resolved };
+      courseModules = await releaseModulesWithBlocks(resolved);
+      flatChapters = courseModules.flatMap((mod) =>
+        mod.chapters.map((ch) => ({
+          ...ch,
+          moduleTitle: mod.title,
+          moduleOrder: mod.order,
+          blockCount: ch.blocks.filter((block) => isCompletableBlock(block)).length,
+        }))
+      );
+      index = findChapterIndex(flatChapters, chapterSlug);
     }
   }
 
@@ -192,7 +218,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     return loadChapterReader(courseSlug, chapterSlug, user, 1, forDownload);
   }
 
-  const [content, currentProgress, helpThreadRow, habit, chapterResponses, predictBlocks, headingNotes, existingRating] = await Promise.all([
+  const [content, currentProgress, helpThreadRow, habit, chapterResponses, predictBlocks, headingNotes, existingRating, highlights] = await Promise.all([
     prisma.chapter.findUnique({ where: { id: chapter.id }, select: { compiled: true, source: true } }),
     prisma.chapterProgress.findUnique({
       where: { enrollmentId_chapterId: { enrollmentId: enrollment.id, chapterId: chapter.id } },
@@ -212,8 +238,9 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     prisma.headingNote.findMany({ where: { userId: user.id, chapterId: chapter.id }, select: { headingId: true, body: true } }),
     prisma.courseRating.findUnique({
       where: { courseId_userId: { courseId: course.id, userId: user.id } },
-      select: { id: true },
+      select: { id: true, rating: true, review: true },
     }),
+    prisma.chapterHighlight.findMany({ where: { userId: user.id, chapterId: chapter.id }, select: { id: true, color: true, quote: true, prefix: true, suffix: true, occurrence: true, note: true } }),
   ]);
   if (!content) throw new NotFoundError("Chapter not found");
 
@@ -274,10 +301,13 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       },
       streakMilestone: habit.streakMilestone,
       headingNotes: Object.fromEntries(headingNotes.map((note) => [note.headingId, note.body])),
+      highlights: highlights.map((h) => ({ id: h.id, color: h.color, quote: h.quote, prefix: h.prefix, suffix: h.suffix, occurrence: h.occurrence, note: h.note })),
       predictGate,
       predictRevealed: !predictGate || predictBlocks.every((block) => answeredIds.has(block.id)),
       helpThread: serializeHelpThread(helpThreadRow),
       promptCourseRating,
+      myCourseRating: existingRating ? { rating: existingRating.rating, review: existingRating.review } : null,
+      canRateCourse: !forDownload && moreThanHalfComplete,
     },
   };
 }

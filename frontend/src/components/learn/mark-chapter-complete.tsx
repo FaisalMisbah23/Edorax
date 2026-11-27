@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { markChapterComplete } from "@/server/actions/progress";
-import { acknowledgeStreakMilestone } from "@/server/actions/weekly-goal";
-import type { StreakMilestone } from "@/shared/lib/streak";
 import { cn } from "@/lib/utils";
 import { fireMiniConfetti } from "@buildment/learning-ui/components/learn/mini-confetti";
 import { ChapterCompleteCelebrationModal } from "@/components/learn/chapter-complete-celebration-modal";
@@ -19,6 +17,7 @@ const MODAL_OPEN_DELAY_MS = 200;
 
 export function ChapterCompletionStrip(props: {
   chapterId: string;
+  courseSlug: string;
   nextLocked: boolean;
   chapterComplete: boolean;
   canMarkComplete: boolean;
@@ -30,7 +29,6 @@ export function ChapterCompletionStrip(props: {
   courseCompleted: number;
   courseTotal: number;
   recap?: { checks: string; open: string; next: string };
-  streakMilestone?: StreakMilestone | null;
 }) {
   return <ChapterCompletionMoment key={props.chapterId} {...props} />;
 }
@@ -39,6 +37,7 @@ type CelebrationPhase = "idle" | "burst" | "modal";
 
 function ChapterCompletionMoment({
   chapterId,
+  courseSlug,
   nextLocked,
   chapterComplete,
   canMarkComplete,
@@ -50,9 +49,9 @@ function ChapterCompletionMoment({
   courseCompleted,
   courseTotal,
   recap,
-  streakMilestone = null,
 }: {
   chapterId: string;
+  courseSlug: string;
   nextLocked: boolean;
   chapterComplete: boolean;
   canMarkComplete: boolean;
@@ -64,7 +63,6 @@ function ChapterCompletionMoment({
   courseCompleted: number;
   courseTotal: number;
   recap?: { checks: string; open: string; next: string };
-  streakMilestone?: StreakMilestone | null;
 }) {
   const router = useRouter();
   const [completionSaved, setCompletionSaved] = useState(false);
@@ -106,7 +104,6 @@ function ChapterCompletionMoment({
     if (reduced) {
       playFeedback("completion");
       const timer = window.setTimeout(() => setCelebrationPhase("modal"), 0);
-      if (streakMilestone) void acknowledgeStreakMilestone(streakMilestone);
       return () => window.clearTimeout(timer);
     }
 
@@ -114,7 +111,6 @@ function ChapterCompletionMoment({
       fireMiniConfetti(celebrationAnchorRef.current);
     }
     playFeedback("completion");
-    if (streakMilestone) void acknowledgeStreakMilestone(streakMilestone);
 
     modalTimerRef.current = window.setTimeout(() => {
       setCelebrationPhase("modal");
@@ -126,7 +122,7 @@ function ChapterCompletionMoment({
         modalTimerRef.current = null;
       }
     };
-  }, [celebrationPhase, streakMilestone]);
+  }, [celebrationPhase]);
 
   function closeCelebration() {
     if (modalTimerRef.current != null) {
@@ -242,9 +238,9 @@ function ChapterCompletionMoment({
 
       <ChapterCompleteCelebrationModal
         open={celebrationPhase === "modal"}
+        courseSlug={courseSlug}
         onClose={closeCelebration}
         recap={recap}
-        streakMilestone={streakMilestone}
         courseCompleted={courseCompleted + (!chapterComplete && completionSaved ? 1 : 0)}
         courseTotal={courseTotal}
         nextHref={nextLocked && !isComplete ? undefined : nextHref}
