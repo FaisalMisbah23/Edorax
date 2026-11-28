@@ -21,15 +21,15 @@ async function fetchPublic(slug: string): Promise<PublicProfileView | null> {
 function tagline(profile: PublicProfileView): string {
   return (
     [profile.headline, profile.learningInPublic ? "Learning in public" : null].filter(Boolean).join(" · ") ||
-    "A verified learning profile on Buildment."
+    "A verified learning profile on Edorax."
   );
 }
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params;
   const profile = await fetchPublic(slug);
-  if (!profile) return { title: "Profile not found · Buildment" };
-  const title = `${profile.name} · Buildment`;
+  if (!profile) return { title: "Profile not found · Edorax" };
+  const title = `${profile.name} · Edorax`;
   const description = tagline(profile);
   return {
     title,

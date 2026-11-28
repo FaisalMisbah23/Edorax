@@ -120,5 +120,10 @@ describe("rewards marketplace & public career identity", () => {
     const first = await recordCareerTierUp(fx.learner.id, "web", "JUNIOR");
     expect(first).toMatchObject({ type: "career_tier_up", payload: { tier: "JUNIOR" }, isNew: true });
     expect(await recordCareerTierUp(fx.learner.id, "web", "JUNIOR")).toBeNull();
+
+    // The profile page celebrates independently once per tier so finishing a course does not suppress it.
+    const profileFirst = await recordCareerTierUp(fx.learner.id, "web", "JUNIOR", "profile");
+    expect(profileFirst).toMatchObject({ type: "career_tier_up", payload: { tier: "JUNIOR" }, isNew: true });
+    expect(await recordCareerTierUp(fx.learner.id, "web", "JUNIOR", "profile")).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import type { AchievementView } from "@/shared/api/public-profile";
 import type { CareerRequirement, CareerTier } from "@/shared/api/gamification";
 import { CAREER_TIER_LABELS } from "@/shared/gamification/career";
+import { LEAGUE_TIER_LABELS, LEAGUE_TIER_ORDER } from "@/shared/gamification/leagues";
 
 // Pure presentation helpers for the profile page, kept apart from the JSX so they can be tested.
 
@@ -74,4 +75,16 @@ export function monthYear(iso: string): string {
 export function shortDate(key: string): string {
   const [, month, day] = key.split("-");
   return `${MONTHS[Number(month) - 1] ?? month} ${Number(day)}`;
+}
+
+/** Human-readable progress copy for an achievement card, turning raw league indices into tier names. */
+export function achievementProgressCopy(a: AchievementView): string {
+  if (a.nextTarget === null) return "All tiers reached";
+  if (a.id === "league") {
+    const currentTier = LEAGUE_TIER_ORDER[Math.max(0, Math.min(LEAGUE_TIER_ORDER.length - 1, a.value))] ?? "BRONZE";
+    const currentLabel = LEAGUE_TIER_LABELS[currentTier];
+    const nextLabel = a.tiers.find((t) => t.target === a.nextTarget)?.label ?? LEAGUE_TIER_LABELS[LEAGUE_TIER_ORDER[a.nextTarget] ?? "DIAMOND"];
+    return `${currentLabel} → ${nextLabel}`;
+  }
+  return `${a.value} / ${a.nextTarget}`;
 }

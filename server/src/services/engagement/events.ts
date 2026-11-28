@@ -197,21 +197,24 @@ const courseCompleted = (courseId: string): Draft => ({
 });
 
 /**
- * Records the first time the learner is seen at a career tier above Intern. Keyed by tier, so the
- * profile page and a course completion can both check without celebrating twice.
+ * Records the first time the learner is seen at a career tier above Intern on a given surface.
+ * `"event"` (course completion toast) and `"profile"` (profile page celebration modal) each fire at
+ * most once per tier so finishing a course does not suppress the `/profile` celebration.
  */
 export async function recordCareerTierUp(
   userId: string,
   platform: EngagementPlatform,
-  tier: CareerTier
+  tier: CareerTier,
+  surface: "event" | "profile" = "event"
 ): Promise<RecordedEngagementEvent | null> {
   if (tier === "INTERN") return null;
+  const dedupeKey = surface === "profile" ? `career_tier_up:profile:${tier}` : `career_tier_up:${tier}`;
   const event = await record(userId, platform, {
     type: "career_tier_up",
     courseId: null,
     chapterId: null,
     payload: { tier },
-    dedupeKey: `career_tier_up:${tier}`,
+    dedupeKey,
   });
   return event.isNew ? event : null;
 }

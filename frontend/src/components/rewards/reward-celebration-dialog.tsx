@@ -42,6 +42,9 @@ export function RewardCelebrationDialog({ reward, onClose }: { reward: RewardCel
       ref={dialogRef}
       onCancel={onClose}
       onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       aria-labelledby="reward-celebration-title"
       aria-describedby="reward-celebration-description"
       className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl border-2 border-b-[5px] bg-card p-6 text-center text-card-foreground backdrop:bg-foreground/30"

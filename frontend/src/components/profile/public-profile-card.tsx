@@ -31,7 +31,7 @@ import { LEAGUE_TIER_LABELS } from "@/shared/gamification/leagues";
 import { CosmeticDot } from "@/components/learn/rewards/cosmetic-dot";
 import { Dot, type DotMood } from "@/components/brand/dot";
 import { cn } from "@/lib/utils";
-import { careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, shortDate, type CareerNodeState } from "@/lib/profile-view";
+import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, shortDate, type CareerNodeState } from "@/lib/profile-view";
 import { ShareProfileButton } from "./share-profile-button";
 import { RevealMore } from "./reveal-more";
 import { AchievementClaimButton } from "./achievement-claim-button";
@@ -170,7 +170,7 @@ function DotAside({ mood, size = 44 }: { mood: DotMood; size?: number }) {
 
 const NODE_BUBBLE: Record<CareerNodeState, string> = {
   done: "bg-primary text-primary-foreground",
-  current: "size-20 bg-[var(--brand-yellow)] text-[#0a0f2c] ring-4 ring-[var(--brand-yellow)]/25",
+  current: "size-14 md:size-20 bg-[var(--brand-yellow)] text-[#0a0f2c] ring-4 ring-[var(--brand-yellow)]/25",
   next: "bg-secondary text-primary ring-2 ring-primary/40",
   locked: "bg-muted text-muted-foreground",
 };
@@ -197,48 +197,51 @@ function CareerMap({ profile, isOwner }: { profile: CardProfile; isOwner: boolea
       </div>
 
       <div className="px-4 pb-5 pt-6 sm:px-8">
-        <div className="overflow-x-auto pb-2">
-          <ol className="relative grid min-w-[720px] grid-cols-6 gap-3" aria-label="Career tiers">
-            {/* The track runs between the first and last node centres; the filled part ends at the current tier. */}
-            <span aria-hidden className="absolute left-[8.33%] right-[8.33%] top-10 h-2 rounded-full bg-muted">
-              <span className="block h-full rounded-full bg-primary" style={{ width: `${fill}%` }} />
-            </span>
-            {CAREER_TIERS.map((tier, index) => {
-              const state = careerNodeState(index, currentIndex);
-              const Icon = TIER_ICONS[tier];
-              return (
-                <li key={tier} className="relative flex min-w-0 flex-col items-center text-center" aria-current={state === "current" ? "step" : undefined}>
-                  <div className="flex h-20 items-center">
-                    <span
-                      className={cn(
-                        "relative grid size-14 place-items-center rounded-2xl border-4 border-card shadow-[0_4px_0_0_var(--border)]",
-                        NODE_BUBBLE[state],
-                      )}
-                    >
-                      <Icon className={state === "current" ? "size-8" : "size-6"} aria-hidden />
-                      {state === "done" ? (
-                        <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-card bg-[var(--ok)] text-white">
-                          <Check className="size-3" strokeWidth={3} aria-hidden />
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
+        <ol className="relative grid grid-cols-1 gap-4 md:grid-cols-6 md:gap-3" aria-label="Career tiers">
+          {/* Desktop horizontal track between node centres; mobile vertical track along node centres. */}
+          <span aria-hidden className="hidden md:block absolute left-[8.33%] right-[8.33%] top-10 h-2 rounded-full bg-muted">
+            <span className="block h-full rounded-full bg-primary" style={{ width: `${fill}%` }} />
+          </span>
+          <span aria-hidden className="md:hidden absolute bottom-7 left-7 top-7 w-1.5 -translate-x-1/2 rounded-full bg-muted">
+            <span className="block w-full rounded-full bg-primary" style={{ height: `${fill}%` }} />
+          </span>
+          {CAREER_TIERS.map((tier, index) => {
+            const state = careerNodeState(index, currentIndex);
+            const Icon = TIER_ICONS[tier];
+            return (
+              <li key={tier} className="relative flex min-w-0 flex-row items-center gap-4 text-left md:flex-col md:items-center md:gap-0 md:text-center" aria-current={state === "current" ? "step" : undefined}>
+                <div className="flex w-14 shrink-0 items-center justify-center md:h-20 md:w-auto">
+                  <span
+                    className={cn(
+                      "relative grid size-14 place-items-center rounded-2xl border-4 border-card shadow-[0_4px_0_0_var(--border)]",
+                      NODE_BUBBLE[state],
+                    )}
+                  >
+                    <Icon className={state === "current" ? "size-6 md:size-8" : "size-6"} aria-hidden />
+                    {state === "done" ? (
+                      <span className="absolute -bottom-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-card bg-[var(--ok)] text-white">
+                        <Check className="size-3" strokeWidth={3} aria-hidden />
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 md:flex-none">
                   {state === "current" ? (
-                    <span className="mt-2 rounded-full bg-[var(--brand-yellow)] px-2 py-0.5 text-xs font-semibold text-[#0a0f2c]">
+                    <span className="inline-block rounded-full bg-[var(--brand-yellow)] px-2 py-0.5 text-xs font-semibold text-[#0a0f2c] md:mt-2">
                       {isOwner ? "You are here" : "Current tier"}
                     </span>
                   ) : null}
-                  <p className={cn("mt-2 text-sm font-semibold", state === "locked" ? "text-muted-foreground" : "text-foreground")}>
+                  <p className={cn("mt-1 text-sm font-semibold md:mt-2", state === "locked" ? "text-muted-foreground" : "text-foreground")}>
                     {CAREER_TIER_LABELS[tier]}
                   </p>
-                  <p className="mt-1 max-w-[8.5rem] text-xs leading-snug text-muted-foreground">
+                  <p className="mt-0.5 text-xs leading-snug text-muted-foreground md:mx-auto md:mt-1 md:max-w-[8.5rem]">
                     {state === "done" ? "Reached" : careerRequirementLine(CAREER_REQUIREMENTS[tier])}
                   </p>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
 
         <div className="mt-4 flex flex-col gap-3 rounded-xl bg-secondary/60 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
@@ -314,11 +317,13 @@ function RecordTile({ icon, label, value, sub }: { icon: LucideIcon; label: stri
   );
 }
 
-function Records({ records }: { records: NonNullable<PublicProfileView["records"]> }) {
+function Records({ records, isOwner }: { records: NonNullable<PublicProfileView["records"]>; isOwner: boolean }) {
   const streak = records.longestStreakDays;
-  const big = (
-    <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+  const bigItems: React.ReactNode[] = [];
+  if (isOwner || streak > 0) {
+    bigItems.push(
       <RecordCard
+        key="streak"
         icon={Flame}
         badge="Personal best"
         label="Longest streak"
@@ -326,8 +331,13 @@ function Records({ records }: { records: NonNullable<PublicProfileView["records"
         unit={streak === 1 ? "day" : "days"}
         caption={streak > 0 ? "The longest learning run so far." : "A streak starts with one day of learning."}
         empty={streak === 0}
-      />
+      />,
+    );
+  }
+  if (isOwner || records.bestWeeklyXp) {
+    bigItems.push(
       <RecordCard
+        key="bestWeeklyXp"
         icon={Zap}
         badge="Personal best"
         label="Best learning week"
@@ -336,8 +346,13 @@ function Records({ records }: { records: NonNullable<PublicProfileView["records"
         caption={records.bestWeeklyXp ? "The most focused week yet." : "Earn XP in a week to set this record."}
         date={records.bestWeeklyXp ? `Week of ${shortDate(records.bestWeeklyXp.weekKey)}` : undefined}
         empty={!records.bestWeeklyXp}
-      />
+      />,
+    );
+  }
+  if (isOwner || records.bestLeagueFinish) {
+    bigItems.push(
       <RecordCard
+        key="bestLeagueFinish"
         icon={Trophy}
         badge={records.bestLeagueFinish ? "Unlocked" : "Locked"}
         label="Best league finish"
@@ -346,27 +361,89 @@ function Records({ records }: { records: NonNullable<PublicProfileView["records"
         caption={records.bestLeagueFinish ? "Best finish on a weekly league board." : "Finish a weekly league to set this record."}
         date={records.bestLeagueFinish ? `Week of ${shortDate(records.bestLeagueFinish.weekKey)}` : undefined}
         empty={!records.bestLeagueFinish}
-      />
-    </div>
-  );
+      />,
+    );
+  }
+
+  const detailItems: React.ReactNode[] = [];
+  if (isOwner || records.mostXpInADay) {
+    detailItems.push(
+      <RecordTile
+        key="mostXpInADay"
+        icon={Zap}
+        label="Best day"
+        value={records.mostXpInADay ? `${records.mostXpInADay.value.toLocaleString()} XP` : "Not yet"}
+        sub={records.mostXpInADay ? shortDate(records.mostXpInADay.dayKey) : undefined}
+      />,
+    );
+  }
+  if (isOwner || records.highestLeagueTier) {
+    detailItems.push(
+      <RecordTile
+        key="highestLeagueTier"
+        icon={Medal}
+        label="Highest league"
+        value={records.highestLeagueTier ? LEAGUE_TIER_LABELS[records.highestLeagueTier] : "Not yet"}
+      />,
+    );
+  }
+  if (isOwner || records.bestWeekChapters) {
+    detailItems.push(
+      <RecordTile
+        key="bestWeekChapters"
+        icon={BookOpen}
+        label="Best chapters / week"
+        value={records.bestWeekChapters ? `${records.bestWeekChapters.value}` : "Not yet"}
+        sub={records.bestWeekChapters ? `week of ${shortDate(records.bestWeekChapters.weekKey)}` : undefined}
+      />,
+    );
+  }
+  if (isOwner || records.mostStudyMinutesInADay) {
+    detailItems.push(
+      <RecordTile
+        key="mostStudyMinutesInADay"
+        icon={Clock}
+        label="Most study / day"
+        value={records.mostStudyMinutesInADay ? `${records.mostStudyMinutesInADay.value} min` : "Not yet"}
+        sub={records.mostStudyMinutesInADay ? shortDate(records.mostStudyMinutesInADay.dayKey) : undefined}
+      />,
+    );
+  }
+  if (isOwner || records.longestSessionMinutes > 0) {
+    detailItems.push(
+      <RecordTile
+        key="longestSessionMinutes"
+        icon={Timer}
+        label="Longest session"
+        value={records.longestSessionMinutes > 0 ? `${records.longestSessionMinutes} min` : "Not yet"}
+      />,
+    );
+  }
+  if (isOwner || records.perfectQuizzes > 0) {
+    detailItems.push(<RecordTile key="perfectQuizzes" icon={Target} label="Perfect quizzes" value={`${records.perfectQuizzes}`} />);
+  }
+  if (isOwner || records.activeDays > 0) {
+    detailItems.push(<RecordTile key="activeDays" icon={Calendar} label="Active days" value={`${records.activeDays}`} />);
+  }
+
+  if (bigItems.length === 0 && detailItems.length === 0) return null;
+
+  const heading = <SectionHeading id="records-heading" title="Records" description="Big moments worth keeping around." />;
+  const bigGrid = bigItems.length > 0 ? <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{bigItems}</div> : null;
+  const detailGrid = detailItems.length > 0 ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{detailItems}</div> : null;
+
   return (
     <section aria-labelledby="records-heading">
-      <RevealMore
-        label="See all records"
-        hideLabel="Show fewer records"
-        heading={<SectionHeading id="records-heading" title="Records" description="Big moments worth keeping around." />}
-        preview={big}
-      >
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          <RecordTile icon={Zap} label="Best day" value={records.mostXpInADay ? `${records.mostXpInADay.value.toLocaleString()} XP` : "Not yet"} sub={records.mostXpInADay ? shortDate(records.mostXpInADay.dayKey) : undefined} />
-          <RecordTile icon={Medal} label="Highest league" value={records.highestLeagueTier ? LEAGUE_TIER_LABELS[records.highestLeagueTier] : "Not yet"} />
-          <RecordTile icon={BookOpen} label="Best chapters / week" value={records.bestWeekChapters ? `${records.bestWeekChapters.value}` : "Not yet"} sub={records.bestWeekChapters ? `week of ${shortDate(records.bestWeekChapters.weekKey)}` : undefined} />
-          <RecordTile icon={Clock} label="Most study / day" value={records.mostStudyMinutesInADay ? `${records.mostStudyMinutesInADay.value} min` : "Not yet"} sub={records.mostStudyMinutesInADay ? shortDate(records.mostStudyMinutesInADay.dayKey) : undefined} />
-          <RecordTile icon={Timer} label="Longest session" value={records.longestSessionMinutes > 0 ? `${records.longestSessionMinutes} min` : "Not yet"} />
-          <RecordTile icon={Target} label="Perfect quizzes" value={`${records.perfectQuizzes}`} />
-          <RecordTile icon={Calendar} label="Active days" value={`${records.activeDays}`} />
-        </div>
-      </RevealMore>
+      {detailGrid && bigGrid ? (
+        <RevealMore label="See all records" hideLabel="Show fewer records" heading={heading} preview={bigGrid}>
+          {detailGrid}
+        </RevealMore>
+      ) : (
+        <>
+          {heading}
+          {bigGrid ?? detailGrid}
+        </>
+      )}
     </section>
   );
 }
@@ -394,7 +471,7 @@ function FeaturedAchievement({ a, claim }: { a: AchievementView; claim?: Achieve
       <p className="mt-1 text-sm text-muted-foreground">{a.description}</p>
       <div className="mt-auto pt-4">
         <div className="mb-1.5 flex justify-between gap-2 text-xs font-medium text-muted-foreground">
-          <span className="tabular-nums">{a.nextTarget === null ? "All tiers reached" : `${a.value} / ${a.nextTarget}`}</span>
+          <span className="tabular-nums">{achievementProgressCopy(a)}</span>
           <span className="tabular-nums">{percent}%</span>
         </div>
         <ProgressBar percent={percent} tone="soft" />
@@ -404,11 +481,11 @@ function FeaturedAchievement({ a, claim }: { a: AchievementView; claim?: Achieve
   );
 }
 
-function AchievementCard({ a, claim }: { a: AchievementView; claim?: AchievementClaim }) {
+function AchievementCard({ a, claim, shareUrl }: { a: AchievementView; claim?: AchievementClaim; shareUrl?: string }) {
   const maxed = a.tier >= 0 && a.nextTarget === null;
   const locked = a.tier < 0;
   const tierLabel = a.tier >= 0 ? a.tiers[a.tier]?.label : "Locked";
-  const earnedCredits = Array.from({ length: a.tier + 1 }, (_, i) => rewardForTier(i)).reduce((sum, n) => sum + n, 0);
+  const earnedCredits = a.earnedCredits;
   const nextReward = nextRewardFor(a);
   return (
     <ProfileCard
@@ -416,14 +493,14 @@ function AchievementCard({ a, claim }: { a: AchievementView; claim?: Achievement
       icon={ACH_ICONS[a.icon] ?? Trophy}
       size="compact"
       muted={locked}
-      badge={!locked ? <AchievementShareButton title={a.title} /> : null}
+      badge={!locked && shareUrl ? <AchievementShareButton title={a.title} shareUrl={shareUrl} /> : null}
     >
       <p className="truncate text-sm font-semibold">{a.title}</p>
       <p className="truncate text-xs text-muted-foreground">{tierLabel}</p>
       <div className="mt-auto pt-2.5">
         <ProgressBar percent={achievementPercent(a)} tone="soft" />
         <p className="mt-1.5 text-xs text-muted-foreground">
-          {maxed ? `Maxed · earned ${earnedCredits}` : `${a.value} / ${a.nextTarget} · +${nextReward ?? 0} credits`}
+          {maxed ? `Maxed · earned ${earnedCredits}` : `${achievementProgressCopy(a)} · +${nextReward ?? 0} credits`}
         </p>
         {claim ? <AchievementClaimButton achievementId={a.id} credits={claim.credits} className="mt-2 w-full" /> : null}
       </div>
@@ -431,7 +508,7 @@ function AchievementCard({ a, claim }: { a: AchievementView; claim?: Achievement
   );
 }
 
-function Achievements({ achievements, claims }: { achievements: AchievementView[]; claims: Claims }) {
+function Achievements({ achievements, claims, shareUrl }: { achievements: AchievementView[]; claims: Claims; shareUrl?: string }) {
   const featured = featuredAchievements(achievements, 2, new Set(claims.keys()));
   const heading = <SectionHeading id="achievements-heading" title="Achievements" description="Small wins with a little more room to celebrate." />;
   const preview =
@@ -447,7 +524,7 @@ function Achievements({ achievements, claims }: { achievements: AchievementView[
       <RevealMore label={`Open achievement shelf (${achievements.length})`} hideLabel="Close achievement shelf" heading={heading} preview={preview}>
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {achievements.map((a) => (
-            <AchievementCard key={a.id} a={a} claim={claims.get(a.id)} />
+            <AchievementCard key={a.id} a={a} claim={claims.get(a.id)} shareUrl={shareUrl} />
           ))}
         </div>
       </RevealMore>
@@ -463,6 +540,9 @@ export function PublicProfileCard({
   variant?: "public" | "owner";
 }) {
   const isOwner = variant === "owner";
+  const Wrapper = isOwner ? "div" : "main";
+  const canShare = !isOwner || Boolean(profile.profilePublic);
+  const publicShareUrl = `/u/${profile.slug}`;
   // The owner page already has a "Profile" h1; on the public page the learner's name is the page title.
   const NameHeading = isOwner ? "h2" : "h1";
   const headline =
@@ -479,7 +559,7 @@ export function PublicProfileCard({
   if (stats.length === 0) stats.push({ value: String(profile.coursesCompleted), label: "Courses completed" });
 
   return (
-    <main className={cn("w-full", isOwner ? "" : "mx-auto max-w-[1240px] px-4 py-10 sm:px-6")}>
+    <Wrapper className={cn("w-full", isOwner ? "" : "mx-auto max-w-[1240px] px-4 py-10 sm:px-6")}>
       <div className={cn("space-y-8", isOwner && "px-4 py-6 sm:px-6 lg:px-8")}>
         {/* Hero */}
         <section
@@ -488,8 +568,8 @@ export function PublicProfileCard({
         >
           <div className="relative grid gap-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
             <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="grid size-24 shrink-0 place-items-center rounded-2xl bg-[var(--brand-yellow)]">
-                <CosmeticDot visual={profile.cosmetic} size={80} />
+              <div className="grid size-24 shrink-0 place-items-center rounded-full bg-white/10 ring-2 ring-white/20 sm:size-28">
+                <CosmeticDot visual={profile.cosmetic} size={112} />
               </div>
               <div className="min-w-0">
                 <NameHeading className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">{profile.name}</NameHeading>
@@ -520,7 +600,16 @@ export function PublicProfileCard({
                   <HeroStat key={stat.label} value={stat.value} label={stat.label} />
                 ))}
               </div>
-              <ShareProfileButton shareUrl={`/u/${profile.slug}`} className="w-full sm:w-auto sm:self-start xl:self-end" />
+              {canShare ? (
+                <ShareProfileButton shareUrl={publicShareUrl} className="w-full sm:w-auto sm:self-start xl:self-end" />
+              ) : (
+                <Link
+                  href="/settings/profile"
+                  className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full sm:w-auto sm:self-start xl:self-end")}
+                >
+                  Make profile public to share
+                </Link>
+              )}
             </div>
           </div>
         </section>
@@ -548,14 +637,16 @@ export function PublicProfileCard({
           <CareerMap profile={profile} isOwner={isOwner} />
         </section>
 
-        {profile.records ? <Records records={profile.records} /> : null}
+        {profile.records ? <Records records={profile.records} isOwner={isOwner} /> : null}
 
-        {profile.achievements && profile.achievements.length > 0 ? <Achievements achievements={profile.achievements} claims={claims} /> : null}
+        {profile.achievements && profile.achievements.length > 0 ? (
+          <Achievements achievements={profile.achievements} claims={claims} shareUrl={canShare ? publicShareUrl : undefined} />
+        ) : null}
 
         <p className="text-center text-xs text-muted-foreground">
           Verified learning on Edorax. Career tier reflects completed courses and quiz mastery, not time spent.
         </p>
       </div>
-    </main>
+    </Wrapper>
   );
 }

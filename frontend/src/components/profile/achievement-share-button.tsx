@@ -6,15 +6,21 @@ import { toast } from "@/components/ui/app-toast";
 import { copyToClipboard } from "@/lib/clipboard";
 
 // Shares one earned achievement: native share sheet where available, else copies a line + profile URL.
-export function AchievementShareButton({ title }: { title: string }) {
+export function AchievementShareButton({ title, shareUrl }: { title: string; shareUrl?: string }) {
   const [done, setDone] = useState(false);
 
   async function share() {
-    const url = typeof window !== "undefined" ? window.location.href : "";
+    const url = shareUrl
+      ? shareUrl.startsWith("http")
+        ? shareUrl
+        : `${typeof window !== "undefined" ? window.location.origin : ""}${shareUrl}`
+      : typeof window !== "undefined"
+        ? window.location.href
+        : "";
     const line = `I unlocked "${title}" on Edorax`;
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: `${title} · Buildment`, text: line, url });
+        await navigator.share({ title: `${title} · Edorax`, text: line, url });
         return;
       } catch {
         // cancelled/unsupported → fall through to copy

@@ -112,7 +112,7 @@ export async function loadOwnProfile(userId: string): Promise<OwnerProfileView> 
   const creditsOn = gamificationFeatures().credits;
   const [achievementClaims, promoted] = await Promise.all([
     creditsOn && view.achievements ? pendingAchievementClaims(userId, view.achievements) : Promise.resolve([]),
-    career && !view.hidden ? recordCareerTierUp(userId, "web", career.tier) : Promise.resolve(null),
+    career && !view.hidden ? recordCareerTierUp(userId, "web", career.tier, "profile") : Promise.resolve(null),
   ]);
   return {
     ...view,
@@ -170,7 +170,7 @@ async function buildProfileView(user: ProfileUser, slug: string): Promise<Public
 
   return {
     slug,
-    name: user.name ?? "Buildment learner",
+    name: user.name ?? "Edorax learner",
     headline: user.profile?.headline ?? null,
     learningInPublic: user.profile?.learningInPublic ?? false,
     joinedAt: user.createdAt.toISOString(),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AchievementView } from "../../../src/shared/api/public-profile";
-import { careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy } from "../../../src/lib/profile-view";
+import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy } from "../../../src/lib/profile-view";
 
 function achievement(id: string, progress: number, tier: number, nextTarget: number | null): AchievementView {
   return {
@@ -72,5 +72,36 @@ describe("monthYear", () => {
   it("formats in UTC and tolerates bad input", () => {
     expect(monthYear("2026-10-01T00:30:00.000Z")).toBe("Oct 2026");
     expect(monthYear("not a date")).toBe("");
+  });
+});
+
+describe("achievementProgressCopy", () => {
+  const leagueTiers = [
+    { label: "Silver", target: 1 },
+    { label: "Gold", target: 2 },
+    { label: "Platinum", target: 3 },
+    { label: "Diamond", target: 4 },
+  ];
+
+  it("formats numeric progress and maxed achievements", () => {
+    expect(achievementProgressCopy({ ...achievement("chapters", 0.3, 0, 10), value: 3 })).toBe("3 / 10");
+    expect(achievementProgressCopy(achievement("chapters", 1, 7, null))).toBe("All tiers reached");
+  });
+
+  it("formats league progress using tier names instead of raw indices", () => {
+    expect(
+      achievementProgressCopy({
+        ...achievement("league", 0, -1, 1),
+        value: 0,
+        tiers: leagueTiers,
+      }),
+    ).toBe("Bronze → Silver");
+    expect(
+      achievementProgressCopy({
+        ...achievement("league", 0, 0, 2),
+        value: 1,
+        tiers: leagueTiers,
+      }),
+    ).toBe("Silver → Gold");
   });
 });
