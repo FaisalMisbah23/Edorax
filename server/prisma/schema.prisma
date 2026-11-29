@@ -1505,10 +1505,28 @@ model HelpMessage {
   // online (grey double tick), seen = they opened the conversation (blue double tick).
   deliveredAt DateTime?
   seenAt      DateTime?
+  attachments HelpAttachment[]
   createdAt DateTime   @default(now())
 
   @@index([threadId, createdAt])
   @@index([replyToId])
+}
+
+// A screenshot a learner or mentor pasted, dropped or picked while writing a message.
+// The browser shrinks it first, so the bytes stay small enough to live in the database
+// (no bucket needed). It is uploaded before the message is sent, so messageId is null
+// until the send; only the uploader can see it until then.
+model HelpAttachment {
+  id          String       @id @default(cuid())
+  uploaderId  String
+  messageId   String?
+  message     HelpMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  contentType String
+  bytes       Bytes
+  createdAt   DateTime     @default(now())
+
+  @@index([messageId])
+  @@index([uploaderId, createdAt])
 }
 
 // Private margin notes on a chapter heading. Mentors do not read these.

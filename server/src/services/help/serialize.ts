@@ -1,4 +1,5 @@
 import type { HelpMessageView, HelpThreadView } from "../../shared/api/help.js";
+import { helpAttachmentUrl } from "./attachments.js";
 
 export type HelpMessageRow = {
   id: string;
@@ -9,6 +10,7 @@ export type HelpMessageRow = {
   replyTo: { id: string; body: string; author: { name: string | null } } | null;
   deliveredAt: Date | null;
   seenAt: Date | null;
+  attachments: { id: string; contentType: string }[];
 };
 
 function fallbackName(name: string | null, fallback: string): string {
@@ -38,6 +40,11 @@ export function mapHelpMessages(
       : null,
     deliveredAt: message.deliveredAt ? message.deliveredAt.toISOString() : null,
     seenAt: message.seenAt ? message.seenAt.toISOString() : null,
+    attachments: message.attachments.map((attachment) => ({
+      id: attachment.id,
+      url: helpAttachmentUrl(attachment.id),
+      contentType: attachment.contentType,
+    })),
   }));
 }
 
