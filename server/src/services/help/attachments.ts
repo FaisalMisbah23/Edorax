@@ -32,7 +32,7 @@ export async function uploadHelpAttachment(
   const contentType = imageType(bytes);
   if (!contentType) throw new BadRequestError("Use a PNG, JPEG, WebP or GIF image.", "UNSUPPORTED_IMAGE");
   const row = await prisma.helpAttachment.create({
-    data: { uploaderId: user.id, contentType, bytes },
+    data: { uploaderId: user.id, contentType, bytes: new Uint8Array(bytes) },
     select: { id: true },
   });
   return { id: row.id, url: helpAttachmentUrl(row.id), contentType };
