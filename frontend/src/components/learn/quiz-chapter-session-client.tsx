@@ -736,7 +736,7 @@ export function QuizChapterSessionClient({
           </div>
         ) : null}
 
-        <footer className="mt-10 flex items-center justify-between gap-3 border-t border-border pt-6">
+        <footer className="sticky bottom-0 z-10 -mx-4 mt-10 flex items-center justify-between gap-3 border-t border-border bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:-mx-8 sm:px-8">
           {fullReview ? (
             <Button type="button" variant="outline" size="sm" onClick={exitQuiz}>
               Close review
