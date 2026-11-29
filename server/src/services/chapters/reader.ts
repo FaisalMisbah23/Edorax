@@ -29,6 +29,7 @@ import {
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { findChapterIndex } from "./chapter-slug.js";
 import { switchModuleVersionForChapter } from "../courses/module-versions.js";
+import { courseScoreRequired } from "../courses/scores.js";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -201,6 +202,32 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     const prevId = previousChapterId(gate?.orderedIds ?? [], chapter.id);
     const previous = (prevId ? flatChapters.find((c) => c.id === prevId) : prev) ?? null;
     return { ...base, locked: true, previous: previous ? { slug: previous.slug, title: previous.title } : null, content: null };
+  }
+
+  // The required 1 to 10 course score: from the third chapter on, a learner who has finished the
+  // first chapters must score the course before opening a chapter they have not finished. The
+  // first chapters, finished chapters, and the instructor preview never wait on it.
+  if (!bypassLocking) {
+    const completedHere = gate ? gate.orderedIds.filter((id) => gate.progressById.get(id) === "COMPLETED").length : enrollment.chaptersCompleted;
+    const mustScore = courseScoreRequired({
+      chapterIndex: index,
+      chapterComplete: gate?.progressById.get(chapter.id) === "COMPLETED",
+      chaptersCompleted: Math.max(completedHere, enrollment.chaptersCompleted),
+      hasScore: Boolean(await prisma.courseScore.findUnique({
+        where: { courseId_userId: { courseId: course.id, userId: user.id } },
+        select: { id: true },
+      })),
+    });
+    if (mustScore) {
+      const resumeAt = prev ?? null;
+      return {
+        ...base,
+        locked: false,
+        previous: null,
+        scoreGate: { chaptersCompleted: Math.max(completedHere, enrollment.chaptersCompleted), continueFrom: resumeAt ? { slug: resumeAt.slug, title: resumeAt.title } : null },
+        content: null,
+      };
+    }
   }
 
   if (!forDownload) {
