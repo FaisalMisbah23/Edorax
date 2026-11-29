@@ -271,3 +271,18 @@ export async function checkGeminiKey(
   );
   if (!response.ok) throw errorForStatus(response.status);
 }
+
+const PLATFORM_KEY_REASONS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/did not accept this key/i, "The platform's Claude key was rejected, most likely because it expired. An admin needs to update ANTHROPIC_API_KEY on the server."],
+  [/out of credit/i, "The platform's Claude account is out of credit or at its spending limit. An admin needs to add credit or raise the limit."],
+  [/rate limiting/i, "Claude is busy right now. It will try again on its own."],
+  [/could not use the chosen model/i, "The Claude model the platform is set to is not available. An admin needs to check the model setting."],
+];
+
+/**
+ * The provider messages above talk to a learner about their own key ("check that you copied the
+ * whole key"). Where the key is the platform's, use this so the mentor hears who can fix it.
+ */
+export function forPlatformKey(message: string): string {
+  return PLATFORM_KEY_REASONS.find(([pattern]) => pattern.test(message))?.[1] ?? message;
+}

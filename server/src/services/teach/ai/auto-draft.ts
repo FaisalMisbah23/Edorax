@@ -5,6 +5,7 @@ import { aiReviewAutoDraftAvailable, env } from "../../../config/env.js";
 import { prisma } from "../../../db/prisma.js";
 import { logger } from "../../../utils/logger.js";
 import { startOfUtcDay } from "../../ai/chapter-qa/usage.js";
+import { forPlatformKey } from "../../ai/openrouter.js";
 import { costMicroUsd } from "../../capstone/grade.js";
 import { AI_GRADING_COURSE_SELECT, effectiveAiGrading } from "../ai-grading.js";
 import { AiReviewDraftSchema, generateReviewDraft, type ReviewDraftContext } from "./review-draft.js";
@@ -86,23 +87,12 @@ async function markFailed(responseId: string, reason: string) {
     .catch(() => undefined);
 }
 
-/**
- * The shared provider messages talk to a learner about their own key ("check that you copied
- * the whole key"). Here the key is the platform's, so the mentor needs to hear who can fix it.
- */
-const PLATFORM_KEY_REASONS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/did not accept this key/i, "The platform's Claude key was rejected, most likely because it expired. An admin needs to update ANTHROPIC_API_KEY on the server."],
-  [/out of credit/i, "The platform's Claude account is out of credit or at its spending limit. An admin needs to add credit or raise the limit."],
-  [/rate limiting/i, "Claude is busy right now. Drafting will try again on its own."],
-  [/could not use the chosen model/i, "The Claude model the platform is set to is not available. An admin needs to check the model setting."],
-];
-
 /** A short reason for the mentor. Provider errors are already written for people; anything else stays generic. */
 export function failureReason(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   if (message.startsWith("Claude could not generate a draft: ")) {
     const reason = message.slice("Claude could not generate a draft: ".length);
-    return PLATFORM_KEY_REASONS.find(([pattern]) => pattern.test(reason))?.[1] ?? reason;
+    return forPlatformKey(reason);
   }
   if (message.startsWith("Claude returned an unreadable")) return "Claude returned a draft we could not read.";
   return "Claude could not draft this one.";
