@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma.js";
+import { NotFoundError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
 import {
   CHAPTER_ATTENTION_BELOW,
@@ -28,6 +29,8 @@ const averageOf = (bins: number[]) => {
 const learnerLabel = (user: { name: string | null; email: string }) => user.name ?? user.email;
 
 export async function loadCourseScoreReport(courseId: string): Promise<CourseScoreReport> {
+  const exists = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true } });
+  if (!exists) throw new NotFoundError("Course not found");
   const [course, courseScores, chapterScores, enrolled, eligible] = await Promise.all([
     prisma.course.findUniqueOrThrow({
       where: { id: courseId },

@@ -74,7 +74,7 @@ describe("the chapter 3 gate", () => {
     expect(third.status).toBe(200);
     expect(third.body.data.content).toBeNull();
     expect(third.body.data.locked).toBe(false);
-    expect(third.body.data.scoreGate).toMatchObject({ chaptersCompleted: 2, continueFrom: { slug: fx.chapterB.slug } });
+    expect(third.body.data.scoreGate).toMatchObject({ kind: "COURSE", chaptersCompleted: 2, continueFrom: { slug: fx.chapterB.slug } });
 
     for (const slug of [fx.chapterA.slug, fx.chapterB.slug]) {
       const done = await readChapter(slug);
@@ -93,7 +93,7 @@ describe("PUT /api/v1/courses/:courseSlug/score", () => {
     expect((await put({ score: 0, comment: COMMENT })).status).toBe(400);
     expect((await put({ score: 11, comment: COMMENT })).status).toBe(400);
     expect((await put({ score: 7.5, comment: COMMENT })).status).toBe(400);
-    expect((await put({ score: 8, comment: "too short" })).status).toBe(400);
+    expect((await put({ score: 8, comment: "no" })).status).toBe(400);
     expect((await put({ score: 8 })).status).toBe(400);
   });
 
