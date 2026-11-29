@@ -219,6 +219,7 @@ enum StudySessionStatus {
 enum AiProvider {
   OPENROUTER
   GEMINI
+  ANTHROPIC
 }
 
 enum AiInterviewStatus {
@@ -313,6 +314,7 @@ model User {
   profile       UserProfile?
   learnerProfile LearnerProfile?
   coursesOwned  Course[]     @relation("CourseMentor")
+  aiGradingDefault AiGradingDefault?
   instructorCouponsCreated InstructorCoupon[] @relation("InstructorCouponCreator")
   discountCampaignsCreated CourseDiscountCampaign[]
   instructorCouponRedemptions InstructorCouponRedemption[]
@@ -328,12 +330,15 @@ model User {
   helpMessagesAuthored  HelpMessage[]  @relation("HelpMessagesAuthored")
   headingNotes          HeadingNote[]
   highlights            ChapterHighlight[]
+  moduleVersionFeedback ModuleVersionFeedback[]
+  courseAnnouncements   CourseAnnouncement[]
   organizationCourseRequestsReviewed OrganizationCourseRequest[] @relation("OrgCourseRequestReviewer")
   instructorAccessRequest       InstructorAccessRequest?
   instructorAccessReviews       InstructorAccessRequest[] @relation("InstructorAccessReviewer")
   aiCredential                  AiCredential?
   aiInterviewSessions           AiInterviewSession[]
   learnerQuestions              LearnerQuestion[]
+  personalizedPrompts           PersonalizedPrompt[]
   capstoneChecks                CapstoneCheck[]
   shellLabProgress              ShellLabProgress[]
   certificates                  Certificate[]
@@ -354,6 +359,11 @@ model User {
   creditEntries                 CreditEntry[]
   unlockedCosmetics             UnlockedCosmetic[]
   rewardInventory               RewardInventory[]
+  classesTaught                 TeachingClass[]       @relation("ClassTeacher")
+  classMemberships              TeachingClassMember[]
+  organizationMemberships       OrganizationMember[]
+  organizationsCreated          Organization[]        @relation("OrganizationCreator")
+  organizationInvitesSent       OrganizationInvite[]  @relation("OrganizationInviteSender")
   instructorWithdrawals         InstructorWithdrawal[]
 }
 
@@ -442,6 +452,17 @@ model LearnerProfile {
   enrollments Enrollment[]
 }
 
+/// One instructor's AI grading default for every course they own. A course follows it
+/// wherever its own aiReviewDraft, aiInstantGrading or aiGradingModel is null.
+model AiGradingDefault {
+  userId         String   @id
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewDraft    Boolean  @default(true)
+  instantGrading Boolean  @default(false)
+  model          String   @default("claude-haiku-5-5")
+  updatedAt      DateTime @updatedAt
+}
+
 model Course {
   id             String       @id @default(cuid())
   slug           String       @unique
@@ -464,7 +485,15 @@ model Course {
   instructorPayoutPercent Int  @default(70)
   sequential     Boolean      @default(true)
   /// When true, text open questions grade instantly with the learner's OpenRouter key instead of the mentor queue.
+  /// Legacy switch, no longer read. `aiInstantGrading` plus the owner's default replaced it (2026-11-25).
   autoGradeOpenQuestions Boolean @default(false)
+  /// AI grading choices for this course. Null means "use the course owner's default" (AiGradingDefault).
+  /// First-pass AI review drafts for pending open answers, on the platform key.
+  aiReviewDraft Boolean?
+  /// Text short answers grade instantly with the learner's own key instead of the mentor queue.
+  aiInstantGrading Boolean?
+  /// Model for the review drafts; only the ids in shared/lib/ai-grading.ts are accepted.
+  aiGradingModel String?
   familySlug     String? // course family in src/shared/lib/course-tracks.ts; null = no variants
   variantFamily  Json? // creator-defined variant catalog; null uses a built-in family
   assistant      Json? // tutor settings from course.yaml (effort, guidance, starters); null means defaults
@@ -491,6 +520,8 @@ model Course {
   chapters       Chapter[]
   chapterDrafts  CourseChapterDraft[]
   enrollments    Enrollment[]
+  moduleVersionFeedback ModuleVersionFeedback[]
+  announcements         CourseAnnouncement[]
   organizationCourses OrganizationCourse[]
   organizationFreeAccesses CourseOrganizationAccess[]
   organizationCourseRequests OrganizationCourseRequest[]
@@ -510,6 +541,7 @@ model Course {
   @@index([mentorId, status])
   leaderboardGroups     LeaderboardGroup[]
   leaderboardPlacements LeaderboardPlacement[]
+  classCourses          TeachingClassCourse[]
 }
 
 /// One learner's rating of a completed course. Editable, never duplicated.
@@ -612,6 +644,7 @@ model Module {
   order    Int
   archivedAt DateTime?
   chapters Chapter[]
+  classDueDates TeachingClassDueDate[]
 
   @@unique([courseId, order])
   @@unique([courseId, contentKey])
@@ -728,6 +761,7 @@ model Block {
   stats      BlockStats?
   aiInterviewSessions AiInterviewSession[]
   capstoneChecks CapstoneCheck[]
+  personalizedPrompts PersonalizedPrompt[]
 
   @@index([chapterId, order])
 }
@@ -769,9 +803,12 @@ model Enrollment {
   release           CourseRelease? @relation(fields: [releaseId], references: [id], onDelete: SetNull)
   specialisationSlug     String? // follow-up track picked once the course is complete
   specialisationChosenAt DateTime?
+  /// Module key to version key for modules with alternative versions. No entry means the default version.
+  moduleVersions    Json?
   createdAt         DateTime          @default(now())
   chapterProgress   ChapterProgress[]
   highlights        ChapterHighlight[]
+  moduleVersionFeedback ModuleVersionFeedback[]
   dailyActivity     DailyActivity[]
   studySessions     StudySession[]
   integrityAttempts IntegrityAttempt[]
@@ -805,6 +842,15 @@ model Organization {
   freeCourseAccesses CourseOrganizationAccess[]
   creditBalance   Int                     @default(0)
   creditTransactions OrganizationCreditTransaction[]
+  classes         TeachingClass[]
+  /// Set when a person made the organisation themselves; null when a platform admin made it.
+  /// A self-made organisation gets no API credentials, credits or free access on its own.
+  createdById     String?
+  createdBy       User?                   @relation("OrganizationCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  members         OrganizationMember[]
+  invites         OrganizationInvite[]
+
+  @@index([createdById])
 }
 
 /// Platform-admin-controlled allow-list for organizations that receive a paid course at no charge.
@@ -1365,6 +1411,15 @@ model Response {
   submittedAt  DateTime       @default(now())
   review       Review?
   capstoneCheck CapstoneCheck?
+  /** Platform AI first-pass review (open questions): the mentor approves, edits or rejects it. */
+  aiDraft      Json?
+  aiDraftModel String?
+  aiDraftAt    DateTime?
+  /** What the draft cost, in millionths of a dollar. */
+  aiDraftCostMicroUsd Int?
+  /** Why the last automatic draft failed, shown to the mentor; cleared when a draft succeeds. */
+  aiDraftError String?
+  aiDraftFailedAt DateTime?
 
   @@index([blockId, userId, attempt])
   @@index([enrollmentId])
@@ -1388,6 +1443,12 @@ model Review {
 enum HelpThreadKind {
   QUESTION
   LESSON_REPORT
+}
+
+// A mentor flags a thread as feedback for the team: a problem with the course or the platform.
+enum HelpFeedbackScope {
+  COURSE
+  PLATFORM
 }
 
 enum HelpThreadCategory {
@@ -1415,6 +1476,9 @@ model HelpThread {
   category   HelpThreadCategory?
   blockId    String?
   quote      String?            @db.Text
+  feedbackScope HelpFeedbackScope?
+  feedbackNote  String?           @db.Text
+  feedbackAt    DateTime?
   menteeLastReadAt DateTime?
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
@@ -1492,6 +1556,28 @@ model ChapterHighlight {
   @@index([userId, createdAt])
   @@index([enrollmentId, chapterId])
   @@index([chapterId])
+}
+
+/// A learner's vote on which version of a module was better. One current vote per enrollment and module.
+model ModuleVersionFeedback {
+  id           String     @id @default(cuid())
+  enrollmentId String
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId     String
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  moduleKey    String
+  /// The version the learner says is better; the original lesson list is stored as "default".
+  versionKey   String
+  note         String?    @db.Text
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([enrollmentId, moduleKey])
+  @@index([courseId, moduleKey])
+  @@index([updatedAt])
+  @@index([userId])
 }
 
 // Mentor -> mentee assignment surface (docs/phases/m7-assignment-and-polish.mdx).
@@ -1698,6 +1784,26 @@ model LearnerQuestion {
   @@index([userId, createdAt])
 }
 
+/// A learner's own wording of an open question that opted into `personalize`, written by
+/// the model from their earlier answers. One row per learner and block; it stays put once
+/// the learner has answered, so the question they see never changes under them.
+model PersonalizedPrompt {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  blockId     String
+  block       Block    @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  prompt      String   @db.Text
+  /// Hash of the earlier answers the prompt was written from; a new answer means a new prompt.
+  sourceHash  String   @db.VarChar(64)
+  /// The earlier answers the prompt points to: [{ key, chapterSlug, chapterTitle, question, answer }].
+  references  Json     @default("[]")
+  generatedAt DateTime @default(now())
+
+  @@unique([userId, blockId])
+  @@index([userId, generatedAt])
+}
+
 enum CapstoneCheckStatus {
   QUEUED
   RUNNING
@@ -1893,4 +1999,134 @@ model AudiobookTrack {
 
   @@unique([audiobookId, position])
   @@index([audiobookId])
+}
+
+/// A teacher's class: a named group of learners who join with a code and follow
+/// the same courses. Joining a class lets its teacher see the member's progress
+/// in the class's courses, and nothing else about the member.
+model TeachingClass {
+  id             String        @id @default(cuid())
+  name           String
+  /// Short code a learner types or opens as /join/<code>. Rotating it stops new joins on the old one.
+  joinCode       String        @unique
+  teacherId      String
+  teacher        User          @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  /// Set when the class belongs to an organisation; null for a teacher's own class.
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  archivedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  courses        TeachingClassCourse[]
+  members        TeachingClassMember[]
+  dueDates       TeachingClassDueDate[]
+
+  @@index([teacherId, archivedAt])
+  @@index([organizationId])
+}
+
+/// A course the class follows, in the order the teacher set.
+model TeachingClassCourse {
+  id        String        @id @default(cuid())
+  classId   String
+  class     TeachingClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  order     Int           @default(0)
+  createdAt DateTime      @default(now())
+
+  @@unique([classId, courseId])
+  @@index([courseId])
+}
+
+/// A learner in a class. Leaving or being removed deletes the row; rotating the join code stops a return.
+model TeachingClassMember {
+  id        String        @id @default(cuid())
+  classId   String
+  class     TeachingClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt  DateTime      @default(now())
+
+  @@unique([classId, userId])
+  @@index([userId])
+}
+
+/// When a module is due for one class. The module's course must be one of the class's courses.
+model TeachingClassDueDate {
+  id       String        @id @default(cuid())
+  classId  String
+  class    TeachingClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  moduleId String
+  module   Module        @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  dueAt    DateTime
+
+  @@unique([classId, moduleId])
+}
+
+/// What a person may do in an organisation. ADMIN runs the organisation and sees every class in it;
+/// TEACHER runs their own classes in it. Neither grants the platform instructor role.
+enum OrganizationRole {
+  ADMIN
+  TEACHER
+}
+
+model OrganizationMember {
+  id             String           @id @default(cuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           OrganizationRole
+  createdAt      DateTime         @default(now())
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+/// A single-use link that makes the person who opens it a member. Bound to one email when `email` is set.
+model OrganizationInvite {
+  id             String           @id @default(cuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  token          String           @unique
+  role           OrganizationRole
+  email          String?
+  invitedById    String?
+  invitedBy      User?            @relation("OrganizationInviteSender", fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  acceptedById   String?
+  revokedAt      DateTime?
+  createdAt      DateTime         @default(now())
+
+  @@index([organizationId])
+}
+
+/// A message an instructor sent to everyone enrolled in a course (for example "a new version of
+/// module 2 is ready"). The row is the record of what was sent and to how many people; the bell
+/// notices and emails themselves live in Notification and EmailOutbox.
+model CourseAnnouncement {
+  id             String   @id @default(cuid())
+  courseId       String
+  course         Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  authorId       String
+  author         User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  title          String
+  message        String   @db.Text
+  /// Short how-to steps, in order. Empty when the message needs none.
+  steps          String[] @default([])
+  /// Public screenshot URLs (uploaded through the course image upload).
+  images         String[] @default([])
+  ctaLabel       String
+  /// App-relative link the button opens, e.g. /courses/dw-level-1.
+  ctaPath        String
+  /// How many learners the announcement went to.
+  recipientCount Int
+  createdAt      DateTime @default(now())
+
+  @@index([courseId, createdAt])
+  @@index([authorId])
 }

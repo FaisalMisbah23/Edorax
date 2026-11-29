@@ -6,17 +6,23 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  Bot,
   Headphones,
   BookOpenText,
+  Building2,
   ChevronDown,
   ChevronsUpDown,
   CircleHelp,
   LayoutDashboard,
   LibraryBig,
+  Megaphone,
   Menu,
   MessageSquareText,
   Settings2,
+  ShieldCheck,
   Sparkles,
+  Flag,
+  GraduationCap,
   Users,
   Wallet,
   type LucideIcon,
@@ -55,6 +61,7 @@ export type MentorSidebarCourse = {
   learnerCount: number;
   pendingReviews: number;
   openHelpRequests: number;
+  openFeedback?: number;
 };
 
 type NavItem = {
@@ -64,6 +71,8 @@ type NavItem = {
   active: boolean;
   count?: number;
   disabled?: boolean;
+  /** Never fetch ahead: the target changes state when opened. */
+  noPrefetch?: boolean;
 };
 
 export function MentorWorkspaceSidebar({
@@ -92,14 +101,13 @@ export function MentorWorkspaceSidebar({
     }
   }, [routeCourseSlug]);
 
+  // No course is forced on the instructor: with nothing picked, the workspace is on "All courses".
   const selectedSlug =
     routeCourseSlug ??
-    (rememberedSlug && courses.some((course) => course.slug === rememberedSlug)
-      ? rememberedSlug
-      : courses[0]?.slug ?? null);
+    (rememberedSlug && courses.some((course) => course.slug === rememberedSlug) ? rememberedSlug : null);
 
   const selectedCourse = useMemo(
-    () => courses.find((course) => course.slug === selectedSlug) ?? courses[0] ?? null,
+    () => courses.find((course) => course.slug === selectedSlug) ?? null,
     [courses, selectedSlug]
   );
   const courseBase = selectedCourse ? `/courses/${selectedCourse.slug}` : null;
@@ -156,11 +164,10 @@ export function MentorWorkspaceSidebar({
       disabled: !selectedCourse,
     },
     {
-      label: "Learners",
-      href: courseBase ? `${courseBase}/mentees` : "/courses",
-      icon: Users,
-      active: Boolean(routeCourseSlug) && pathname.includes("/mentees"),
-      count: selectedCourse?.learnerCount,
+      label: "Announce",
+      href: courseBase ? `${courseBase}/announce` : "/courses",
+      icon: Megaphone,
+      active: Boolean(routeCourseSlug) && pathname.endsWith("/announce"),
       disabled: !selectedCourse,
     },
   ];
@@ -180,22 +187,68 @@ export function MentorWorkspaceSidebar({
       disabled: !selectedCourse,
     },
   ];
+  // Cross-course lists open on all courses; each page has its own course filter.
+  const total = (pick: (course: MentorSidebarCourse) => number | undefined) =>
+    courses.reduce((sum, course) => sum + (pick(course) ?? 0), 0);
   const workflowItems: NavItem[] = [
     {
+      label: "Learners",
+      href: "/learners",
+      icon: Users,
+      active: pathname.startsWith("/learners") || (Boolean(routeCourseSlug) && pathname.includes("/mentees")),
+      count: total((course) => course.learnerCount),
+    },
+    {
+      label: "Classes",
+      href: "/classes",
+      icon: GraduationCap,
+      active: pathname.startsWith("/classes"),
+    },
+    {
+      label: "Organisations",
+      // Switches to the learner side, where the organisation pages live.
+      href: "/open-organizations",
+      noPrefetch: true,
+      icon: Building2,
+      active: pathname.startsWith("/organizations"),
+    },
+    {
       label: "Answers to check",
-      href: selectedCourse ? `/review?courseId=${selectedCourse.id}` : "/review",
+      href: "/review",
       icon: MessageSquareText,
       active: pathname.startsWith("/review"),
-      count: selectedCourse?.pendingReviews,
+      count: total((course) => course.pendingReviews),
     },
     {
       label: helpUiCopy.mentorNav,
-      href: selectedCourse ? `/help?courseId=${selectedCourse.id}` : "/help",
+      href: "/help",
       icon: CircleHelp,
       active: pathname.startsWith("/help"),
-      count: selectedCourse?.openHelpRequests,
+      count: total((course) => course.openHelpRequests),
+    },
+    {
+      label: "Feedback",
+      href: "/feedback",
+      icon: Flag,
+      active: pathname.startsWith("/feedback"),
+      count: total((course) => course.openFeedback ?? 0),
+    },
+    {
+      label: "AI grading",
+      href: "/ai-grading",
+      icon: Bot,
+      active: pathname.startsWith("/ai-grading"),
     },
   ];
+
+  /** Back to all courses: forget the remembered course and leave any course-only page. */
+  const chooseAllCourses = () => {
+    clearLastCourse();
+    if (routeCourseSlug) router.push("/courses");
+    else if (pathname.startsWith("/review")) router.push("/review");
+    else if (pathname.startsWith("/help")) router.push("/help");
+    else if (pathname.startsWith("/learners")) router.push("/learners");
+  };
 
   const chooseCourse = (course: MentorSidebarCourse) => {
     writeLastCourse(course.slug);
@@ -221,39 +274,44 @@ export function MentorWorkspaceSidebar({
               render={
                 <button
                   type="button"
-                  className="grid size-9 place-items-center rounded-lg border bg-card outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  className="grid size-11 place-items-center rounded-lg border bg-card outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Open mentor workspace navigation"
                 />
               }
             >
-              <Menu className="size-4" />
+              <Menu className="size-5" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-[min(21rem,calc(100vw-2rem))] p-1.5">
+            <DropdownMenuContent align="end" className="max-h-[calc(100dvh-5rem)] w-[min(21rem,calc(100vw-2rem))] overflow-y-auto p-1.5">
+              {/* On a phone the daily work comes first: learners, answers and questions across all courses. */}
+              <MobileItems label="All courses" items={workflowItems} router={router} />
+              <DropdownMenuSeparator />
               <MobileItems label="Workspace" items={workspaceItems} router={router} />
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuLabel>Course context</DropdownMenuLabel>
-                {courses.length > 0 ? (
-                  courses.map((course) => (
-                    <DropdownMenuItem
-                      key={course.id}
-                      className={cn("py-2", course.id === selectedCourse?.id && "bg-accent font-medium")}
-                      onClick={() => chooseCourse(course)}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{course.title}</span>
-                      <span className="text-[10px] capitalize text-muted-foreground">
-                        {course.status.toLowerCase()}
-                      </span>
-                    </DropdownMenuItem>
-                  ))
+                <DropdownMenuLabel>Course tools</DropdownMenuLabel>
+                {selectedCourse ? (
+                  <DropdownMenuItem className="min-h-11 py-2 text-[15px]" onClick={() => router.push("/courses")}>
+                    <span className="min-w-0 flex-1 truncate font-medium">{selectedCourse.title}</span>
+                    <span className="text-xs font-medium text-primary">Change</span>
+                  </DropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem onClick={() => router.push("/courses")}>Create your first course</DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-11 py-2 text-[15px]" onClick={() => router.push("/courses")}>
+                    {courses.length ? "Pick a course to see its tools" : "Create your first course"}
+                  </DropdownMenuItem>
                 )}
               </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <MobileItems items={[...courseItems, ...insightItems]} router={router} />
-              <DropdownMenuSeparator />
-              <MobileItems items={workflowItems} router={router} />
+              {selectedCourse ? <MobileItems items={[...courseItems, ...insightItems]} router={router} /> : null}
+              {user.role === "ADMIN" ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem className="min-h-11 py-2 text-[15px]" onClick={() => router.push("/admin")}>
+                      <ShieldCheck />
+                      <span className="min-w-0 flex-1 truncate">Admin console</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -284,7 +342,7 @@ export function MentorWorkspaceSidebar({
                   Active course
                 </span>
                 <span className="mt-0.5 block truncate text-sm font-semibold">
-                  {selectedCourse?.title ?? "No course selected"}
+                  {selectedCourse?.title ?? "All courses"}
                 </span>
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
@@ -292,6 +350,9 @@ export function MentorWorkspaceSidebar({
             <DropdownMenuContent align="start" className="w-60">
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Switch course</DropdownMenuLabel>
+                <DropdownMenuItem className={cn(!selectedCourse && "bg-accent")} onClick={chooseAllCourses}>
+                  <span className="min-w-0 flex-1 truncate font-medium">All courses</span>
+                </DropdownMenuItem>
                 {courses.map((course) => (
                   <DropdownMenuItem
                     key={course.id}
@@ -375,11 +436,11 @@ function SidebarItems({ items }: { items: NavItem[] }) {
         );
 
         return item.disabled ? (
-          <span key={item.label} className={classes} aria-disabled="true" title="Select a course first">
+          <span key={item.label} className={classes} aria-disabled="true" title="Pick a course first">
             {content}
           </span>
         ) : (
-          <Link key={item.label} href={item.href} aria-current={item.active ? "page" : undefined} className={classes}>
+          <Link key={item.label} href={item.href} prefetch={item.noPrefetch ? false : undefined} aria-current={item.active ? "page" : undefined} className={classes}>
             {content}
           </Link>
         );
@@ -406,7 +467,7 @@ function MobileItems({
           <DropdownMenuItem
             key={item.label}
             disabled={item.disabled}
-            className={cn("py-2", item.active && "bg-accent font-medium")}
+            className={cn("min-h-11 py-2 text-[15px]", item.active && "bg-accent font-medium")}
             onClick={() => router.push(item.href)}
           >
             <Icon />
@@ -440,6 +501,11 @@ function subscribeToLastCourse(onStoreChange: () => void): () => void {
 
 function readLastCourse(): string | null {
   return window.localStorage.getItem(LAST_COURSE_KEY);
+}
+
+function clearLastCourse(): void {
+  window.localStorage.removeItem(LAST_COURSE_KEY);
+  window.dispatchEvent(new Event(LAST_COURSE_EVENT));
 }
 
 function writeLastCourse(slug: string): void {

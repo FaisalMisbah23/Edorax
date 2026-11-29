@@ -141,7 +141,7 @@ export async function loadQuizChapterState(
   if (!chapter) throw new NotFoundError("Chapter not found");
   const enrollment = await prisma.enrollment.findUnique({
     where: { courseId_userId: { courseId: chapter.courseId, userId } },
-    select: { id: true, releaseId: true, variantSlug: true },
+    select: { id: true, releaseId: true, variantSlug: true, moduleVersions: true },
   });
   if (
     enrollment &&

@@ -1,5 +1,6 @@
 // GENERATED from server/src/shared — do not edit here. Run `pnpm sync-shared` in server/.
 import type { CertificateTemplateId } from "../lib/certificates";
+import type { AiGradingModel, AiGradingOverrides, AiGradingValues } from "../lib/ai-grading";
 import type { CapstoneMentorView } from "../blocks/capstone-check/report";
 import type {
   ChapterReaderMode,
@@ -59,6 +60,8 @@ export type MentorSidebarCourse = {
   learnerCount: number;
   pendingReviews: number;
   openHelpRequests: number;
+  /** Open learner questions flagged as feedback, plus open lesson reports. */
+  openFeedback?: number;
 };
 
 export type TeachWorkspace = {
@@ -81,6 +84,24 @@ export type MentorCourseCard = {
   openHelpRequests: number;
   inactiveLearners: number;
   updatedAt: string;
+  /** The settings that can be changed for several courses at once. Missing from an older API. */
+  settings?: {
+    sequential: boolean;
+    integritySnapshots: boolean;
+    aiGrading: AiGradingValues;
+    /** True when the course has an AI grading value of its own instead of the default. */
+    aiGradingOwn: boolean;
+  };
+};
+
+/** PUT /api/v1/teach/courses/bulk-settings. Omitted settings are left alone; a null AI value resets it to the default. */
+export type BulkCourseSettingsInput = {
+  courseIds: string[];
+  sequential?: boolean;
+  integritySnapshots?: boolean;
+  reviewDraft?: boolean | null;
+  instantGrading?: boolean | null;
+  model?: AiGradingModel | null;
 };
 
 export type MentorCoursesView = {
@@ -166,7 +187,10 @@ export type CourseSettingsView = Pick<
   | "currency"
   | "integrityMode"
 > & {
+  /** What applies to this course today (its own value or the owner's default). */
   autoGradeOpenQuestions: boolean;
+  /** AI grading as set on the AI grading page. Missing from an older API. */
+  aiGrading?: { own: AiGradingOverrides; effective: AiGradingValues };
   enrollmentCount: number;
   chapterCount: number;
   integritySnapshots: boolean;
@@ -282,11 +306,15 @@ export type MenteeRosterItem = {
   studySeconds: number;
   lastActiveAt: string | null;
   lastActiveLabel: string;
+  /** When the mentor last sent this learner a nudge email for this course. */
+  lastNudgedAt: string | null;
   activityState: "recent" | "inactive" | "never";
   attention: Array<{ kind: MenteeAttentionKind; label: string }>;
   evaluationHref: string;
   /** Variant and specialisation for a course in a family; null otherwise. */
   track: LearnerTrackSummary | null;
+  /** Set on the all-courses roster, so each row names its course. */
+  course?: { id: string; slug: string; title: string };
 };
 
 export type PendingInviteView = { id: string; email: string; createdAt: string };
@@ -306,6 +334,18 @@ export type CourseMenteesView = {
     openHelpRequests: number;
     inactive: number;
   };
+};
+
+/** GET /api/v1/teach/mentees: every learner across the courses this instructor runs. */
+export type AllMenteesView = {
+  courses: Array<{ id: string; slug: string; title: string }>;
+  /** The course filter in effect, or null for all courses. */
+  courseId: string | null;
+  /** Distinct people; one person enrolled in three courses counts once. */
+  learnerCount: number;
+  mentees: MenteeRosterItem[];
+  attentionMentees: MenteeRosterItem[];
+  summary: CourseMenteesView["summary"];
 };
 
 export type AssignByEmailsResult = {
@@ -552,21 +592,86 @@ export type CourseActivityView = {
 // ---------------------------------------------------------------------------
 // Review queue
 
-export type ReviewQueueItem = {
+/** Where an answer sits and how its learner is doing, so the mentor can jump straight there. */
+export type ReviewContext = {
+  courseSlug: string;
+  moduleTitle: string | null;
+  /** Opens the chapter in the course preview. */
+  chapterHref: string;
+  /** The learner's evaluation page for this course. */
+  learnerHref: string;
+  learnerProgress: { percentComplete: number; chaptersCompleted: number; status: string } | null;
+};
+
+export type ReviewQueueItem = ReviewContext & {
   id: string;
   attempt: number;
   submittedAt: string;
   learnerLabel: string;
   courseTitle: string;
   chapterTitle: string;
+  blockType: string;
+  maxScore: number;
+  /** The question asked and what the learner wrote, so the mentor can review without opening the answer. */
+  questionPrompt: string | null;
+  answerText: string;
+  answerUrl: string | null;
+  /** The automatic AI first pass, when it is ready. */
+  aiDraft: AiReviewDraft | null;
+  /** Which model wrote the draft and what it cost in US dollars, when known. */
+  aiDraftModel: string | null;
+  aiDraftCostUsd: number | null;
+  /** Why Claude could not draft this answer, when the last try failed. */
+  aiDraftError?: string | null;
+  /** False when this answer's course has automatic drafts switched off. Missing from an older API. */
+  autoDraft?: boolean;
+};
+
+/** One answer a mentor already reviewed, for the Reviewed tab of Answers to check. */
+export type ReviewedAnswerItem = ReviewContext & {
+  id: string;
+  attempt: number;
+  submittedAt: string;
+  reviewedAt: string;
+  learnerLabel: string;
+  learnerId: string;
+  courseTitle: string;
+  chapterTitle: string;
+  verdict: ReviewVerdict;
+  score: number | null;
+  maxScore: number;
+  reviewerName: string | null;
+  feedback: string;
+  questionPrompt: string | null;
+  answerText: string;
+  /** True when the learner has sent a newer attempt since. */
+  superseded: boolean;
+};
+
+export type ReviewedAnswersView = {
+  courses: Array<{ id: string; title: string }>;
+  learner: { id: string; label: string } | null;
+  items: ReviewedAnswerItem[];
 };
 
 export type ReviewQueueView = {
   courses: Array<{ id: string; title: string }>;
+  /** Set when the list is narrowed to one learner. */
+  learner: { id: string; label: string } | null;
   items: ReviewQueueItem[];
+  /** True when every open answer gets an automatic AI draft on the platform key. */
+  autoDraft: boolean;
+  /** Total cost in US dollars of the drafts in this list. */
+  draftCostUsd: number;
 };
 
-export type ReviewDetailView = {
+/** POST /api/v1/teach/enrollments/nudge */
+export type NudgeManyResult = { sent: number; skipped: number; failed: number };
+
+/** POST /api/v1/teach/review/accept-ai-drafts */
+export type AcceptAiDraftsResult = { sent: number; failed: number };
+
+export type ReviewDetailView = ReviewContext & {
   id: string;
   status: ResponseStatus;
   attempt: number;
@@ -580,11 +685,24 @@ export type ReviewDetailView = {
   answerText: string;
   answerUrl: string | null;
   review: { score: number | null; verdict: ReviewVerdict } | null;
-  history: Array<{ id: string; attempt: number; verdict: ReviewVerdict; feedback: string; reviewerName: string | null }>;
+  /** Every submitted attempt on this question by this learner, oldest first, with the review each got. */
+  history: Array<{
+    id: string;
+    attempt: number;
+    submittedAt: string;
+    answerText: string;
+    /** True for the attempt this page is about. */
+    current: boolean;
+    review: { verdict: ReviewVerdict; feedback: string; reviewerName: string | null; reviewedAt: string } | null;
+  }>;
   /** Quiz integrity attempts on this chapter by this learner, newest first. */
   integrity: IntegrityAttemptSummary[];
   /** Capstone checks: the check under review and the learner's other checks on this block, newest first. */
   capstone: { title: string; current: CapstoneMentorView | null; history: CapstoneMentorView[] } | null;
+  /** The automatic AI first pass for an open answer, prefilled in the review form. */
+  aiDraft: AiReviewDraftResult | null;
+  /** True when Draft with AI runs on the platform key, so the mentor needs no key of their own. */
+  platformDraft: boolean;
 };
 
 export type AiReviewDraft = {
@@ -597,12 +715,12 @@ export type AiReviewDraft = {
   confidence: "LOW" | "MEDIUM" | "HIGH";
 };
 
-export type AiReviewDraftResult = { draft: AiReviewDraft; model: string };
+export type AiReviewDraftResult = { draft: AiReviewDraft; model: string; costUsd?: number | null };
 
 // ---------------------------------------------------------------------------
 // Mentor help inbox
 
-export type MentorHelpInboxThread = {
+export type MentorHelpInboxThread = TeachLinks & {
   id: string;
   status: HelpThreadStatus;
   kind: "QUESTION" | "LESSON_REPORT";
@@ -614,11 +732,109 @@ export type MentorHelpInboxThread = {
   preview: { body: string; createdAt: string } | null;
   /** Hours since the latest message; drives the "waiting" badge. */
   ageHours: number;
+  /** Set when a mentor flagged the thread as feedback for the team. */
+  feedbackScope: "COURSE" | "PLATFORM" | null;
+  /** True when the learner wrote last, so the thread is waiting on the mentor. */
+  needsReply: boolean;
+  /** The latest messages, oldest first, so the mentor can read and answer from the list. */
+  messages: Array<{ id: string; body: string; fromLearner: boolean; authorName: string; createdAt: string }>;
+  messageCount: number;
+};
+
+/** Claude's suggested reply to a learner question, for the mentor to edit and send. */
+export type HelpReplyDraft = {
+  reply: string;
+  model: string;
+  costUsd: number | null;
+  /** Whether the message looks like a course or platform problem worth flagging. */
+  feedbackScope: "NONE" | "COURSE" | "PLATFORM";
+  feedbackNote: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// AI grading settings (one default per instructor, optional overrides per course)
+
+export type AiGradingCourseRow = {
+  id: string;
+  slug: string;
+  title: string;
+  status: CourseStatus;
+  /** False when another instructor owns the course; it then follows that owner's default. */
+  ownedByYou: boolean;
+  /**
+   * True when the caller's default is the one this course follows: they own it, or they
+   * co-create it and no one ahead of them (the owner, then earlier co-creators) saved a
+   * default. Missing from an older API.
+   */
+  followsYourDefault?: boolean;
+  /** The course's own choices; null means it uses the default. */
+  own: AiGradingOverrides;
+  /** The default this course falls back to. */
+  defaults: AiGradingValues;
+  /** What applies today. */
+  effective: AiGradingValues;
+};
+
+export type AiGradingModelInfo = { id: AiGradingModel; label: string; inputUsdPerMillion: number; outputUsdPerMillion: number };
+
+/** GET and PUT /api/v1/teach/ai-grading */
+export type AiGradingView = {
+  /** The caller's default for every course they own. */
+  defaults: AiGradingValues;
+  /** False until the caller saved a default; until then the platform default applies. */
+  defaultsSaved: boolean;
+  platform: { reviewDraftAvailable: boolean; dailyLimit: number; model: string };
+  models: AiGradingModelInfo[];
+  courses: AiGradingCourseRow[];
+};
+
+/** A null course value resets that setting to the default; an omitted one is left alone. */
+export type AiGradingUpdateInput = {
+  defaults?: { reviewDraft?: boolean; instantGrading?: boolean; model?: AiGradingModel };
+  courses?: Array<{ courseId: string; reviewDraft?: boolean | null; instantGrading?: boolean | null; model?: AiGradingModel | null }>;
+};
+
+export type ThreadFeedbackView = { scope: "COURSE" | "PLATFORM" | null; note: string | null };
+
+/** Where a mentor can jump from a help thread: the course, the lesson and the learner. */
+export type TeachLinks = {
+  courseHref: string;
+  /** The lesson in the course preview; null for a question that is not about one lesson. */
+  chapterHref: string | null;
+  learnerHref: string;
+};
+
+export type FeedbackItem = TeachLinks & {
+  id: string;
+  scope: "COURSE" | "PLATFORM";
+  /** "report": the learner filed a lesson report. "flag": a mentor flagged a question. */
+  source: "report" | "flag";
+  category: MentorHelpInboxThread["category"];
+  status: HelpThreadStatus;
+  courseTitle: string;
+  moduleTitle: string | null;
+  chapterTitle: string | null;
+  learnerLabel: string;
+  note: string | null;
+  quote: string | null;
+  /** The learner's first message in the thread. */
+  message: string | null;
+  createdAt: string;
+  href: string;
+};
+
+export type FeedbackView = {
+  items: FeedbackItem[];
+  counts: { course: number; platform: number; open: number };
 };
 
 export type MentorHelpInboxView = {
   courses: Array<{ id: string; title: string }>;
+  /** Set when the inbox is narrowed to one learner. */
+  learner: { id: string; label: string } | null;
   openCount: number;
+  /** Open threads where the learner wrote last. */
+  needsReplyCount: number;
   threads: MentorHelpInboxThread[];
 };
 

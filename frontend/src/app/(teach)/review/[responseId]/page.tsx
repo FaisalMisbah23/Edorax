@@ -7,6 +7,10 @@ import { submitReview } from "@/server/actions/reviews";
 import { ReviewForm } from "@/components/teach/review-form";
 import { QuizIntegrity } from "@/components/teach/evaluation/quiz-integrity";
 import { CapstoneReport, capstoneDraftFeedback } from "@/components/teach/evaluation/capstone-report";
+import { ReviewContextLinks } from "@/components/teach/review-context-links";
+import { formatUsd } from "@/components/teach/format-usd";
+import { AttemptTimeline } from "@/components/teach/evaluation/attempt-timeline";
+import { LocalDate } from "@/components/classes/local-date";
 
 export default async function ReviewDetailPage({
   params,
@@ -49,14 +53,24 @@ export default async function ReviewDetailPage({
       </Link>
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            {course.title} › {response.chapterTitle}
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">
+            <Link href={`/courses/${encodeURIComponent(course.slug)}`} className="underline-offset-2 hover:underline">
+              {course.title}
+            </Link>
+            {response.moduleTitle ? ` › ${response.moduleTitle}` : ""}
+          </p>
+          <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            {response.chapterTitle}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {response.learner.name ?? response.learner.email} · attempt {response.attempt} ·{" "}
-            submitted {new Date(response.submittedAt).toLocaleString()}
+            <Link href={response.learnerHref} className="underline-offset-2 hover:underline">
+              {response.learner.name ?? response.learner.email}
+            </Link>{" "}
+            · attempt {response.attempt} ·{" "}
+            answered on <LocalDate iso={response.submittedAt} withTime />
           </p>
+          <ReviewContextLinks item={response} className="mt-3" />
         </div>
         {response.status === "PENDING_REVIEW" && (
           <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -64,6 +78,8 @@ export default async function ReviewDetailPage({
           </span>
         )}
       </div>
+
+      {capstone ? null : <AttemptTimeline attempts={history} />}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {capstone ? <CapstoneReport capstone={capstone} /> : null}
@@ -97,21 +113,6 @@ export default async function ReviewDetailPage({
             </div>
           )}
 
-          {history.length > 0 && (
-            <div className="mt-4 space-y-3">
-              <h3 className="text-sm font-semibold">Previous exchange</h3>
-              {history.map((item) => (
-                <div key={item.id} className="rounded-lg border p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Attempt {item.attempt} ·{" "}
-                    {item.verdict === "APPROVED" ? "approved" : "sent back for revision"} by{" "}
-                    {item.reviewerName ?? "mentor"}
-                  </p>
-                  <p className="mt-1.5 whitespace-pre-wrap text-sm">{item.feedback}</p>
-                </div>
-              ))}
-            </div>
-          )}
         </section>}
 
         {/* Right: the mentee's answer + review form */}
@@ -133,7 +134,7 @@ export default async function ReviewDetailPage({
 
           {alreadyReviewed ? (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-700 dark:text-emerald-300">
-              Already reviewed —{" "}
+              Already reviewed:{" "}
               {response.status === "REVIEWED" ? "approved" : "sent back for revision"}
               {response.review?.score !== null && response.review?.score !== undefined
                 ? ` with score ${response.review.score}/${response.block.points}`
@@ -152,7 +153,14 @@ export default async function ReviewDetailPage({
                     initialScore: capstonePercent === null ? null : Math.round((capstonePercent / 100) * response.block.points),
                     note: "Prefilled from the AI check. Approve to confirm it, or change the feedback, score or verdict to override it. Only an approval counts toward the certificate.",
                   }
-                : {})}
+                : {
+                    initialDraft: response.aiDraft?.draft ?? null,
+                    initialModel: response.aiDraft
+                      ? `${response.aiDraft.model}${response.aiDraft.costUsd != null ? ` · ${formatUsd(response.aiDraft.costUsd)}` : ""}`
+                      : null,
+                    platformDraft: response.platformDraft,
+                    ...(response.aiDraft ? { note: "Prefilled from Claude's first pass. Check it, edit if needed, then approve or send it back." } : {}),
+                  })}
             />
           )}
         </section>

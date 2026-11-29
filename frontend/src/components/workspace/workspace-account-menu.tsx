@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, ChevronsUpDown, GraduationCap, LayoutDashboard, Loader2, LogOut, Plug, Settings, Shield, User } from "lucide-react";
+import { Check, ChevronsUpDown, GraduationCap, LayoutDashboard, Loader2, LogOut, Moon, Plug, Settings, Shield, Sun, User } from "lucide-react";
+import { useTheme } from "next-themes";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -15,8 +16,10 @@ import {
 import { setActiveSurfaceAction } from "@/server/actions/active-surface";
 import { requestInstructorAccessAction } from "@/server/actions/instructor-access";
 import type { InstructorAccessView } from "@/shared/lib/instructor-access";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { useHydrated } from "@/lib/use-browser-storage";
 
 export function WorkspaceAccountMenu({
   current,
@@ -24,13 +27,23 @@ export function WorkspaceAccountMenu({
   instructorAccess,
   signOutAction,
   compact = false,
+  rail = false,
 }: {
   current: "learn" | "teach" | "admin";
-  user: { name?: string | null; email?: string | null; role?: string };
+  user: { name?: string | null; email?: string | null; image?: string | null; role?: string };
   instructorAccess?: InstructorAccessView;
   signOutAction: () => Promise<void>;
   compact?: boolean;
+  /**
+   * For the sidebar closed to icons: only the avatar shows, and the theme switch is a row
+   * inside the menu. Implies `compact`.
+   */
+  rail?: boolean;
 }) {
+  if (rail) compact = true;
+  const { theme, setTheme, resolvedTheme } = useTheme();
+  const hydrated = useHydrated();
+  const isDark = hydrated && (resolvedTheme ?? theme) === "dark";
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const runAction = (action: () => void | Promise<void>) => startTransition(async () => { await action(); });
@@ -49,7 +62,7 @@ export function WorkspaceAccountMenu({
 
   return (
     <div className={cn("flex items-center gap-1", !compact && "w-full")}>
-    {compact && <ThemeToggle className="grid size-10 place-items-center rounded-lg p-0" />}
+    {compact && !rail && <ThemeToggle className="grid size-10 place-items-center rounded-lg p-0" />}
     <DropdownMenu>
       <DropdownMenuTrigger
         render={<button type="button" disabled={pending} aria-busy={pending || undefined} aria-label={`Account and workspace: ${label}`} className={cn(
@@ -57,9 +70,13 @@ export function WorkspaceAccountMenu({
           compact ? "size-10 justify-center" : "min-w-0 flex-1 gap-2.5 p-2",
         )} />}
       >
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-xs font-semibold text-primary" aria-hidden="true">
-          {pending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : initials}
-        </span>
+        {/* The picture when the account has one (a Google sign-in saves it); the initials until it loads or when there is none. */}
+        <Avatar className="size-8 after:hidden" aria-hidden="true">
+          <AvatarImage src={user.image ?? undefined} alt="" referrerPolicy="no-referrer" />
+          <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+            {pending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : initials}
+          </AvatarFallback>
+        </Avatar>
         {!compact && <>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{name}</span>
@@ -68,7 +85,7 @@ export function WorkspaceAccountMenu({
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
         </>}
       </DropdownMenuTrigger>
-      <DropdownMenuContent side={compact ? "bottom" : "top"} align={compact ? "end" : "start"} className="w-60 max-w-[calc(100vw-2rem)] p-1.5">
+      <DropdownMenuContent side={rail ? "right" : compact ? "bottom" : "top"} align={compact ? "end" : "start"} className="w-60 max-w-[calc(100vw-2rem)] p-1.5">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="px-2 py-2 font-normal">
             <span className="block truncate font-medium text-foreground">{name}</span>
@@ -112,6 +129,12 @@ export function WorkspaceAccountMenu({
         {isAdmin && <DropdownMenuItem disabled={pending} className="min-h-9 gap-2 px-2" onClick={() => runAction(() => router.push("/integrations"))}>
           <Plug className="size-4" /> Integration API
         </DropdownMenuItem>}
+        {rail && (
+          <DropdownMenuItem className="min-h-9 gap-2 px-2" onClick={() => setTheme(isDark ? "light" : "dark")}>
+            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {isDark ? "Light mode" : "Dark mode"}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={pending} className="min-h-9 gap-2 px-2" variant="destructive" onClick={() => runAction(signOutAction)}>
           <LogOut className="size-4" /> Sign out
