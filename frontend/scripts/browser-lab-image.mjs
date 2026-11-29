@@ -39,7 +39,7 @@ const install = [
 ].join("; ");
 
 console.log(`Installing ${PACKAGES.length} packages into a new image. This takes about 5 minutes.`);
-const run = spawnSync(process.execPath, [cli, "--distro", "debian", "--mem", "2048", "--data", part, "--timeout", "1500", "--input", `{8}sudo sh -c '${install}'\\n`], {
+const run = spawnSync(process.execPath, ["--experimental-wasm-jspi", cli, "--distro", "debian", "--mem", "2048", "--data", part, "--timeout", "1500", "--input", `{8}sudo sh -c '${install}'\\n`], {
   encoding: "utf8",
   maxBuffer: 64 * 1024 * 1024,
 });

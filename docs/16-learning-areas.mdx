@@ -217,11 +217,12 @@ server runs the lab. The lab file is the same YAML the desktop app runs.
   terminal), `prepare.ts` (what is done to a new machine so it behaves like the desktop app's
   container) and `frontend/src/components/shell-labs/browser-shell-lab.tsx` (the page).
 - Files the page needs, in `frontend/public/unkernel/` (not in git):
-  `pnpm labs:assets` copies the SDK and the kernel from the `unkernel` package and downloads the
-  Debian image; `pnpm labs:image` builds `labs-data.img`, a disk with the lab packages installed
-  (about 5 minutes, Node 24). The image is a sparse file: 4 GB in size, about 260 MB of data.
-  In production, put `debian.erofs` and `labs-data.img` in a bucket that allows range requests and
-  set `NEXT_PUBLIC_BROWSER_LAB_IMAGES` to its URL.
+  `pnpm labs:sdk` copies the SDK and the kernel from the `unkernel` package (the web build runs it
+  automatically); `pnpm labs:assets` does the same and also downloads the Debian image; `pnpm
+  labs:image` builds `labs-data.img`, a disk with the lab packages installed (about 5 minutes,
+  Node 24). The image is a sparse file: 4 GB in size, about 260 MB of data. In production, put
+  `debian.erofs` and `labs-data.img` in a bucket that allows range requests and set
+  `NEXT_PUBLIC_BROWSER_LAB_IMAGES` to its URL.
 - The page: the open step's "Done when" list is checked every 4 seconds while the machine runs, so a
   step passes by itself; "Check my work" also says what is still wrong. Sounds come from
   `lib/sound-feedback` (start, hint, wrong, step passed, lab complete), with small confetti for a
