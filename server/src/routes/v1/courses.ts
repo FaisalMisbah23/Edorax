@@ -8,6 +8,7 @@ import { requireVerified } from "../../middlewares/require-verified.js";
 import { validateBody, validateParams } from "../../middlewares/validate.js";
 import {
   chapterPathParams,
+  chapterScoreBody,
   chooseModuleVersionBody,
   chooseSpecialisationBody,
   chooseVariantBody,
@@ -41,6 +42,14 @@ router.put(
   validateParams(courseSlugParams),
   validateBody(courseScoreBody),
   courses.putScore
+);
+router.put(
+  "/:courseSlug/chapter-score",
+  authenticate,
+  requireVerified,
+  validateParams(courseSlugParams),
+  validateBody(chapterScoreBody),
+  courses.putChapterScore
 );
 router.post(
   "/:courseSlug/rating/dismiss",

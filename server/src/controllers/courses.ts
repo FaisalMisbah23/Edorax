@@ -9,6 +9,8 @@ import { BadRequestError } from "../utils/errors.js";
 import { chooseCourseSpecialisation, chooseCourseVariant } from "../services/courses/track.js";
 import { saveCourseRating, getMyCourseRating, dismissCourseRatingPrompt } from "../services/courses/ratings.js";
 import { getMyCourseScore, saveCourseScore } from "../services/courses/scores.js";
+import { saveChapterScore } from "../services/courses/chapter-scores.js";
+import type { ChapterScoreBody } from "../validations/courses.js";
 import {
   chooseModuleVersion as chooseModuleVersionFor,
   deleteModuleVersionFeedback as removeModuleVersionFeedback,
@@ -96,6 +98,12 @@ export async function getScore(req: Request, res: Response) {
 export async function putScore(req: Request, res: Response) {
   const { score, comment } = req.body as { score: number; comment: string };
   ok(res, await saveCourseScore(req.user!, req.params.courseSlug as string, { score, comment }));
+}
+
+// PUT /api/v1/courses/:courseSlug/chapter-score
+export async function putChapterScore(req: Request, res: Response) {
+  const body = req.body as ChapterScoreBody;
+  ok(res, await saveChapterScore(req.user!, req.params.courseSlug as string, body));
 }
 
 // POST /api/v1/courses/:courseSlug/rating/dismiss

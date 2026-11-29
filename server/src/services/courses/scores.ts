@@ -10,7 +10,9 @@ import {
   type CourseScoreRanking,
   type CourseScoreView,
 } from "../../shared/api/course-scores.js";
+import type { Prisma } from "../../generated/prisma/index.js";
 import { isCourseInstructor } from "../enrollment/own-course.js";
+import { loadCourseGate } from "../progress/gate.js";
 
 // The required 1 to 10 course score. A learner gives it once they have completed the first
 // chapters, it can be changed later, and the written comment is mirrored into a help thread of
@@ -52,7 +54,7 @@ export async function saveCourseScore(
   }
   const enrollment = await prisma.enrollment.findUnique({
     where: { courseId_userId: { courseId: course.id, userId: user.id } },
-    select: { chaptersCompleted: true },
+    select: { id: true, chaptersCompleted: true },
   });
   if (!enrollment || enrollment.chaptersCompleted < COURSE_SCORE_AFTER_CHAPTERS) {
     throw new ForbiddenError(`Finish ${COURSE_SCORE_AFTER_CHAPTERS} chapters before scoring this course.`);
@@ -65,39 +67,16 @@ export async function saveCourseScore(
       select: { helpThreadId: true, score: true, comment: true },
     });
     const changed = !existing || existing.score !== input.score || existing.comment !== comment;
+    const threadId = await mirrorToFeedbackThread(tx, {
+      existingThreadId: existing?.helpThreadId ?? null,
+      courseId: course.id,
+      userId: user.id,
+      chapterId: null,
+      body: comment,
+      changed,
+    });
 
-    let threadId = existing?.helpThreadId ?? null;
-    if (threadId) {
-      const first = await tx.helpMessage.findFirst({
-        where: { threadId },
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      });
-      if (first) await tx.helpMessage.update({ where: { id: first.id }, data: { body: comment } });
-      // A changed score or comment is new information, so a resolved item comes back to the instructor.
-      if (changed) {
-        await tx.helpThread.update({
-          where: { id: threadId },
-          data: { status: "OPEN", resolvedAt: null, feedbackAt: new Date() },
-        });
-      }
-    } else {
-      const thread = await tx.helpThread.create({
-        data: {
-          courseId: course.id,
-          menteeId: user.id,
-          kind: "COURSE_RATING",
-          feedbackScope: "COURSE",
-          feedbackAt: new Date(),
-          menteeLastReadAt: new Date(),
-          messages: { create: { authorId: user.id, body: comment } },
-        },
-        select: { id: true },
-      });
-      threadId = thread.id;
-    }
-
-    return tx.courseScore.upsert({
+    const row = await tx.courseScore.upsert({
       where: { courseId_userId: { courseId: course.id, userId: user.id } },
       create: {
         courseId: course.id,
@@ -115,8 +94,80 @@ export async function saveCourseScore(
       },
       select: { score: true, comment: true, chaptersCompleted: true, updatedAt: true },
     });
+    await seedFirstChapterPair(tx, { courseId: course.id, userId: user.id, enrollmentId: enrollment.id, score: input.score, comment });
+    return row;
   });
   return toView(saved);
+}
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Mirror a score's written reason into one help thread of kind COURSE_RATING, so the instructor sees
+ * it on the Feedback page. Returns the thread id, or null when there is nothing written. A changed
+ * score or reason reopens a resolved item; saving the same thing again leaves it alone.
+ */
+export async function mirrorToFeedbackThread(
+  tx: Tx,
+  input: { existingThreadId: string | null; courseId: string; userId: string; chapterId: string | null; body: string; changed: boolean },
+): Promise<string | null> {
+  const body = input.body.trim();
+  if (input.existingThreadId) {
+    const first = await tx.helpMessage.findFirst({
+      where: { threadId: input.existingThreadId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (first) await tx.helpMessage.update({ where: { id: first.id }, data: { body: body || "No written comment." } });
+    if (input.changed) {
+      await tx.helpThread.update({
+        where: { id: input.existingThreadId },
+        data: { status: "OPEN", resolvedAt: null, feedbackAt: new Date() },
+      });
+    }
+    return input.existingThreadId;
+  }
+  if (!body) return null;
+  const thread = await tx.helpThread.create({
+    data: {
+      courseId: input.courseId,
+      menteeId: input.userId,
+      chapterId: input.chapterId,
+      kind: "COURSE_RATING",
+      feedbackScope: "COURSE",
+      feedbackAt: new Date(),
+      menteeLastReadAt: new Date(),
+      messages: { create: { authorId: input.userId, body } },
+    },
+    select: { id: true },
+  });
+  return thread.id;
+}
+
+/**
+ * The course score also stands for the first pair of chapters, so chapter level reports have data
+ * for them. Created once; later edits of the course score do not rewrite it.
+ */
+async function seedFirstChapterPair(
+  tx: Tx,
+  input: { courseId: string; userId: string; enrollmentId: string; score: number; comment: string },
+) {
+  const gate = await loadCourseGate(input.courseId, input.enrollmentId, { bypassLocking: true });
+  const [first, second] = gate?.orderedIds ?? [];
+  if (!first || !second) return;
+  await tx.chapterScore.upsert({
+    where: { userId_chapterId: { userId: input.userId, chapterId: second } },
+    create: {
+      courseId: input.courseId,
+      userId: input.userId,
+      chapterId: second,
+      firstChapterId: first,
+      score: input.score,
+      comment: input.comment,
+      fromCourseScore: true,
+    },
+    update: {},
+  });
 }
 
 /** Admin view: every course with how many learners scored it, the average and the spread. */

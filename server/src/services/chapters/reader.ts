@@ -29,7 +29,7 @@ import {
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { findChapterIndex } from "./chapter-slug.js";
 import { switchModuleVersionForChapter } from "../courses/module-versions.js";
-import { courseScoreRequired } from "../../shared/api/course-scores.js";
+import { chapterScoreRequired, courseScoreRequired } from "../../shared/api/course-scores.js";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -218,15 +218,47 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
         select: { id: true },
       })),
     });
+    const chaptersCompleted = Math.max(completedHere, enrollment.chaptersCompleted);
+    const continueFrom = prev ? { slug: prev.slug, title: prev.title } : null;
     if (mustScore) {
-      const resumeAt = prev ?? null;
-      return {
-        ...base,
-        locked: false,
-        previous: null,
-        scoreGate: { chaptersCompleted: Math.max(completedHere, enrollment.chaptersCompleted), continueFrom: resumeAt ? { slug: resumeAt.slug, title: resumeAt.title } : null },
-        content: null,
-      };
+      return { ...base, locked: false, previous: null, scoreGate: { kind: "COURSE", chaptersCompleted, continueFrom }, content: null };
+    }
+
+    // After that, every second chapter: score the last two before opening the next one. Only the
+    // pair right before this chapter is asked about, so a learner with a backlog is not stopped
+    // once per missed pair.
+    const anchor = flatChapters[index - 1];
+    const before = flatChapters[index - 2];
+    const done = (id: string) => gate?.progressById.get(id) === "COMPLETED";
+    const pairInput = {
+      chapterIndex: index,
+      chapterComplete: done(chapter.id),
+      previousTwoComplete: Boolean(anchor && before && done(anchor.id) && done(before.id)),
+      hasScore: false,
+    };
+    if (anchor && before && chapterScoreRequired(pairInput)) {
+      const hasPairScore = Boolean(
+        await prisma.chapterScore.findUnique({
+          where: { userId_chapterId: { userId: user.id, chapterId: anchor.id } },
+          select: { id: true },
+        }),
+      );
+      if (!hasPairScore) {
+        return {
+          ...base,
+          locked: false,
+          previous: null,
+          scoreGate: {
+            kind: "CHAPTERS",
+            chaptersCompleted,
+            continueFrom,
+            chapterId: anchor.id,
+            titles: [before.title, anchor.title],
+            quiz: anchor.readerMode === "QUIZ",
+          },
+          content: null,
+        };
+      }
     }
   }
 

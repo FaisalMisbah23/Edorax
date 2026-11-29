@@ -1,0 +1,84 @@
+import { prisma } from "../../db/prisma.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
+import type { SessionUser } from "../../types/auth.js";
+import {
+  chapterScoreTagLabel,
+  type ChapterScoreInput,
+  type ChapterScoreView,
+} from "../../shared/api/course-scores.js";
+import { isCourseInstructor } from "../enrollment/own-course.js";
+import { loadCourseGate } from "../progress/gate.js";
+import { mirrorToFeedbackThread } from "./scores.js";
+
+// The required 1 to 10 score for a pair of chapters, asked after every second chapter. It counts for
+// both chapters of the pair, and its reason (tapped chips and or words) is mirrored into the
+// instructor's feedback list like the course score.
+
+/** What the instructor reads on the Feedback page: the words, then the tapped reasons. */
+function feedbackBody(comment: string, tags: string[]): string {
+  const reasons = tags.length ? `Reasons: ${tags.map(chapterScoreTagLabel).join(", ")}` : "";
+  return [comment.trim(), reasons].filter(Boolean).join("\n\n");
+}
+
+export async function saveChapterScore(
+  user: SessionUser,
+  courseSlug: string,
+  input: ChapterScoreInput,
+): Promise<ChapterScoreView> {
+  const course = await prisma.course.findUnique({ where: { slug: courseSlug }, select: { id: true, mentorId: true } });
+  if (!course) throw new NotFoundError("Course not found");
+  if (isCourseInstructor(user.id, course)) {
+    throw new ForbiddenError("You teach this course, so it is not scored by you.");
+  }
+  const enrollment = await prisma.enrollment.findUnique({
+    where: { courseId_userId: { courseId: course.id, userId: user.id } },
+    select: { id: true },
+  });
+  if (!enrollment) throw new ForbiddenError("Join the course before scoring its chapters.");
+
+  const gate = await loadCourseGate(course.id, enrollment.id, { bypassLocking: true });
+  const index = gate ? gate.orderedIds.indexOf(input.chapterId) : -1;
+  if (!gate || index < 1) throw new BadRequestError("That chapter cannot be scored.");
+  if (gate.progressById.get(input.chapterId) !== "COMPLETED") {
+    throw new ForbiddenError("Finish the chapter before scoring it.");
+  }
+  const firstChapterId = gate.orderedIds[index - 1]!;
+
+  const comment = input.comment.trim();
+  const tags = [...new Set(input.tags)];
+  const saved = await prisma.$transaction(async (tx) => {
+    const existing = await tx.chapterScore.findUnique({
+      where: { userId_chapterId: { userId: user.id, chapterId: input.chapterId } },
+      select: { helpThreadId: true, score: true, comment: true, tags: true },
+    });
+    const changed =
+      !existing ||
+      existing.score !== input.score ||
+      existing.comment !== comment ||
+      existing.tags.join(",") !== tags.join(",");
+    const threadId = await mirrorToFeedbackThread(tx, {
+      existingThreadId: existing?.helpThreadId ?? null,
+      courseId: course.id,
+      userId: user.id,
+      chapterId: input.chapterId,
+      body: feedbackBody(comment, tags),
+      changed,
+    });
+    return tx.chapterScore.upsert({
+      where: { userId_chapterId: { userId: user.id, chapterId: input.chapterId } },
+      create: {
+        courseId: course.id,
+        userId: user.id,
+        chapterId: input.chapterId,
+        firstChapterId,
+        score: input.score,
+        comment,
+        tags,
+        helpThreadId: threadId,
+      },
+      update: { firstChapterId, score: input.score, comment, tags, fromCourseScore: false, helpThreadId: threadId },
+      select: { score: true, comment: true, tags: true, updatedAt: true },
+    });
+  });
+  return { score: saved.score, comment: saved.comment, tags: saved.tags, updatedAt: saved.updatedAt.toISOString() };
+}
