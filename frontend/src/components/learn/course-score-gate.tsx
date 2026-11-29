@@ -17,12 +17,10 @@ import type { ScoreGate } from "@/shared/api/course-scores";
  */
 export function CourseScoreGatePanel({
   courseSlug,
-  courseTitle,
   chapterTitle,
   gate,
 }: {
   courseSlug: string;
-  courseTitle: string;
   chapterTitle: string;
   gate: ScoreGate;
 }) {
@@ -39,7 +37,7 @@ export function CourseScoreGatePanel({
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-wide text-primary">{chapters ? "Quick chapter check" : "Quick course check"}</p>
             <h1 className="font-heading text-xl font-bold leading-tight tracking-tight text-foreground">
-              {chapters ? `Score your last two chapters to open ${chapterTitle}` : `Score ${courseTitle} to open ${chapterTitle}`}
+              {chapters ? "Score your last two chapters" : "Score this course so far"}
             </h1>
           </div>
         </div>
@@ -52,7 +50,7 @@ export function CourseScoreGatePanel({
             <>You have finished {gate.chaptersCompleted} chapters.</>
           )}{" "}
           Edorax is free, and your honest scores are how we make every course better for you and the learners after you. It takes
-          under a minute. Chapters you have already opened stay open.
+          under a minute, then {chapterTitle} opens. Chapters you have already opened stay open.
         </p>
 
         <div className="mt-5">
@@ -61,14 +59,14 @@ export function CourseScoreGatePanel({
               courseSlug={courseSlug}
               chapterId={gate.chapterId}
               quiz={gate.quiz}
-              submitLabel={`Save and open ${chapterTitle}`}
+              submitLabel="Save and continue"
               onSaved={() => router.refresh()}
               autoFocus
             />
           ) : (
             <CourseScoreForm
               courseSlug={courseSlug}
-              submitLabel={`Save and open ${chapterTitle}`}
+              submitLabel="Save and continue"
               onSaved={() => router.refresh()}
               autoFocus
             />
