@@ -11,8 +11,9 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "postinstall": "node scripts/copy-mermaid.mjs",
+    "postinstall": "node scripts/copy-mermaid.mjs && node scripts/browser-lab-assets.mjs --sdk-only",
     "labs:assets": "node scripts/browser-lab-assets.mjs",
+    "labs:sdk": "node scripts/browser-lab-assets.mjs --sdk-only",
     "labs:image": "node scripts/browser-lab-image.mjs",
     "labs:verify": "node scripts/browser-lab-verify.mjs",
     "showcase:generate": "node scripts/generate-showcase-images.mjs"
