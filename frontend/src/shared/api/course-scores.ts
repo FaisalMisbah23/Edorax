@@ -62,6 +62,22 @@ export type CourseScoreRanking = {
   summary: { courses: number; rated: number; notRated: number; ready: number };
 };
 
+/**
+ * Whether the learner must score the course before this chapter opens. The first chapters, any
+ * chapter already finished, and every chapter after a score has been given stay open.
+ */
+export function courseScoreRequired(input: {
+  /** Zero-based position of the chapter in the learner's course order. */
+  chapterIndex: number;
+  chapterComplete: boolean;
+  chaptersCompleted: number;
+  hasScore: boolean;
+}): boolean {
+  if (input.hasScore || input.chapterComplete) return false;
+  if (input.chapterIndex < COURSE_SCORE_AFTER_CHAPTERS) return false;
+  return input.chaptersCompleted >= COURSE_SCORE_AFTER_CHAPTERS;
+}
+
 export function courseReadiness(count: number, average: number | null): CourseReadiness {
   if (count === 0 || average === null) return "NOT_RATED";
   if (count < COURSE_READY_MIN_SCORES) return "EARLY";

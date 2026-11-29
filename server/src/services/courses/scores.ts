@@ -16,22 +16,6 @@ import { isCourseInstructor } from "../enrollment/own-course.js";
 // chapters, it can be changed later, and the written comment is mirrored into a help thread of
 // kind COURSE_RATING so the instructor sees it on the feedback page and can resolve it.
 
-/**
- * Whether the learner must score the course before this chapter opens. The first chapters, any
- * chapter already finished, and every chapter after a score has been given stay open.
- */
-export function courseScoreRequired(input: {
-  /** Zero-based position of the chapter in the learner's course order. */
-  chapterIndex: number;
-  chapterComplete: boolean;
-  chaptersCompleted: number;
-  hasScore: boolean;
-}): boolean {
-  if (input.hasScore || input.chapterComplete) return false;
-  if (input.chapterIndex < COURSE_SCORE_AFTER_CHAPTERS) return false;
-  return input.chaptersCompleted >= COURSE_SCORE_AFTER_CHAPTERS;
-}
-
 function toView(row: { score: number; comment: string; chaptersCompleted: number; updatedAt: Date }): CourseScoreView {
   return {
     score: row.score,

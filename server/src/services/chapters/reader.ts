@@ -29,7 +29,7 @@ import {
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { findChapterIndex } from "./chapter-slug.js";
 import { switchModuleVersionForChapter } from "../courses/module-versions.js";
-import { courseScoreRequired } from "../courses/scores.js";
+import { courseScoreRequired } from "../../shared/api/course-scores.js";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
