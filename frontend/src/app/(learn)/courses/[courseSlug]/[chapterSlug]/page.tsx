@@ -85,7 +85,7 @@ export default async function ChapterReaderPage({
           checkpointsCompleted={0}
           checkpointsTotal={chapter.blockCount}
           chapterComplete={false}
-          overlay={<CourseScoreGatePanel courseSlug={course.slug} courseTitle={course.title} chapterTitle={chapter.title} gate={view.scoreGate} />}
+          overlay={<CourseScoreGatePanel courseSlug={course.slug} chapterTitle={chapter.title} gate={view.scoreGate} />}
         />
       </VariantThemeScope>
     );
