@@ -10,9 +10,18 @@ export type HelpMessageReplyPreview = {
   authorName: string;
 };
 
+/** A screenshot sent with a message. The url is same-origin and needs the viewer's session. */
+export type HelpAttachmentView = {
+  id: string;
+  url: string;
+  contentType: string;
+};
+
 export type HelpMessageView = {
   id: string;
   body: string;
+  /** Screenshots sent with the message, oldest first. */
+  attachments: HelpAttachmentView[];
   createdAt: string;
   authorId: string;
   authorName: string;

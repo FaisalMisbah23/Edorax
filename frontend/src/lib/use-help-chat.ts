@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
 import { useRealtimeConnected, useRealtimeEvent } from "@/lib/realtime";
 import type {
+  HelpAttachmentView,
   HelpMessageReplyPreview,
   HelpMessageView,
   HelpThreadDetail,
@@ -248,12 +249,14 @@ export function useHelpChat({
       body: string;
       role: Role;
       replyTo: HelpMessageReplyPreview | null;
+      attachments?: HelpAttachmentView[];
     }): ChatMessage => {
       const pendingId = newPendingId();
       const pending: ChatMessage = {
         id: pendingId,
         clientKey: pendingId,
         body: input.body,
+        attachments: input.attachments ?? [],
         createdAt: new Date().toISOString(),
         authorId: viewerId,
         authorName: "You",
