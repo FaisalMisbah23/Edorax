@@ -2,6 +2,12 @@ import { z } from "zod";
 import { id } from "./common.js";
 import { params } from "./common.js";
 import { MODULE_VERSION_NOTE_MAX } from "../shared/api/module-versions.js";
+import {
+  COURSE_SCORE_COMMENT_MAX,
+  COURSE_SCORE_COMMENT_MIN,
+  COURSE_SCORE_MAX,
+  COURSE_SCORE_MIN,
+} from "../shared/api/course-scores.js";
 
 export const courseSlugParams = params("courseSlug");
 
@@ -17,6 +23,16 @@ export const courseRatingBody = z.object({
   review: z.string().trim().max(1000).nullable().optional(),
 });
 export type CourseRatingBody = z.infer<typeof courseRatingBody>;
+
+export const courseScoreBody = z.object({
+  score: z.number().int().min(COURSE_SCORE_MIN).max(COURSE_SCORE_MAX),
+  comment: z
+    .string()
+    .trim()
+    .min(COURSE_SCORE_COMMENT_MIN, `Write at least ${COURSE_SCORE_COMMENT_MIN} characters so the instructor can act on it.`)
+    .max(COURSE_SCORE_COMMENT_MAX),
+});
+export type CourseScoreBody = z.infer<typeof courseScoreBody>;
 
 export const courseReviewsQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),

@@ -161,7 +161,7 @@ export async function loadMenteeDashboard(args: {
         },
       },
     }),
-    prisma.helpThread.count({ where: { menteeId: args.learnerId, status: "OPEN" } }),
+    prisma.helpThread.count({ where: { menteeId: args.learnerId, status: "OPEN", kind: { not: "COURSE_RATING" } } }),
     enrollmentIds.length === 0
       ? Promise.resolve([])
       : prisma.response.findMany({

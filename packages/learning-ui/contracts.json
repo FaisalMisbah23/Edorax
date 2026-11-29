@@ -17,6 +17,7 @@
   "diagram/describe.ts",
   "diagram/from-mermaid.ts",
   "api/catalog.ts",
+  "api/course-scores.ts",
   "api/syllabus.ts",
   "domain/enums.ts",
   "lib/course-tracks.ts",

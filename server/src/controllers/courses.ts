@@ -8,6 +8,7 @@ import { loadBlockState } from "../services/blocks/state.js";
 import { BadRequestError } from "../utils/errors.js";
 import { chooseCourseSpecialisation, chooseCourseVariant } from "../services/courses/track.js";
 import { saveCourseRating, getMyCourseRating, dismissCourseRatingPrompt } from "../services/courses/ratings.js";
+import { getMyCourseScore, saveCourseScore } from "../services/courses/scores.js";
 import {
   chooseModuleVersion as chooseModuleVersionFor,
   deleteModuleVersionFeedback as removeModuleVersionFeedback,
@@ -84,6 +85,17 @@ export async function putRating(req: Request, res: Response) {
 // GET /api/v1/courses/:courseSlug/rating
 export async function getRating(req: Request, res: Response) {
   ok(res, { rating: await getMyCourseRating(req.user!, req.params.courseSlug as string) });
+}
+
+// GET /api/v1/courses/:courseSlug/score
+export async function getScore(req: Request, res: Response) {
+  ok(res, { score: await getMyCourseScore(req.user!, req.params.courseSlug as string) });
+}
+
+// PUT /api/v1/courses/:courseSlug/score
+export async function putScore(req: Request, res: Response) {
+  const { score, comment } = req.body as { score: number; comment: string };
+  ok(res, await saveCourseScore(req.user!, req.params.courseSlug as string, { score, comment }));
 }
 
 // POST /api/v1/courses/:courseSlug/rating/dismiss

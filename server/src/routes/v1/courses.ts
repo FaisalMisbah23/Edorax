@@ -12,6 +12,7 @@ import {
   chooseSpecialisationBody,
   chooseVariantBody,
   courseRatingBody,
+  courseScoreBody,
   courseSlugParams,
   modulePathParams,
   moduleVersionFeedbackBody,
@@ -31,6 +32,15 @@ router.put(
   validateParams(courseSlugParams),
   validateBody(courseRatingBody),
   courses.putRating
+);
+router.get("/:courseSlug/score", authenticate, requireVerified, validateParams(courseSlugParams), courses.getScore);
+router.put(
+  "/:courseSlug/score",
+  authenticate,
+  requireVerified,
+  validateParams(courseSlugParams),
+  validateBody(courseScoreBody),
+  courses.putScore
 );
 router.post(
   "/:courseSlug/rating/dismiss",
