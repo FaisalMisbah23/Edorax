@@ -202,7 +202,8 @@ describe("/api/v1/help screenshots", () => {
     expect(image.headers["x-content-type-options"]).toBe("nosniff");
 
     const stranger = await request(app).get(`/api/v1/help/attachments/${id}`).set({ Authorization: `Bearer ${fx.unverifiedToken}` });
-    expect(stranger.status).toBe(403);
+    // Same answer as a missing image, so ids cannot be probed.
+    expect(stranger.status).toBe(404);
 
     // A sent screenshot cannot be attached to a second message.
     const reuse = await request(app)
