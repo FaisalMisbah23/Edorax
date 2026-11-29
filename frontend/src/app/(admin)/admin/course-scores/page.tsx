@@ -173,7 +173,7 @@ export default async function AdminCourseScoresPage({ searchParams }: { searchPa
               return (
                 <AdminTableRow key={row.courseId}>
                   <AdminTableCell>
-                    <Link href={`/admin/courses/${row.courseId}`} className="block truncate font-medium hover:text-primary hover:underline">
+                    <Link href={`/courses/${row.slug}`} className="block truncate font-medium hover:text-primary hover:underline">
                       {row.title}
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">
