@@ -327,6 +327,7 @@ model User {
   reviewsGiven          Review[]       @relation("Reviewer")
   invitesSent           Invite[]       @relation("InviteSender")
   helpThreadsAsked      HelpThread[]   @relation("HelpThreadsAsked")
+  courseScores          CourseScore[]
   helpMessagesAuthored  HelpMessage[]  @relation("HelpMessagesAuthored")
   headingNotes          HeadingNote[]
   highlights            ChapterHighlight[]
@@ -529,6 +530,7 @@ model Course {
   invites        Invite[]
   helpThreads    HelpThread[]
   ratings        CourseRating[]
+  scores         CourseScore[]
   /// Cached aggregate of CourseRating, maintained on every write so catalog cards stay one query.
   ratingAverage  Float?
   ratingCount    Int          @default(0)
@@ -558,6 +560,31 @@ model CourseRating {
 
   @@unique([courseId, userId])
   @@index([courseId, createdAt])
+  @@index([userId])
+}
+
+/// The required 1 to 10 score a learner gives a course after their first chapters. Internal only:
+/// it ranks courses for the team and is never shown to other learners (the public 1 to 5 star
+/// CourseRating above is separate). One per learner per course, editable. The written comment is
+/// mirrored into a COURSE_RATING help thread so the instructor sees it on the feedback page.
+model CourseScore {
+  id                String      @id @default(cuid())
+  courseId          String
+  course            Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 1 to 10.
+  score             Int
+  comment           String      @db.Text
+  /// Chapters the learner had completed when they last saved.
+  chaptersCompleted Int
+  helpThreadId      String?     @unique
+  helpThread        HelpThread? @relation(fields: [helpThreadId], references: [id], onDelete: SetNull)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@unique([courseId, userId])
+  @@index([courseId, score])
   @@index([userId])
 }
 
@@ -1441,6 +1468,8 @@ model Review {
 enum HelpThreadKind {
   QUESTION
   LESSON_REPORT
+  /// The written comment of a learner's 1 to 10 course score (see CourseScore).
+  COURSE_RATING
 }
 
 // A mentor flags a thread as feedback for the team: a problem with the course or the platform.
@@ -1482,6 +1511,7 @@ model HelpThread {
   updatedAt  DateTime         @updatedAt
   resolvedAt DateTime?
   messages   HelpMessage[]
+  courseScore CourseScore?
 
   @@index([courseId, status, updatedAt])
   @@index([menteeId, updatedAt])
