@@ -18,7 +18,7 @@ function asText(items: FeedbackItem[]): string {
   return items
     .map((item, index) =>
       [
-        `${index + 1}. [${item.scope === "PLATFORM" ? "Platform" : "Course"}${item.source === "rating" ? ` rating ${item.score ?? "?"}/10` : ""}] ${where(item)}`,
+        `${index + 1}. [${item.scope === "PLATFORM" ? "Platform" : "Course"}${item.source === "rating" ? ` ${item.chapterTitle ? "chapter" : "course"} rating ${item.score ?? "?"}/10` : ""}] ${where(item)}`,
         `   From: ${item.learnerLabel} on ${new Date(item.createdAt).toISOString().slice(0, 10)} (${item.status === "OPEN" ? "open" : "resolved"})`,
         item.note ? `   Note: ${item.note}` : null,
         item.quote ? `   Quoted passage: ${item.quote}` : null,
@@ -116,7 +116,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
                 </span>
                 {item.source === "rating" ? (
                   <span className="rounded-full bg-brand-yellow px-2.5 py-0.5 font-bold tabular-nums text-[#0a0f2c]">
-                    Course rating {item.score ?? "?"}/10
+                    {item.chapterTitle ? "Chapter" : "Course"} rating {item.score ?? "?"}/10
                   </span>
                 ) : (
                   <span className="text-muted-foreground">

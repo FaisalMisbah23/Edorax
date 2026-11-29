@@ -13,6 +13,7 @@ import {
   AdminTableHeaderCell,
   AdminTableRow,
 } from "@/components/admin/admin-ui";
+import { AdminCoursesTabs } from "@/components/admin/courses-tabs";
 
 // Internal ranking of courses by the required 1 to 10 score learners give after their first
 // chapters. Never shown to learners or mentors. Courses nobody has scored are listed on purpose,
@@ -116,8 +117,10 @@ export default async function AdminCourseScoresPage({ searchParams }: { searchPa
       <AdminPageHeader
         eyebrow="Catalog & sales"
         title="Course scores"
-        description={`Learners score a course from 1 to 10 after finishing their first chapters. Use it to see which courses are ready to market. A course is ready at ${thresholds.minScores} or more scores with an average of ${thresholds.minAverage.toFixed(1)} or higher. Only admins see this page.`}
+        description={`Learners score a course from 1 to 10 after their first chapters, then every 2 chapters. Open a course to see each chapter and what learners wrote. A course is ready to market at ${thresholds.minScores} or more scores with an average of ${thresholds.minAverage.toFixed(1)} or higher. Only admins see this page.`}
       />
+
+      <AdminCoursesTabs active="reports" />
 
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -173,7 +176,7 @@ export default async function AdminCourseScoresPage({ searchParams }: { searchPa
               return (
                 <AdminTableRow key={row.courseId}>
                   <AdminTableCell>
-                    <Link href={`/courses/${row.slug}`} className="block truncate font-medium hover:text-primary hover:underline">
+                    <Link href={`/admin/courses/${row.courseId}/reports`} className="block truncate font-medium hover:text-primary hover:underline">
                       {row.title}
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">

@@ -1,7 +1,7 @@
 import type { ChapterReaderMode } from "../domain/enums.js";
 import type { CourseTrack } from "../lib/course-tracks.js";
 import type { StreakMilestone } from "../lib/streak.js";
-import type { CourseScoreGate } from "./course-scores.js";
+import type { ScoreGate } from "./course-scores.js";
 import type { HelpThreadView } from "./help.js";
 import type { SyllabusModule } from "./syllabus.js";
 
@@ -68,7 +68,7 @@ export type ChapterReaderView = {
   /** The chapter to finish first when locked. */
   previous: { slug: string; title: string } | null;
   /** Set when the learner has to give the course its 1 to 10 score before this chapter opens. */
-  scoreGate?: CourseScoreGate | null;
+  scoreGate?: ScoreGate | null;
   /** Null while locked or while the score gate is up. */
   content: ChapterReaderContent | null;
 };

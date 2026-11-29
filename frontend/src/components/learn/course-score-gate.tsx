@@ -4,13 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Star } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { ChapterScoreForm } from "@/components/learn/chapter-score-form";
 import { CourseScoreForm } from "@/components/learn/course-score-form";
 import { cn } from "@/lib/utils";
-import type { CourseScoreGate } from "@/shared/api/course-scores";
+import type { ScoreGate } from "@/shared/api/course-scores";
 
 /**
- * Shown in place of the third chapter until the learner has scored the course. Saving reloads
- * the page, which then opens the chapter. The first chapters and finished chapters stay open.
+ * Shown in place of a chapter until the learner has given the score they owe. The first time it is
+ * the course score (before chapter 3); after that a quick score for the last two chapters, after
+ * every second chapter. Saving reloads the page, which then opens the chapter. The first chapters
+ * and chapters already finished stay open.
  */
 export function CourseScoreGatePanel({
   courseSlug,
@@ -21,9 +24,10 @@ export function CourseScoreGatePanel({
   courseSlug: string;
   courseTitle: string;
   chapterTitle: string;
-  gate: CourseScoreGate;
+  gate: ScoreGate;
 }) {
   const router = useRouter();
+  const chapters = gate.kind === "CHAPTERS";
   return (
     <div className="mx-auto w-full max-w-xl rounded-2xl border border-border bg-card text-card-foreground shadow-sm">
       <div className="h-1.5 w-full rounded-t-2xl bg-primary" aria-hidden />
@@ -33,24 +37,42 @@ export function CourseScoreGatePanel({
             <Star className="size-5" aria-hidden />
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wide text-primary">Quick course check</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-primary">{chapters ? "Quick chapter check" : "Quick course check"}</p>
             <h1 className="font-heading text-xl font-bold leading-tight tracking-tight text-foreground">
-              Score {courseTitle} to open {chapterTitle}
+              {chapters ? `Score your last two chapters to open ${chapterTitle}` : `Score ${courseTitle} to open ${chapterTitle}`}
             </h1>
           </div>
         </div>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-          You have finished {gate.chaptersCompleted} chapters. Tell us how the course is going and what we should improve. It takes
-          about a minute, and you can change your answer later from the course page. Chapters you have already opened stay open.
+          {chapters ? (
+            <>
+              You just finished <span className="font-medium text-foreground">{gate.titles.join(" and ")}</span>.
+            </>
+          ) : (
+            <>You have finished {gate.chaptersCompleted} chapters.</>
+          )}{" "}
+          Edorax is free, and your honest scores are how we make every course better for you and the learners after you. It takes
+          under a minute. Chapters you have already opened stay open.
         </p>
 
         <div className="mt-5">
-          <CourseScoreForm
-            courseSlug={courseSlug}
-            submitLabel={`Save and open ${chapterTitle}`}
-            onSaved={() => router.refresh()}
-            autoFocus
-          />
+          {gate.kind === "CHAPTERS" ? (
+            <ChapterScoreForm
+              courseSlug={courseSlug}
+              chapterId={gate.chapterId}
+              quiz={gate.quiz}
+              submitLabel={`Save and open ${chapterTitle}`}
+              onSaved={() => router.refresh()}
+              autoFocus
+            />
+          ) : (
+            <CourseScoreForm
+              courseSlug={courseSlug}
+              submitLabel={`Save and open ${chapterTitle}`}
+              onSaved={() => router.refresh()}
+              autoFocus
+            />
+          )}
         </div>
 
         <div className="mt-4 flex flex-col items-center gap-2 border-t border-border pt-4 sm:flex-row sm:justify-center">
