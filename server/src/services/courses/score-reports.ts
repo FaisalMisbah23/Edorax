@@ -12,6 +12,8 @@ import {
   type CourseScoreReportChapter,
   type CourseScoreReportComment,
 } from "../../shared/api/course-scores.js";
+import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
+import { readReleaseContent, variantForRelease } from "./releases.js";
 import { requireCourseBySlug } from "../teach/access.js";
 
 // What learners privately said about one course: the course score, the average per chapter (each
@@ -39,6 +41,9 @@ export async function loadCourseScoreReport(courseId: string): Promise<CourseSco
         slug: true,
         title: true,
         status: true,
+        activeReleaseId: true,
+        familySlug: true,
+        variantFamily: true,
         modules: {
           where: { archivedAt: null },
           orderBy: { order: "asc" },
@@ -96,7 +101,19 @@ export async function loadCourseScoreReport(courseId: string): Promise<CourseSco
   const bins = new Map<string, number[]>();
   const tagCounts = new Map<string, Map<string, number>>();
   const titleById = new Map<string, string>();
-  for (const mod of course.modules) for (const chapter of mod.chapters) titleById.set(chapter.id, chapter.title);
+  // List the chapters learners actually read: the active release's default lessons, as the teach
+  // reports do. The live module rows can hold several stale copies of a lesson after updates.
+  const release = course.activeReleaseId ? await prisma.courseRelease.findUnique({ where: { id: course.activeReleaseId } }) : null;
+  const releaseModules = release
+    ? readReleaseContent(release.content).variants[variantForRelease(resolveCourseFamily(course.familySlug, course.variantFamily), null)]
+    : null;
+  const listed: Array<{ title: string; order: number; chapters: Array<{ id: string; title: string; order: number }> }> =
+    releaseModules?.map((mod) => ({
+      title: mod.title,
+      order: mod.order,
+      chapters: mod.chapters.map((chapter) => ({ id: chapter.id, title: chapter.title, order: chapter.order })),
+    })) ?? course.modules;
+  for (const mod of listed) for (const chapter of mod.chapters) titleById.set(chapter.id, chapter.title);
   for (const row of chapterScores) {
     for (const id of [row.chapterId, row.firstChapterId]) {
       if (!id) continue;
@@ -108,30 +125,38 @@ export async function loadCourseScoreReport(courseId: string): Promise<CourseSco
       tagCounts.set(id, tags);
     }
   }
-  const chapters: CourseScoreReportChapter[] = course.modules.flatMap((mod) =>
-    mod.chapters.map((chapter) => {
-      const chapterBins = bins.get(chapter.id) ?? emptyBins();
-      return {
-        chapterId: chapter.id,
-        moduleTitle: mod.title,
-        title: chapter.title,
-        label: `${pad(mod.order)}.${pad(chapter.order)}`,
-        count: chapterBins.reduce((sum, n) => sum + n, 0),
-        average: averageOf(chapterBins),
-        distribution: chapterBins,
-        tags: [...(tagCounts.get(chapter.id) ?? new Map<string, number>())]
-          .map(([key, tagCount]) => ({ key, label: chapterScoreTagLabel(key), count: tagCount }))
-          .sort((a, b) => b.count - a.count),
-      };
-    }),
+  const toRow = (chapterId: string, title: string, label: string, moduleTitle: string | null): CourseScoreReportChapter => {
+    const chapterBins = bins.get(chapterId) ?? emptyBins();
+    return {
+      chapterId,
+      moduleTitle,
+      title,
+      label,
+      count: chapterBins.reduce((sum, n) => sum + n, 0),
+      average: averageOf(chapterBins),
+      distribution: chapterBins,
+      tags: [...(tagCounts.get(chapterId) ?? new Map<string, number>())]
+        .map(([key, tagCount]) => ({ key, label: chapterScoreTagLabel(key), count: tagCount }))
+        .sort((a, b) => b.count - a.count),
+    };
+  };
+  const seen = new Set<string>();
+  const chapters: CourseScoreReportChapter[] = listed.flatMap((mod) =>
+    mod.chapters
+      .filter((chapter) => !seen.has(chapter.id) && seen.add(chapter.id))
+      .map((chapter) => toRow(chapter.id, chapter.title, `${pad(mod.order)}.${pad(chapter.order)}`, mod.title)),
   );
 
-  // Titles for chapters that are no longer in the live course (archived or replaced).
-  const missing = [...new Set(chapterScores.flatMap((row) => [row.chapterId, row.firstChapterId]).filter((id): id is string => Boolean(id) && !titleById.has(id as string)))];
+  // Lessons that were scored but are not in the default lessons now (another version or an old
+  // release) are listed last so no score is hidden.
+  const missing = [...bins.keys()].filter((id) => !titleById.has(id));
   if (missing.length) {
     for (const row of await prisma.chapter.findMany({ where: { id: { in: missing } }, select: { id: true, title: true } })) {
       titleById.set(row.id, row.title);
     }
+  }
+  for (const id of bins.keys()) {
+    if (!seen.has(id)) chapters.push(toRow(id, titleById.get(id) ?? "Removed lesson", "–", "Other version"));
   }
 
   const comments: Array<CourseScoreReportComment & { sort: number }> = [
