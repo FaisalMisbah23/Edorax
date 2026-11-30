@@ -26,7 +26,7 @@ export function StarRating({
 }) {
   const percent = Math.max(0, Math.min(100, (value / 5) * 100));
   const stars = Array.from({ length: 5 }, (_, index) => (
-    <Star key={index} style={{ width: size, height: size }} aria-hidden />
+    <Star key={index} className="shrink-0" style={{ width: size, height: size }} aria-hidden />
   ));
   return (
     <span
