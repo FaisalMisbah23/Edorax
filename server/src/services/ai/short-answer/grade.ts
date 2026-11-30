@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { OpenQuestionConfig } from "../../../shared/blocks/open-question/schema.js";
 import { DEFAULT_HINT_AFTER_ATTEMPTS } from "../../../shared/blocks/open-question/schema.js";
+import { env, shortAnswerPlatformKeyAvailable } from "../../../config/env.js";
 import { loadAiKeyForUse } from "../credentials.js";
 import { AiError, createChatCompletion, type AiProviderName } from "../openrouter.js";
 
@@ -144,7 +145,25 @@ async function callModel(input: {
 }
 
 /**
- * Grade one short-answer attempt with the learner's BYOK key.
+ * The learner's own key when they saved one; otherwise the platform Claude key, so a learner
+ * without a key can still submit and get instant feedback.
+ */
+async function loadKeyOrPlatform(
+  userId: string,
+  deps: Deps
+): Promise<{ provider: AiProviderName; apiKey: string; model: string }> {
+  try {
+    return await loadAiKeyForUse(userId, deps);
+  } catch (error) {
+    if (error instanceof AiError && error.code === "AI_KEY_REQUIRED" && shortAnswerPlatformKeyAvailable) {
+      return { provider: "ANTHROPIC", apiKey: env.ANTHROPIC_API_KEY!, model: env.AI_REVIEW_MODEL };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Grade one short-answer attempt with the learner's BYOK key, or the platform key without one.
  * Authored hints are attached by attempt number; they are never invented by the model.
  */
 export async function gradeShortAnswerWithLlm(input: {
@@ -165,7 +184,7 @@ export async function gradeShortAnswerWithLlm(input: {
   const { provider, apiKey, model } =
     deps.apiKey && deps.model
       ? { provider: "OPENROUTER" as const, apiKey: deps.apiKey, model: deps.model }
-      : await loadAiKeyForUse(userId, deps);
+      : await loadKeyOrPlatform(userId, deps);
   const gradeFn = deps.gradeFn ?? ((args) => callModel({ ...args, fetchImpl: deps.fetchImpl }));
   const graded = await gradeFn({
     apiKey,

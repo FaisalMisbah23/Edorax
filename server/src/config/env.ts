@@ -286,3 +286,9 @@ export const polarPaymentsConfigured = Boolean(env.POLAR_ACCESS_TOKEN && env.POL
 
 /** Automatic AI first-pass reviews for open answers, on the platform key. */
 export const aiReviewAutoDraftAvailable = env.AI_REVIEW_AUTO_DRAFT && Boolean(env.ANTHROPIC_API_KEY);
+
+/**
+ * Instant short-answer grading for learners without their own key runs on the platform key, so
+ * nobody is blocked on a graded short answer. A learner's own key, when saved, is used first.
+ */
+export const shortAnswerPlatformKeyAvailable = Boolean(env.ANTHROPIC_API_KEY);
