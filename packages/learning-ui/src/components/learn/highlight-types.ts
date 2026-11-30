@@ -53,6 +53,10 @@ export type UserHighlightView = HighlightView & {
   chapterSlug: string;
   courseSlug: string;
   courseTitle: string;
+  createdAt?: string;
+  updatedAt?: string;
+  moduleOrder?: number | null;
+  chapterOrder?: number | null;
 };
 
 export type HighlightResult<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -74,3 +78,46 @@ export type HighlightStore = {
 };
 
 export type HighlightNotify = (message: string, tone: "error" | "success") => void;
+
+export type NotebookItemKind =
+  | "code"
+  | "open_question"
+  | "predict"
+  | "ai_interview"
+  | "capstone"
+  | "heading_note"
+  | "learning_log"
+  | "shell_lab";
+
+export type NotebookFilterTab = "all" | "highlights" | "code" | "written" | "labs";
+
+export type NotebookSort = "newest" | "oldest" | "course" | "type";
+
+export type NotebookSolvedItem = {
+  id: string;
+  kind: NotebookItemKind;
+  title: string;
+  prompt: string | null;
+  answer: string;
+  url: string | null;
+  secondaryUrl?: string | null;
+  language?: string | null;
+  filename?: string | null;
+  statusLabel: string;
+  statusTone: "ok" | "neutral" | "pending";
+  feedback: string | null;
+  attempt?: number;
+  steps?: string[];
+  chapterId: string | null;
+  chapterTitle: string | null;
+  chapterSlug: string | null;
+  courseSlug: string | null;
+  courseTitle: string;
+  headingId?: string | null;
+  labSlug?: string | null;
+  moduleOrder?: number | null;
+  chapterOrder?: number | null;
+  blockOrder?: number | null;
+  labPosition?: number | null;
+  updatedAt: string;
+};
