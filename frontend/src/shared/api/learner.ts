@@ -134,6 +134,7 @@ export type LearnerProgressCourse = {
   activeDays: number;
   weekSeconds: number;
   totalStudySeconds: number;
+  /** Study seconds for each of the last 365 days, oldest first, ending today (UTC). */
   dailyActivity: DashboardDay[];
   continueHref: string | null;
   modules: LearnerProgressModule[];

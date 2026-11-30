@@ -9,13 +9,15 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import type { LearnerProgressModule, LearnerProgressView, MenteeDashboardViewModel } from "@/shared/api/learner";
+import type { LearnerProgressCourse, LearnerProgressModule, LearnerProgressView, MenteeDashboardViewModel } from "@/shared/api/learner";
 import { Dot } from "@/components/brand/dot";
 import { requireLearnSurface } from "@/server/auth/guards";
 import { serverApiFetch } from "@/lib/api-server";
 import { formatStudyAmount } from "@/lib/format-study-duration";
 import { cn } from "@/lib/utils";
-import { ActivityInsights } from "@/components/learn/progress/activity-insights";
+import { StudyTimeChart } from "@/components/learn/progress/study-time-chart";
+import { LoadMoreList } from "@/components/learn/progress/load-more-list";
+import { aggregateDays } from "@/components/learn/progress/study-days";
 import { ActivityGrid } from "@/components/learn/progress/activity-grid";
 import { ProgressCourseSelector } from "@/components/learn/progress/course-selector";
 
@@ -32,14 +34,26 @@ function accuracyState(value: number | null) {
   return { label: "Look at these again", detail: "Revisit the scored chapters below and try the checks again.", className: "text-destructive", icon: CircleAlert };
 }
 
-export default async function MenteeProgressPage({ searchParams }: { searchParams: Promise<{ course?: string; year?: string }> }) {
+/** Courses the learner is working on come first, the one studied most recently on top. Then finished courses, then ones not started. */
+function byRecentWork(courses: LearnerProgressCourse[]) {
+  const group = (item: LearnerProgressCourse) => {
+    const started = item.lastActiveAt !== null || item.chaptersCompleted > 0 || item.totalStudySeconds > 0;
+    if (!started) return 2;
+    return item.percentComplete >= 100 ? 1 : 0;
+  };
+  return [...courses].sort(
+    (a, b) => group(a) - group(b) || (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? "")
+  );
+}
+
+export default async function MenteeProgressPage({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
   await requireLearnSurface();
-  const { course: requestedCourse, year: requestedYearParam } = await searchParams;
-  const requestedYear = requestedYearParam && /^\d{4}$/.test(requestedYearParam) ? Number(requestedYearParam) : undefined;
-  const [{ courses: courseProgress, closedWrong, overall }, dashboard] = await Promise.all([
-    serverApiFetch<LearnerProgressView>(`/api/v1/learner/progress${requestedYear ? `?year=${requestedYear}` : ""}`),
+  const { course: requestedCourse } = await searchParams;
+  const [{ courses: unsortedCourses, closedWrong, overall }, dashboard] = await Promise.all([
+    serverApiFetch<LearnerProgressView>("/api/v1/learner/progress"),
     serverApiFetch<MenteeDashboardViewModel>("/api/v1/learner/dashboard").catch(() => null),
   ]);
+  const courseProgress = byRecentWork(unsortedCourses);
   const weeklyGoal = dashboard?.habit.weeklyGoal ?? null;
   const nextUp = courseProgress.find((item) => item.continueHref) ?? null;
   const selectedCourse = courseProgress.find((item) => item.course.slug === requestedCourse) ?? null;
@@ -54,6 +68,7 @@ export default async function MenteeProgressPage({ searchParams }: { searchParam
         pendingReviews: selectedCourse.pendingReviews,
       }
     : overall;
+  const studyDays = aggregateDays(visibleCourses);
   const visibleWrong = selectedCourse ? closedWrong.filter((row) => row.course.slug === selectedCourse.course.slug) : closedWrong;
 
   return (
@@ -121,32 +136,14 @@ export default async function MenteeProgressPage({ searchParams }: { searchParam
             </div>
           </section>
 
-          <ActivityInsights courses={visibleCourses} />
-          <div className="mt-4">
-            {overall.activityYears.length > 1 ? (
-              <div className="mb-3 flex flex-wrap items-center gap-1">
-                <span className="mr-1 text-xs font-medium text-muted-foreground">Year</span>
-                {overall.activityYears.map((y) => {
-                  const params = new URLSearchParams();
-                  if (selectedCourse) params.set("course", selectedCourse.course.slug);
-                  params.set("year", String(y));
-                  return (
-                    <Link
-                      key={y}
-                      href={`/progress?${params.toString()}`}
-                      className={cn(
-                        "rounded-md border px-2.5 py-1 text-xs tabular-nums",
-                        y === overall.year ? "bg-primary text-primary-foreground" : "hover:bg-muted"
-                      )}
-                    >
-                      {y}
-                    </Link>
-                  );
-                })}
-              </div>
-            ) : null}
-            <ActivityGrid days={overall.yearActivity} />
-          </div>
+          <section className="mt-10 space-y-5" aria-labelledby="activity-insights-heading">
+            <div>
+              <h2 id="activity-insights-heading" className="text-xl font-semibold tracking-tight">Study activity</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Your learning time across {selectedCourse ? "this course" : "all your courses"}.</p>
+            </div>
+            <ActivityGrid days={studyDays} />
+            <StudyTimeChart key={selectedCourse?.course.slug ?? "all"} days={studyDays} />
+          </section>
 
           {visibleWrong.length > 0 ? (
             <section aria-labelledby="closed-wrong-heading" className="mt-8">
@@ -173,8 +170,11 @@ export default async function MenteeProgressPage({ searchParams }: { searchParam
           <div className="mt-10 space-y-6">
             <div>
               <h2 className="text-xl font-semibold tracking-tight">{selectedCourse ? "Course details" : "Your courses"}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Chapter completion and scored checkpoints for {selectedCourse ? "this course" : "each course"}.</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {selectedCourse ? "Chapter completion and scored checkpoints for this course." : "The courses you are working on, most recent first."}
+              </p>
             </div>
+            <LoadMoreList>
             {visibleCourses.map((enrollment) => {
               const { modules, activeDays, totalStudySeconds, totalChapters, continueHref } = enrollment;
               const accuracy = percentage(enrollment.totalScore, enrollment.maxScore);
@@ -261,6 +261,7 @@ export default async function MenteeProgressPage({ searchParams }: { searchParam
                 </section>
               );
             })}
+            </LoadMoreList>
           </div>
         </>
       )}
