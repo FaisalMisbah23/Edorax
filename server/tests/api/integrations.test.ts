@@ -22,7 +22,12 @@ describe("/integrations/v1 (public organisation API)", () => {
   it("describes itself without credentials", async () => {
     const res = await request(app).get("/integrations/v1");
     expect(res.body.name).toBe("Buildment Organization API");
-    expect(res.body.endpoints).toHaveLength(10);
+    expect(res.body.endpoints).toHaveLength(11);
+    // Named rather than only counted: a count tells you the number changed,
+    // not whether the endpoint a partner is about to call is actually listed.
+    expect(res.body.endpoints).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/integrations/v1/progress/daily" })
+    );
   });
 
   it("keeps the { error } shape for authentication failures", async () => {
