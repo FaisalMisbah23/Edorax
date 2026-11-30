@@ -1,6 +1,7 @@
 // GENERATED from server/src/shared — do not edit here. Run `pnpm sync-shared` in server/.
 import type { CourseCategory, CoursePricingType, CourseStatus, EnrollmentLifecycle, EnrollStatus } from "../domain/enums";
 import type { CourseTrack } from "../lib/course-tracks";
+import type { CourseScoreView } from "./course-scores";
 import type { SyllabusModule } from "./syllabus";
 
 // Wire contract for the public catalog, course overview, checkout and self-enrolment.
@@ -69,6 +70,8 @@ export type CourseOverview = {
   rating: { rating: number; review: string | null; updatedAt: string } | null;
   /** The learner dismissed the rating prompt; keep only the small on-demand link. */
   ratingDismissed: boolean;
+  /** The learner's required 1 to 10 score once given; null before. Set only with active access. */
+  courseScore?: CourseScoreView | null;
   /** Present when an org coupon unlocked or discounted this enrollment. */
   coupon: CourseCouponEntitlement | null;
   /** Variant and specialisation for a course in a family; null otherwise or without access. */

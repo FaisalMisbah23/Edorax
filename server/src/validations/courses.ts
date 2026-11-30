@@ -2,6 +2,15 @@ import { z } from "zod";
 import { id } from "./common.js";
 import { params } from "./common.js";
 import { MODULE_VERSION_NOTE_MAX } from "../shared/api/module-versions.js";
+import {
+  CHAPTER_SCORE_MAX_TAGS,
+  CHAPTER_SCORE_TAG_KEYS,
+  COURSE_SCORE_COMMENT_MAX,
+  COURSE_SCORE_COMMENT_MIN,
+  COURSE_SCORE_MAX,
+  COURSE_SCORE_MIN,
+  scoreNeedsReason,
+} from "../shared/api/course-scores.js";
 
 export const courseSlugParams = params("courseSlug");
 
@@ -17,6 +26,34 @@ export const courseRatingBody = z.object({
   review: z.string().trim().max(1000).nullable().optional(),
 });
 export type CourseRatingBody = z.infer<typeof courseRatingBody>;
+
+const scoreField = z.number().int().min(COURSE_SCORE_MIN).max(COURSE_SCORE_MAX);
+const commentField = z.string().trim().max(COURSE_SCORE_COMMENT_MAX).default("");
+const REASON_MESSAGE = `Add a few words (at least ${COURSE_SCORE_COMMENT_MIN} characters) so we know what to improve.`;
+
+export const courseScoreBody = z
+  .object({ score: scoreField, comment: commentField })
+  .superRefine((value, ctx) => {
+    if (scoreNeedsReason(value.score) && value.comment.length < COURSE_SCORE_COMMENT_MIN) {
+      ctx.addIssue({ code: "custom", path: ["comment"], message: REASON_MESSAGE });
+    }
+  });
+export type CourseScoreBody = z.infer<typeof courseScoreBody>;
+
+/** A chapter pair score: a tapped reason or a few words is enough, and is required at 8 or lower. */
+export const chapterScoreBody = z
+  .object({
+    chapterId: id,
+    score: scoreField,
+    comment: commentField,
+    tags: z.array(z.enum(CHAPTER_SCORE_TAG_KEYS)).max(CHAPTER_SCORE_MAX_TAGS).default([]),
+  })
+  .superRefine((value, ctx) => {
+    if (scoreNeedsReason(value.score) && value.tags.length === 0 && value.comment.length < COURSE_SCORE_COMMENT_MIN) {
+      ctx.addIssue({ code: "custom", path: ["comment"], message: "Tap a reason or write a few words so we know what to improve." });
+    }
+  });
+export type ChapterScoreBody = z.infer<typeof chapterScoreBody>;
 
 export const courseReviewsQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),

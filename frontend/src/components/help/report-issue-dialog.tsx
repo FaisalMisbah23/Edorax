@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Flag, X } from "lucide-react";
 import { reportLessonIssue } from "@/server/actions/lesson-report";
 import { cn } from "@/lib/utils";
+import { ScreenshotDropZone, ScreenshotTray, useScreenshots } from "./screenshot-attach";
 
 const CATEGORIES = [
   { value: "ERROR", label: "Incorrect information" },
@@ -37,6 +38,7 @@ export function ReportIssueDialog({
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const screenshots = useScreenshots();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -59,6 +61,7 @@ export function ReportIssueDialog({
     setQuote(selected);
     setSubmitted(false);
     setError(null);
+    screenshots.clear();
     setOpen(true);
   }
 
@@ -72,6 +75,14 @@ export function ReportIssueDialog({
       setError("Please add a bit more detail (at least 10 characters).");
       return;
     }
+    if (screenshots.busy) {
+      setError("Your screenshot is still uploading. Give it a moment.");
+      return;
+    }
+    if (screenshots.shots.some((shot) => shot.status === "error")) {
+      setError("One screenshot did not upload. Remove it and add it again, or send without it.");
+      return;
+    }
     setPending(true);
     setError(null);
     const res = await reportLessonIssue({
@@ -80,12 +91,14 @@ export function ReportIssueDialog({
       category,
       body,
       quote: quote || undefined,
+      attachmentIds: screenshots.ids.length > 0 ? screenshots.ids : undefined,
     });
     setPending(false);
     if (res.ok) {
       setSubmitted(true);
       setBody("");
       setQuote("");
+      screenshots.clear();
     } else {
       setError(res.error);
     }
@@ -122,7 +135,10 @@ export function ReportIssueDialog({
         className="fixed inset-0 z-50 m-0 h-full max-h-none w-full max-w-none border-0 bg-transparent p-0 backdrop:bg-foreground/40 backdrop:backdrop-blur-[2px] open:flex open:items-end open:justify-center sm:open:items-center sm:open:p-4"
         aria-labelledby="report-issue-title"
       >
-        <div className="w-full max-w-none rounded-t-[16px] border border-border bg-card p-5 text-card-foreground shadow-2xl sm:max-w-md sm:rounded-[14px]">
+        <ScreenshotDropZone
+          screenshots={screenshots}
+          className="max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-[16px] border border-border bg-card p-5 text-card-foreground shadow-2xl sm:max-w-md sm:rounded-[14px]"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 id="report-issue-title" className="text-base font-semibold">
@@ -191,6 +207,8 @@ export function ReportIssueDialog({
                 />
               </label>
 
+              <ScreenshotTray screenshots={screenshots} />
+
               {error && <p className="text-xs text-destructive">{error}</p>}
 
               <div className="flex items-center justify-end gap-2 pt-1">
@@ -205,18 +223,18 @@ export function ReportIssueDialog({
                 <button
                   type="button"
                   onClick={submit}
-                  disabled={pending}
+                  disabled={pending || screenshots.busy}
                   className={cn(
                     "rounded-[8px] bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground",
-                    pending && "opacity-60"
+                    (pending || screenshots.busy) && "opacity-60"
                   )}
                 >
-                  {pending ? "Sending…" : "Send report"}
+                  {pending ? "Sending…" : screenshots.busy ? "Uploading…" : "Send report"}
                 </button>
               </div>
             </div>
           )}
-        </div>
+        </ScreenshotDropZone>
       </dialog>
     </>
   );

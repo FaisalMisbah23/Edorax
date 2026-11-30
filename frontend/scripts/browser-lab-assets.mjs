@@ -3,7 +3,8 @@
 //   unkernel.wasm       the Linux kernel, compiled to WebAssembly
 //   debian.erofs        the Debian system the labs run on (downloaded once, checked by SHA-256)
 // The package image (labs-data.img) is made by `pnpm labs:image`.
-// Run: pnpm labs:assets
+// Run: pnpm labs:assets   (SDK + kernel + Debian image)
+//      pnpm labs:sdk      (SDK + kernel only, for the production build)
 import { createHash } from "node:crypto";
 import { cpSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -23,6 +24,13 @@ for (const file of ["web.mjs", "unkernel.wasm", "_chunks/core.mjs", "_chunks/vk-
 }
 for (const file of ["LICENSE", "LICENSE-MIT", "THIRD-PARTY.md"]) cpSync(join(packageDir, file), join(out, file));
 writeFileSync(join(out, "version.json"), JSON.stringify({ unkernel: version }) + "\n");
+
+// The production build only needs the SDK and kernel same-origin; the large disk
+// images are served from NEXT_PUBLIC_BROWSER_LAB_IMAGES in production.
+if (process.argv.includes("--sdk-only")) {
+  console.log(`Copied the unkernel SDK and kernel only (no Debian image) into ${out}`);
+  process.exit(0);
+}
 
 function sha256(file) {
   return new Promise((resolve, reject) => {

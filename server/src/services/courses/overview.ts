@@ -9,6 +9,7 @@ import { ensureOwnCourseEnrollment, isCourseInstructor } from "../enrollment/own
 import { redeemCouponOnCourseOpen } from "../coupons/redeem.js";
 import { lastStudiedChapterSlug, pickDefaultOpenModule, resolveContinueChapterPath, syllabusForEnrollment } from "../progress/enrollment-syllabus.js";
 import { releaseForEnrollment, releaseModulesWithBlocks, upgradeEnrollmentToRelease } from "./releases.js";
+import { loadCourseScoreView } from "./scores.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 
 /** Everything the course overview page shows, including whether the caller may read it. */
@@ -114,6 +115,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
   }
 
   const coupon = await redeemCouponOnCourseOpen(enrollment.id);
+  const courseScore = await loadCourseScoreView(course.id, user.id);
 
   const selected = await releaseForEnrollment(course.id, enrollment, familySlug);
   const effectiveModules = selected ? await releaseModulesWithBlocks(selected.modules) : courseModules;
@@ -129,6 +131,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
     enrollment: summary,
     rating,
     ratingDismissed,
+    courseScore,
     coupon,
     track: buildCourseTrack(variantFamily ? resolveCourseFamily(familySlug, variantFamily) : familySlug, enrollment, availableVariantSlugs),
     curriculumUpgradeAvailable,

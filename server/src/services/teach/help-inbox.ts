@@ -10,7 +10,8 @@ import { learnerLabel } from "./reviews.js";
 // replies and resolution reuse the shared /api/v1/help endpoints.
 
 export async function countOpenHelpRequests(user: SessionUser): Promise<number> {
-  return prisma.helpThread.count({ where: { status: "OPEN", course: mentoredCoursesWhere(user) } });
+  // Course scores wait on the Feedback page, not in the question inbox.
+  return prisma.helpThread.count({ where: { status: "OPEN", kind: { not: "COURSE_RATING" }, course: mentoredCoursesWhere(user) } });
 }
 
 export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQuery): Promise<MentorHelpInboxView> {
@@ -29,7 +30,7 @@ export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQue
           where: {
             courseId: query.courseId && courseIds.includes(query.courseId) ? query.courseId : { in: courseIds },
             ...(status === "resolved" ? { status: "RESOLVED" } : status === "all" ? {} : { status: "OPEN" }),
-            ...(kind === "reports" ? { kind: "LESSON_REPORT" } : kind === "questions" ? { kind: "QUESTION" } : {}),
+            ...(kind === "reports" ? { kind: "LESSON_REPORT" } : kind === "questions" ? { kind: "QUESTION" } : { kind: { not: "COURSE_RATING" } }),
             ...(query.learnerId ? { menteeId: query.learnerId } : {}),
           },
           // Open questions oldest first so nobody waits unnoticed; resolved ones newest first.

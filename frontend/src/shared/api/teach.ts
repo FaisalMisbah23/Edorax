@@ -723,7 +723,7 @@ export type AiReviewDraftResult = { draft: AiReviewDraft; model: string; costUsd
 export type MentorHelpInboxThread = TeachLinks & {
   id: string;
   status: HelpThreadStatus;
-  kind: "QUESTION" | "LESSON_REPORT";
+  kind: "QUESTION" | "LESSON_REPORT" | "COURSE_RATING";
   category: "ERROR" | "TYPO" | "CONFUSING" | "BROKEN_LINK" | "SUGGESTION" | "OTHER" | null;
   quote: string | null;
   menteeLabel: string;
@@ -807,8 +807,11 @@ export type TeachLinks = {
 export type FeedbackItem = TeachLinks & {
   id: string;
   scope: "COURSE" | "PLATFORM";
-  /** "report": the learner filed a lesson report. "flag": a mentor flagged a question. */
-  source: "report" | "flag";
+  /** "report": the learner filed a lesson report. "flag": a mentor flagged a question.
+   * "rating": the written comment of a learner's required 1 to 10 course score. */
+  source: "report" | "flag" | "rating";
+  /** The 1 to 10 score, set only when source is "rating". */
+  score: number | null;
   category: MentorHelpInboxThread["category"];
   status: HelpThreadStatus;
   courseTitle: string;

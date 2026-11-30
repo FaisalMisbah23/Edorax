@@ -44,7 +44,10 @@ export async function setThreadFeedback(
 
 export async function loadFeedback(user: SessionUser): Promise<FeedbackView> {
   const threads = await prisma.helpThread.findMany({
-    where: { course: mentoredCoursesWhere(user), OR: [{ feedbackScope: { not: null } }, { kind: "LESSON_REPORT" }] },
+    where: {
+      course: mentoredCoursesWhere(user),
+      OR: [{ feedbackScope: { not: null } }, { kind: "LESSON_REPORT" }, { kind: "COURSE_RATING" }],
+    },
     orderBy: { createdAt: "desc" },
     take: FEEDBACK_LIMIT,
     select: {
@@ -58,6 +61,8 @@ export async function loadFeedback(user: SessionUser): Promise<FeedbackView> {
       createdAt: true,
       menteeId: true,
       chapterId: true,
+      courseScore: { select: { score: true } },
+      chapterScore: { select: { score: true } },
       mentee: { select: { name: true, email: true } },
       course: { select: { title: true, slug: true } },
       chapter: { select: { title: true, module: { select: { title: true } } } },
@@ -69,7 +74,8 @@ export async function loadFeedback(user: SessionUser): Promise<FeedbackView> {
     id: thread.id,
     // A lesson report is about the course unless a mentor says it is the platform.
     scope: thread.feedbackScope ?? "COURSE",
-    source: thread.kind === "LESSON_REPORT" ? "report" : "flag",
+    source: thread.kind === "COURSE_RATING" ? "rating" : thread.kind === "LESSON_REPORT" ? "report" : "flag",
+    score: thread.courseScore?.score ?? thread.chapterScore?.score ?? null,
     category: thread.category,
     status: thread.status,
     courseTitle: thread.course.title,

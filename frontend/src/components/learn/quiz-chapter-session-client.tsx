@@ -802,27 +802,78 @@ export function QuizChapterSessionClient({
               role="status"
               className="mt-8 border-2 border-brand-yellow bg-brand-yellow/15 p-4 text-base leading-6"
             >
-              <p>
-                <b>
-                  {unanswered.length === 1
-                    ? "1 question has no answer yet."
-                    : `${unanswered.length} questions have no answer yet.`}
-                </b>{" "}
-                Tap a number to go there.
-              </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {unanswered.map((stepIndex) => (
-                  <Button
-                    key={stepIndex}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="min-w-14"
-                    onClick={() => setIndex(stepIndex)}
-                  >
-                    {stepIndex + 1}
-                  </Button>
-                ))}
+              {fullReview ? (
+                <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+                  Question {stepIndex + 1}
+                </p>
+              ) : null}
+              {step}
+            </div>
+          ))}
+        </div>
+
+        {unanswered.length > 0 ? (
+          <div role="status" className="mt-8 border-2 border-brand-yellow bg-brand-yellow/15 p-4 text-base leading-6">
+            <p>
+              <b>{unanswered.length === 1 ? "1 question has no answer yet." : `${unanswered.length} questions have no answer yet.`}</b>{" "}
+              Tap a number to go there.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {unanswered.map((stepIndex) => (
+                <Button key={stepIndex} type="button" size="sm" variant="outline" className="min-w-14" onClick={() => setIndex(stepIndex)}>
+                  {stepIndex + 1}
+                </Button>
+              ))}
+              <Button type="button" size="sm" variant="ghost" onClick={() => void submitQuiz(true)}>
+                Submit anyway
+              </Button>
+            </div>
+            <p className="mt-2 text-sm text-muted-foreground">Questions without an answer are marked wrong.</p>
+          </div>
+        ) : null}
+
+        <footer className="sticky bottom-0 z-10 -mx-4 mt-10 flex items-center justify-between gap-3 border-t border-border bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:-mx-8 sm:px-8">
+          {fullReview ? (
+            <Button type="button" variant="outline" size="sm" onClick={exitQuiz}>
+              Close review
+            </Button>
+          ) : (
+          <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={position === 0}
+            onClick={() => go(position - 1)}
+            className="gap-1"
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+            Back
+          </Button>
+          {position < visibleIndices.length - 1 ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button type="button" size="sm" onClick={() => go(position + 1)} className="gap-1">
+                {retryMissed && !perfectScore ? "Next missed question" : "Next"}
+                <ChevronRight className="size-4" aria-hidden />
+              </Button>
+              {assessmentPassed && nextHref ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={movingNext || (nextLocked && !chapterComplete && !canCompleteChapter)}
+                  loading={movingNext}
+                  onClick={() => void moveToNextChapter()}
+                  className="gap-1.5"
+                >
+                  {movingNext ? "Opening next chapter…" : "Next chapter"}
+                  {!movingNext ? <ChevronRight className="size-4" aria-hidden /> : null}
+                </Button>
+              ) : null}
+            </div>
+          ) : assessmentPassed && nextHref ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {!perfectScore && quizBlockIds.length > 0 ? (
                 <Button
                   type="button"
                   size="sm"

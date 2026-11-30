@@ -327,6 +327,8 @@ model User {
   reviewsGiven          Review[]       @relation("Reviewer")
   invitesSent           Invite[]       @relation("InviteSender")
   helpThreadsAsked      HelpThread[]   @relation("HelpThreadsAsked")
+  courseScores          CourseScore[]
+  chapterScores         ChapterScore[]
   helpMessagesAuthored  HelpMessage[]  @relation("HelpMessagesAuthored")
   headingNotes          HeadingNote[]
   highlights            ChapterHighlight[]
@@ -531,6 +533,8 @@ model Course {
   invites        Invite[]
   helpThreads    HelpThread[]
   ratings        CourseRating[]
+  scores         CourseScore[]
+  chapterScores  ChapterScore[]
   /// Cached aggregate of CourseRating, maintained on every write so catalog cards stay one query.
   ratingAverage  Float?
   ratingCount    Int          @default(0)
@@ -561,6 +565,65 @@ model CourseRating {
   @@unique([courseId, userId])
   @@index([courseId, createdAt])
   @@index([userId])
+}
+
+/// The required 1 to 10 score a learner gives a course after their first chapters. Internal only:
+/// it ranks courses for the team and is never shown to other learners (the public 1 to 5 star
+/// CourseRating above is separate). One per learner per course, editable. The written comment is
+/// mirrored into a COURSE_RATING help thread so the instructor sees it on the feedback page.
+model CourseScore {
+  id                String      @id @default(cuid())
+  courseId          String
+  course            Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// 1 to 10.
+  score             Int
+  comment           String      @db.Text
+  /// Chapters the learner had completed when they last saved.
+  chaptersCompleted Int
+  helpThreadId      String?     @unique
+  helpThread        HelpThread? @relation(fields: [helpThreadId], references: [id], onDelete: SetNull)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@unique([courseId, userId])
+  @@index([courseId, score])
+  @@index([userId])
+}
+
+/// A learner's required 1 to 10 score for a pair of chapters, asked after every 2 chapters. The
+/// score counts for both chapters of the pair. A score of 8 or lower needs a reason (a tapped
+/// reason or a few words). The first pair is seeded from the course score, so it has no thread of
+/// its own. Internal, like CourseScore.
+model ChapterScore {
+  id             String      @id @default(cuid())
+  courseId       String
+  course         Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The second chapter of the pair, the one the learner just finished.
+  chapterId      String
+  chapter        Chapter     @relation("ChapterScoreAnchor", fields: [chapterId], references: [id], onDelete: Cascade)
+  /// The first chapter of the pair.
+  firstChapterId String?
+  firstChapter   Chapter?    @relation("ChapterScoreFirst", fields: [firstChapterId], references: [id], onDelete: SetNull)
+  /// 1 to 10.
+  score          Int
+  comment        String      @default("") @db.Text
+  /// Tapped reasons, keys from CHAPTER_SCORE_TAGS.
+  tags           String[]    @default([])
+  /// True for the first pair, copied from the learner's course score.
+  fromCourseScore Boolean    @default(false)
+  helpThreadId   String?     @unique
+  helpThread     HelpThread? @relation(fields: [helpThreadId], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@unique([userId, chapterId])
+  @@index([courseId, chapterId])
+  @@index([chapterId])
+  @@index([firstChapterId])
 }
 
 model CreditEntry {
@@ -683,6 +746,8 @@ model Chapter {
   highlights        ChapterHighlight[]
   integrityAttempts IntegrityAttempt[]
   releaseDraft CourseChapterDraft?
+  scoresAnchored    ChapterScore[]    @relation("ChapterScoreAnchor")
+  scoresAsFirst     ChapterScore[]    @relation("ChapterScoreFirst")
 
   @@unique([courseId, slug])
   @@unique([courseId, contentKey])
@@ -1443,6 +1508,8 @@ model Review {
 enum HelpThreadKind {
   QUESTION
   LESSON_REPORT
+  /// The written comment of a learner's 1 to 10 course score (see CourseScore).
+  COURSE_RATING
 }
 
 // A mentor flags a thread as feedback for the team: a problem with the course or the platform.
@@ -1484,6 +1551,8 @@ model HelpThread {
   updatedAt  DateTime         @updatedAt
   resolvedAt DateTime?
   messages   HelpMessage[]
+  courseScore CourseScore?
+  chapterScore ChapterScore?
 
   @@index([courseId, status, updatedAt])
   @@index([menteeId, updatedAt])
@@ -1507,10 +1576,28 @@ model HelpMessage {
   // online (grey double tick), seen = they opened the conversation (blue double tick).
   deliveredAt DateTime?
   seenAt      DateTime?
+  attachments HelpAttachment[]
   createdAt DateTime   @default(now())
 
   @@index([threadId, createdAt])
   @@index([replyToId])
+}
+
+// A screenshot a learner or mentor pasted, dropped or picked while writing a message.
+// The browser shrinks it first, so the bytes stay small enough to live in the database
+// (no bucket needed). It is uploaded before the message is sent, so messageId is null
+// until the send; only the uploader can see it until then.
+model HelpAttachment {
+  id          String       @id @default(cuid())
+  uploaderId  String
+  messageId   String?
+  message     HelpMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  contentType String
+  bytes       Bytes
+  createdAt   DateTime     @default(now())
+
+  @@index([messageId])
+  @@index([uploaderId, createdAt])
 }
 
 // Private margin notes on a chapter heading. Mentors do not read these.

@@ -5,6 +5,7 @@ import { aiReviewAutoDraftAvailable, env } from "../../../config/env.js";
 import { prisma } from "../../../db/prisma.js";
 import { logger } from "../../../utils/logger.js";
 import { startOfUtcDay } from "../../ai/chapter-qa/usage.js";
+import { forPlatformKey } from "../../ai/openrouter.js";
 import { costMicroUsd } from "../../capstone/grade.js";
 import { AI_GRADING_COURSE_SELECT, effectiveAiGrading } from "../ai-grading.js";
 import { AiReviewDraftSchema, generateReviewDraft, type ReviewDraftContext } from "./review-draft.js";
@@ -87,9 +88,12 @@ async function markFailed(responseId: string, reason: string) {
 }
 
 /** A short reason for the mentor. Provider errors are already written for people; anything else stays generic. */
-function failureReason(error: unknown): string {
+export function failureReason(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (message.startsWith("Claude could not generate a draft: ")) return message.slice("Claude could not generate a draft: ".length);
+  if (message.startsWith("Claude could not generate a draft: ")) {
+    const reason = message.slice("Claude could not generate a draft: ".length);
+    return forPlatformKey(reason);
+  }
   if (message.startsWith("Claude returned an unreadable")) return "Claude returned a draft we could not read.";
   return "Claude could not draft this one.";
 }
