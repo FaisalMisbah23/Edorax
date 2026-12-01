@@ -44,7 +44,8 @@ const rawTokenSecret = env.REALTIME_TOKEN_SECRET ?? env.INTEGRITY_MEDIA_SECRET ?
 if (!env.REALTIME_TOKEN_SECRET && !env.INTEGRITY_MEDIA_SECRET && isProduction) {
   logger.warn("[practice-quiz] REALTIME_TOKEN_SECRET not set; practice quiz tokens only verify on the API process that issued them");
 }
-const DEFAULT_SEAL_KEY = createHash("sha256").update(rawTokenSecret).digest();
+// A label keeps this key separate from other uses of the same secret.
+const DEFAULT_SEAL_KEY = createHash("sha256").update("edorax-practice-quiz-key:v1:").update(rawTokenSecret).digest();
 const TOKEN_AAD = Buffer.from("edorax-practice-quiz:v1");
 
 export const PRACTICE_QUIZ_JSON_SCHEMA = {
