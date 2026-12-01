@@ -108,7 +108,7 @@ function CodeEditor({
               {formatting ? "Formatting…" : formatted ? "Formatted" : "Format"}
             </button>
           ) : (
-            <span className="text-xs text-[var(--code-lang-fg)]">Read-only</span>
+            <span className="text-xs text-[var(--code-lang-fg)]">{readOnly ? "Read-only" : "Editable"}</span>
           )}
         </div>
       </div>

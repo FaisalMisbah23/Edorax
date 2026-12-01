@@ -105,7 +105,9 @@ export function CodeMirrorEditor({
   const languageCompartment = useRef(new Compartment());
   const readOnlyCompartment = useRef(new Compartment());
 
+  // Latest value, so a remount (for example a new aria label or height) starts from the learner's current code.
   const initialValueRef = useRef(value);
+  initialValueRef.current = value;
   const onChangeRef = useRef(onChange);
   const onRunRef = useRef(onRunShortcut);
   const onFormatRef = useRef(onFormatShortcut);
@@ -284,10 +286,7 @@ export function CodeMirrorEditor({
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) {
-      initialValueRef.current = value;
-      return;
-    }
+    if (!view) return;
     const current = view.state.doc.toString();
     if (value === current) return;
     view.dispatch({
