@@ -1,5 +1,7 @@
 import { requireInstructorWithdrawals } from "../../middlewares/instructor-withdrawals.js";
 import { raw, Router } from "express";
+import { ok } from "../../utils/responses.js";
+import { loadTeachCourseScoreReport } from "../../services/courses/score-reports.js";
 import * as teach from "../../controllers/teach.js";
 import * as audiobooks from "../../controllers/audiobooks.js";
 import * as media from "../../controllers/course-media.js";
@@ -150,6 +152,10 @@ router.post("/enrollments/:enrollmentId/repair-progress", validateParams(enrollm
 router.get("/courses/:courseSlug/reports", validate({ params: courseSlugParams, query: reportsQuery }), teach.getCourseReport);
 router.get("/courses/:courseSlug/reports/export", validateParams(courseSlugParams), teach.exportCourseReport);
 router.get("/courses/:courseSlug/activity", validateParams(courseSlugParams), teach.getCourseActivity);
+// What learners privately scored: the course, each chapter and the written reasons.
+router.get("/courses/:courseSlug/scores", validateParams(courseSlugParams), async (req, res) => {
+  ok(res, await loadTeachCourseScoreReport(req.user!, req.params.courseSlug as string));
+});
 
 router.get("/review", validate({ query: reviewQueueQuery }), teach.getReviewQueue);
 router.get("/review/reviewed", validate({ query: reviewQueueQuery }), teach.getReviewedAnswers);

@@ -17,6 +17,7 @@ import {
   MonitorDown,
   SlidersHorizontal,
   ThumbsUp,
+  Trophy,
   Users,
   Wallet,
 } from "lucide-react";
@@ -89,6 +90,7 @@ export function AdminWorkspaceShell({
           icon: ThumbsUp,
           active: pathname.startsWith("/admin/agent-ip-feedback"),
         },
+        { label: "Course scores", href: "/admin/course-scores", icon: Trophy, active: pathname.startsWith("/admin/course-scores") },
         { label: "Enrollments", href: "/admin/enrollments", icon: Receipt, active: pathname.startsWith("/admin/enrollments") },
         { label: "Discounts", href: "/admin/discounts", icon: BadgePercent, active: pathname.startsWith("/admin/discounts") },
       ],

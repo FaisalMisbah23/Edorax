@@ -14,7 +14,7 @@ import { load as loadYaml } from "js-yaml";
 import { z } from "zod";
 import type { ShellLabInput } from "../src/services/shell-labs.service.js";
 
-export const SHELL_LAB_TOPICS = ["linux", "docker", "ansible", "kubernetes"] as const;
+export const SHELL_LAB_TOPICS = ["linux", "docker", "ansible", "kubernetes", "terraform"] as const;
 export const SHELL_LAB_LEVELS = ["beginner", "intermediate"] as const;
 export const SHELL_LABS_EXTRA_CAPABILITIES = ["SYS_CHROOT", "NET_BIND_SERVICE", "AUDIT_WRITE", "NET_ADMIN"] as const;
 

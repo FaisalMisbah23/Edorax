@@ -20,6 +20,7 @@ import {
 } from "@/components/admin/admin-ui";
 import { buildListQuery, buildPagedQuery } from "@/components/admin/admin-list-controls";
 import { AdminLiveFilterBar } from "@/components/admin/admin-live-filter-bar";
+import { AdminCoursesTabs } from "@/components/admin/courses-tabs";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 
 type SearchParams = { query?: string; status?: string; page?: string };
@@ -54,6 +55,8 @@ export default async function AdminCoursesPage({
           </a>
         }
       />
+
+      <AdminCoursesTabs active="courses" />
 
       <AdminLiveFilterBar
         action="/admin/courses"

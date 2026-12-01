@@ -18,6 +18,7 @@ export async function reportLessonIssue(raw: {
   body: string;
   blockId?: string;
   quote?: string;
+  attachmentIds?: string[];
 }) {
   try {
     const data = await serverApiFetch<{ threadId: string; created: boolean }>(

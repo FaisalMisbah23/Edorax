@@ -6,6 +6,9 @@ import type { Heading, List, ListItem, PhrasingContent, Root } from "mdast";
 import { visit } from "unist-util-visit";
 import { slugify } from "../lib/mdx-headings";
 
+/** The longest item id PUT /chapters/:id/checklist/:itemId accepts (checklistItemParams). */
+const MAX_ITEM_ID_LENGTH = 200;
+
 export type ChecklistItemData = {
   id: string;
   label: string;
@@ -170,8 +173,11 @@ export function remarkChecklist(): (tree: Root) => void {
       const items: ChecklistItemData[] = node.children.map((item, itemIndex) => {
         const label = listItemLabel(item as ListItem);
         const baseId = slugify(label) || `item-${itemIndex}`;
+        const suffix = `-${itemIndex}`;
         return {
-          id: `${baseId}-${itemIndex}`,
+          // Kept exactly as it always was, unless it is too long for the save endpoint to accept.
+          // Those could never be saved, so shortening them cannot lose a tick.
+          id: `${baseId.slice(0, MAX_ITEM_ID_LENGTH - suffix.length)}${suffix}`,
           label,
           defaultChecked: (item as ListItem).checked === true,
         };

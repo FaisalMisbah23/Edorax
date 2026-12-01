@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN ln -s ../../frontend/node_modules /repo/packages/learning-ui/node_modules
 COPY frontend/ .
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN node scripts/copy-mermaid.mjs && pnpm build
+RUN node scripts/copy-mermaid.mjs && node scripts/browser-lab-assets.mjs --sdk-only && pnpm build
 
 FROM node:20-alpine AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0

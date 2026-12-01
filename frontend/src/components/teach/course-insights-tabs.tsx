@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Activity, BarChart3 } from "lucide-react";
+import { Activity, BarChart3, Gauge } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function CourseInsightsTabs({
@@ -7,10 +7,11 @@ export function CourseInsightsTabs({
   active,
 }: {
   courseSlug: string;
-  active: "reports" | "activity";
+  active: "reports" | "activity" | "scores";
 }) {
   const items = [
     { key: "reports" as const, label: "Overview", href: `/courses/${courseSlug}/reports`, icon: BarChart3 },
+    { key: "scores" as const, label: "Learner scores", href: `/courses/${courseSlug}/scores`, icon: Gauge },
     { key: "activity" as const, label: "Daily activity", href: `/courses/${courseSlug}/activity`, icon: Activity },
   ];
 

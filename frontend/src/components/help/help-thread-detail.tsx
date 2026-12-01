@@ -11,6 +11,7 @@ import {
 } from "@/server/actions/help";
 import { HelpNoteTimeline } from "./help-note-timeline";
 import { HelpNoteComposer } from "./help-note-composer";
+import { useScreenshots } from "./screenshot-attach";
 import { MentorQuickReplies } from "./mentor-quick-replies";
 import { AiReplyButton, aiNoteFor } from "./ai-reply-button";
 import { MentorThreadAside } from "./mentor-thread-aside";
@@ -76,6 +77,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
   const router = useRouter();
   const [resolving, startResolving] = useTransition();
   const [body, setBody] = useState("");
+  const screenshots = useScreenshots();
   const [error, setError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<HelpMessageView | null>(null);
   const [aiNote, setAiNote] = useState<string | null>(null);
@@ -144,12 +146,14 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
               threadId: props.threadId,
               body: pending.body,
               replyToId: pending.replyTo?.id,
+              attachmentIds: pending.attachments.map((attachment) => attachment.id),
             })
           : props.variant === "mentee"
             ? await askMentorFromChapter({
                 courseId: props.courseId,
                 chapterId: props.chapterId,
                 body: pending.body,
+                attachmentIds: pending.attachments.map((attachment) => attachment.id),
               })
             : { ok: false as const, error: "This conversation is closed." };
 
@@ -170,7 +174,17 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
   function send() {
     const text = body.trim();
     if (text.length < 10) return;
+    if (screenshots.busy) {
+      setError("Your screenshot is still uploading. Give it a moment.");
+      return;
+    }
+    if (screenshots.shots.some((shot) => shot.status === "error")) {
+      setError("One screenshot did not upload. Remove it and add it again, or send without it.");
+      return;
+    }
+    const sentShots = screenshots.shots.flatMap((shot) => (shot.attachment ? [shot.attachment] : []));
     const pending = chat.addPending({
+      attachments: sentShots,
       body: text,
       role: props.variant === "mentor" ? "MENTOR" : "MENTEE",
       replyTo: replyingTo
@@ -183,6 +197,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
     });
     // The message is on screen already; clear the box so the next one can be typed right away.
     setBody("");
+    screenshots.clear();
     setReplyingTo(null);
     setError(null);
     void deliver(pending);
@@ -264,6 +279,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
         replyingTo={hasThread && isOpen ? replyingTo : null}
         onCancelReply={cancelReply}
         autoFocus={props.layout === "modal" && active}
+        screenshots={screenshots}
       />
     ) : null;
 
@@ -356,6 +372,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
               submitLabel="Send reply"
               replyingTo={replyingTo}
               onCancelReply={cancelReply}
+              screenshots={screenshots}
               leading={<MentorQuickReplies onPick={pickQuickReply} />}
               trailing={
                 <AiReplyButton

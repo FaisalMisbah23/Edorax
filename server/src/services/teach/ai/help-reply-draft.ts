@@ -3,7 +3,7 @@ import { aiReviewAutoDraftAvailable, env } from "../../../config/env.js";
 import { prisma } from "../../../db/prisma.js";
 import { NotFoundError, UnprocessableError } from "../../../utils/errors.js";
 import type { SessionUser } from "../../../types/auth.js";
-import { AiError, createChatCompletion } from "../../ai/openrouter.js";
+import { AiError, createChatCompletion, forPlatformKey } from "../../ai/openrouter.js";
 import { costMicroUsd } from "../../capstone/grade.js";
 import { requireCourseById } from "../access.js";
 
@@ -139,7 +139,7 @@ Write the mentor's next reply to the learner's latest message, and classify the 
     });
   } catch (error) {
     throw new UnprocessableError(
-      error instanceof AiError ? `Claude could not write a reply: ${error.message}` : "Claude could not write a reply. Try again in a moment.",
+      error instanceof AiError ? `Claude could not write a reply: ${forPlatformKey(error.message)}` : "Claude could not write a reply. Try again in a moment.",
       "AI_DRAFT_UNAVAILABLE"
     );
   }

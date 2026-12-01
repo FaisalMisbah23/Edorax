@@ -38,6 +38,18 @@ export const progressQuery = z.object({
   learner_email: email,
 });
 
+/** A UTC day, as the partner API speaks dates everywhere else. */
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional();
+
+// Day-by-day for one learner on one course. The window is optional: without
+// it, everything since they started, which is what a first sync wants.
+export const dailyProgressQuery = z.object({
+  course_id: id,
+  learner_email: email,
+  from: day,
+  to: day,
+});
+
 export const courseRequestsQuery = z.object({
   status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional(),
 });
