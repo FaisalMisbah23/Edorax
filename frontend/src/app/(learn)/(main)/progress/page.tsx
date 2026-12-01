@@ -136,13 +136,16 @@ export default async function MenteeProgressPage({ searchParams }: { searchParam
             </div>
           </section>
 
+          <div className="mt-4">
+            <StudyTimeChart key={selectedCourse?.course.slug ?? "all"} days={studyDays} />
+          </div>
+
           <section className="mt-10 space-y-5" aria-labelledby="activity-insights-heading">
             <div>
               <h2 id="activity-insights-heading" className="text-xl font-semibold tracking-tight">Study activity</h2>
               <p className="mt-1 text-sm text-muted-foreground">Your learning time across {selectedCourse ? "this course" : "all your courses"}.</p>
             </div>
             <ActivityGrid days={studyDays} />
-            <StudyTimeChart key={selectedCourse?.course.slug ?? "all"} days={studyDays} />
           </section>
 
           {visibleWrong.length > 0 ? (

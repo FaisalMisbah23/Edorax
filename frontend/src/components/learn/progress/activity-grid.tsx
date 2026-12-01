@@ -8,16 +8,32 @@ import { dateLabel, longestStreak, type StudyDay } from "./study-days";
 type Day = StudyDay;
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const LEVEL_CLASS = ["bg-muted", "bg-primary/30", "bg-primary/50", "bg-primary/75", "bg-primary"];
+// Clear steps between levels so a light day and a long day look different, also in dark mode.
+const LEVEL_CLASS = [
+  "bg-foreground/[0.06]",
+  "bg-primary/25 dark:bg-primary/30",
+  "bg-primary/50 dark:bg-primary/55",
+  "bg-primary/80",
+  "bg-primary dark:bg-[color-mix(in_oklch,var(--primary),white_35%)]",
+];
 const DAY_MS = 86_400_000;
 
-function level(seconds: number): number {
-  if (seconds <= 0) return 0;
-  const minutes = seconds / 60;
-  if (minutes <= 15) return 1;
-  if (minutes <= 30) return 2;
-  if (minutes <= 60) return 3;
-  return 4;
+/**
+ * Levels compare each day with the learner's own active days, not fixed minutes.
+ * The quietest quarter of active days is level 1 and the busiest quarter is level 4,
+ * so the map shows contrast even when every day was short.
+ */
+function levelScale(days: Day[]): (seconds: number) => number {
+  const active = days.map((d) => d.seconds).filter((s) => s > 0).sort((a, b) => a - b);
+  const at = (q: number) => active[Math.min(active.length - 1, Math.floor(q * active.length))] ?? 0;
+  const cuts = [at(0.25), at(0.5), at(0.75)];
+  return (seconds) => {
+    if (seconds <= 0) return 0;
+    if (seconds < cuts[0]!) return 1;
+    if (seconds < cuts[1]!) return 2;
+    if (seconds < cuts[2]!) return 3;
+    return 4;
+  };
 }
 
 export function ActivityGrid({ days }: { days: Day[] }) {
@@ -44,6 +60,7 @@ export function ActivityGrid({ days }: { days: Day[] }) {
   const activeDays = days.filter((d) => d.seconds > 0).length;
   const totalSeconds = days.reduce((sum, d) => sum + d.seconds, 0);
   const streak = longestStreak(days);
+  const level = levelScale(days);
 
   const monthForWeek: Array<string | null> = [];
   let lastMonth = -1;
@@ -104,8 +121,7 @@ export function ActivityGrid({ days }: { days: Day[] }) {
                         title={cell.inRange ? `${dateLabel(cell.day, { month: "short", day: "numeric", year: "numeric" })}: ${formatStudyAmount(cell.seconds)}` : undefined}
                         className={cn(
                           "size-[13px] rounded-[2px]",
-                          cell.inRange ? LEVEL_CLASS[lvl] : "bg-transparent",
-                          cell.inRange && lvl === 0 && "ring-1 ring-inset ring-border"
+                          cell.inRange ? LEVEL_CLASS[lvl] : "bg-transparent"
                         )}
                       />
                     );
@@ -116,7 +132,7 @@ export function ActivityGrid({ days }: { days: Day[] }) {
             <div className="mt-2 flex items-center justify-end gap-1 pl-12 text-[10px] text-muted-foreground">
               <span className="mr-1">Less</span>
               {LEVEL_CLASS.map((cls, i) => (
-                <span key={i} className={cn("size-[13px] rounded-[2px]", cls, i === 0 && "ring-1 ring-inset ring-border")} />
+                <span key={i} className={cn("size-[13px] rounded-[2px]", cls)} />
               ))}
               <span className="ml-1">More</span>
             </div>

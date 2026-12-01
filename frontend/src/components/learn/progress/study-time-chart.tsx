@@ -1,6 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Check, ChevronDown } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { formatStudyAmount } from "@/lib/format-study-duration";
 import { cn } from "@/lib/utils";
 import { dateLabel, shiftDay, type StudyDay } from "./study-days";
@@ -17,6 +24,13 @@ const PRESETS: Array<{ key: Preset; label: string; days: number; summary: string
   { key: "30d", label: "30 days", days: 30, summary: "the last 30 days" },
   { key: "90d", label: "3 months", days: 90, summary: "the last 3 months" },
   { key: "1y", label: "1 year", days: 365, summary: "the last year" },
+];
+const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
+  { key: "7d", label: "Last 7 days" },
+  { key: "30d", label: "Last 30 days" },
+  { key: "90d", label: "Last 3 months" },
+  { key: "1y", label: "Last year" },
+  { key: "custom", label: "Custom dates" },
 ];
 
 const MAX_DAILY_BARS = 31;
@@ -93,8 +107,6 @@ export function StudyTimeChart({ days }: { days: StudyDay[] }) {
   if (days.length === 0) return null;
 
   const totalSeconds = selected.reduce((sum, day) => sum + day.seconds, 0);
-  const activeDays = selected.filter((day) => day.seconds > 0).length;
-  const bestDay = selected.reduce<StudyDay | null>((best, day) => (day.seconds > (best?.seconds ?? 0) ? day : best), null);
   const scale = axisTop(Math.max(...buckets.map((bucket) => bucket.seconds), 0));
   const labelStep = Math.max(1, Math.ceil(buckets.length / 8));
   const showValues = buckets.length <= 14;
@@ -114,56 +126,56 @@ export function StudyTimeChart({ days }: { days: StudyDay[] }) {
             How much time you studied each {unit}.
           </p>
         </div>
-        <div className="text-left sm:text-right">
-          <p className="text-2xl font-semibold tabular-nums">{formatStudyAmount(totalSeconds)}</p>
-          <p className="text-xs text-muted-foreground">Total in {summary}</p>
+        <div className="flex items-start gap-4">
+          <div className="text-left sm:text-right">
+            <p className="text-2xl font-semibold tabular-nums">{formatStudyAmount(totalSeconds)}</p>
+            <p className="text-xs text-muted-foreground">Total in {summary}</p>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<button type="button" className="flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40" aria-label="Choose a time range" />}
+            >
+              {RANGE_OPTIONS.find((item) => item.key === range)!.label}
+              <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44 p-1">
+              {RANGE_OPTIONS.map((item) => (
+                <DropdownMenuItem key={item.key} onClick={() => setRange(item.key)} className="gap-2 px-3 py-2">
+                  <span className="flex-1">{item.label}</span>
+                  {range === item.key ? <Check className="size-4 text-primary" aria-hidden /> : null}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div role="group" aria-label="Time range" className="flex flex-wrap gap-1">
-          {[...PRESETS, { key: "custom" as const, label: "Custom" }].map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              aria-pressed={range === item.key}
-              onClick={() => setRange(item.key)}
-              className={cn(
-                "rounded-md border px-3 py-1.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40",
-                range === item.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
+      {range === "custom" ? (
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+          <label className="flex items-center gap-2">
+            From
+            <input
+              type="date"
+              value={from}
+              min={firstDay}
+              max={lastDay}
+              onChange={(event) => event.target.value && setFrom(event.target.value)}
+              className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            />
+          </label>
+          <label className="flex items-center gap-2">
+            To
+            <input
+              type="date"
+              value={to}
+              min={firstDay}
+              max={lastDay}
+              onChange={(event) => event.target.value && setTo(event.target.value)}
+              className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            />
+          </label>
         </div>
-        {range === "custom" ? (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <label className="flex items-center gap-2">
-              From
-              <input
-                type="date"
-                value={from}
-                min={firstDay}
-                max={lastDay}
-                onChange={(event) => event.target.value && setFrom(event.target.value)}
-                className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-              />
-            </label>
-            <label className="flex items-center gap-2">
-              To
-              <input
-                type="date"
-                value={to}
-                min={firstDay}
-                max={lastDay}
-                onChange={(event) => event.target.value && setTo(event.target.value)}
-                className="h-8 rounded-md border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-              />
-            </label>
-          </div>
-        ) : null}
-      </div>
+      ) : null}
 
       <div className="mt-8 grid grid-cols-[3.5rem_minmax(0,1fr)] gap-3">
         <div className="flex h-52 flex-col justify-between pb-1 text-right text-xs tabular-nums text-muted-foreground">
@@ -213,25 +225,6 @@ export function StudyTimeChart({ days }: { days: StudyDay[] }) {
         })}
       </div>
 
-      <dl className="mt-6 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-3">
-        <div className="min-w-0">
-          <dt className="text-xs text-muted-foreground">Active days</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums">
-            {activeDays}
-            <span className="text-xs font-normal text-muted-foreground"> / {selected.length}</span>
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-xs text-muted-foreground">Average on an active day</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums">{activeDays > 0 ? formatStudyAmount(Math.round(totalSeconds / activeDays)) : "0m"}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-xs text-muted-foreground">Most active day</dt>
-          <dd className="mt-1 text-lg font-semibold">
-            {bestDay ? `${dateLabel(bestDay.day)} · ${formatStudyAmount(bestDay.seconds)}` : "No activity yet"}
-          </dd>
-        </div>
-      </dl>
       <p className="mt-5 text-xs text-muted-foreground">Ranges end today and go back one year at most. Time is estimated from active study sessions.</p>
     </article>
   );
