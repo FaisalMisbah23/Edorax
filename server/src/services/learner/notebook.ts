@@ -2,6 +2,7 @@ import { prisma } from "../../db/prisma.js";
 import { Prisma } from "../../generated/prisma/index.js";
 import { parseLearningLog } from "../../shared/lib/learning-log.js";
 import { toPublicShellLab } from "../shell-labs-public.js";
+import { extractLearningLogQuestions } from "../progress/reflection.js";
 
 export type NotebookItemKind =
   | "code"
@@ -171,6 +172,8 @@ export async function listLearnerNotebookSolvedWork(userId: string): Promise<Not
             title: true,
             slug: true,
             order: true,
+            source: true,
+            compiled: true,
             module: { select: { order: true } },
             course: { select: { slug: true, title: true } },
           },
@@ -359,6 +362,10 @@ export async function listLearnerNotebookSolvedWork(userId: string): Promise<Not
 
   for (const prog of progressLogs) {
     const parsed = parseLearningLog(prog.learningLog);
+    // Show the authored question, not its id ("why-this-one-1").
+    const questionTitles = new Map(
+      extractLearningLogQuestions(prog.chapter.compiled ?? prog.chapter.source).map((q) => [q.id, q.title] as const)
+    );
     const fallbackAt = prog.completedAt?.toISOString() ?? prog.startedAt?.toISOString() ?? new Date(0).toISOString();
     for (const [questionId, entry] of Object.entries(parsed.answers)) {
       const text = entry.text.trim();
@@ -367,7 +374,7 @@ export async function listLearnerNotebookSolvedWork(userId: string): Promise<Not
         id: `llog:${prog.id}:${questionId}`,
         kind: "learning_log",
         title: "Learning log",
-        prompt: humanizeSlug(questionId),
+        prompt: questionTitles.get(questionId) ?? humanizeSlug(questionId),
         answer: text,
         url: null,
         statusLabel: "Reflection",

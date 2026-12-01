@@ -205,6 +205,11 @@ beforeAll(async () => {
     },
   });
 
+  await prisma.chapter.update({
+    where: { id: fx.chapterA.id },
+    data: { compiled: `<LearningLog questions={[{"id":"main-lesson","title":"What is the main lesson?"}]} />` },
+  });
+
   await prisma.chapterProgress.create({
     data: {
       enrollmentId: fx.enrollment.id,
@@ -317,6 +322,7 @@ describe("GET /api/v1/learner/notebook", () => {
     const learningLogItem = items.find((i) => i.kind === "learning_log" && i.answer === "Keep queries sargable.");
     expect(learningLogItem).toBeDefined();
     expect(typeof learningLogItem?.chapterOrder).toBe("number");
+    expect(learningLogItem?.prompt).toBe("What is the main lesson?");
 
     const labItem = items.find((i) => i.kind === "shell_lab" && i.labSlug === shellLabSlug);
     expect(labItem).toMatchObject({
