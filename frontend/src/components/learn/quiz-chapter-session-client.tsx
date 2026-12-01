@@ -797,21 +797,6 @@ export function QuizChapterSessionClient({
             ))}
           </div>
 
-          {unanswered.length > 0 ? (
-            <div
-              role="status"
-              className="mt-8 border-2 border-brand-yellow bg-brand-yellow/15 p-4 text-base leading-6"
-            >
-              {fullReview ? (
-                <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-                  Question {stepIndex + 1}
-                </p>
-              ) : null}
-              {step}
-            </div>
-          ))}
-        </div>
-
         {unanswered.length > 0 ? (
           <div role="status" className="mt-8 border-2 border-brand-yellow bg-brand-yellow/15 p-4 text-base leading-6">
             <p>
@@ -831,139 +816,50 @@ export function QuizChapterSessionClient({
             <p className="mt-2 text-sm text-muted-foreground">Questions without an answer are marked wrong.</p>
           </div>
         ) : null}
-
+        
         <footer className="sticky bottom-0 z-10 -mx-4 mt-10 flex items-center justify-between gap-3 border-t border-border bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:-mx-8 sm:px-8">
           {fullReview ? (
-            <Button type="button" variant="outline" size="sm" onClick={exitQuiz}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={exitQuiz}
+            >
               Close review
             </Button>
           ) : (
-          <>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={position === 0}
-            onClick={() => go(position - 1)}
-            className="gap-1"
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-            Back
-          </Button>
-          {position < visibleIndices.length - 1 ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button type="button" size="sm" onClick={() => go(position + 1)} className="gap-1">
-                {retryMissed && !perfectScore ? "Next missed question" : "Next"}
-                <ChevronRight className="size-4" aria-hidden />
-              </Button>
-              {assessmentPassed && nextHref ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={movingNext || (nextLocked && !chapterComplete && !canCompleteChapter)}
-                  loading={movingNext}
-                  onClick={() => void moveToNextChapter()}
-                  className="gap-1.5"
-                >
-                  {movingNext ? "Opening next chapter…" : "Next chapter"}
-                  {!movingNext ? <ChevronRight className="size-4" aria-hidden /> : null}
-                </Button>
-              ) : null}
-            </div>
-          ) : assessmentPassed && nextHref ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {!perfectScore && quizBlockIds.length > 0 ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void submitQuiz(true)}
-                >
-                  Submit anyway
-                </Button>
-              </div>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Questions without an answer are marked wrong.
-              </p>
-            </div>
-          ) : null}
-
-          <footer className="mt-10 flex items-center justify-between gap-3 border-t border-border pt-6">
-            {fullReview ? (
+            <>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={exitQuiz}
+                disabled={position === 0}
+                onClick={() => go(position - 1)}
+                className="gap-1"
               >
-                Close review
+                <ChevronLeft className="size-4" aria-hidden />
+                Back
               </Button>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={position === 0}
-                  onClick={() => go(position - 1)}
-                  className="gap-1"
-                >
-                  <ChevronLeft className="size-4" aria-hidden />
-                  Back
-                </Button>
-                {position < visibleIndices.length - 1 ? (
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+
+              {position < visibleIndices.length - 1 ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => go(position + 1)}
+                    className="gap-1"
+                  >
+                    {retryMissed && !perfectScore
+                      ? "Next missed question"
+                      : "Next"}
+                    <ChevronRight className="size-4" aria-hidden />
+                  </Button>
+
+                  {assessmentPassed && nextHref ? (
                     <Button
                       type="button"
                       size="sm"
-                      onClick={() => go(position + 1)}
-                      className="gap-1"
-                    >
-                      {retryMissed && !perfectScore
-                        ? "Next missed question"
-                        : "Next"}
-                      <ChevronRight className="size-4" aria-hidden />
-                    </Button>
-                    {assessmentPassed && nextHref ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={
-                          movingNext ||
-                          (nextLocked &&
-                            !chapterComplete &&
-                            !canCompleteChapter)
-                        }
-                        loading={movingNext}
-                        onClick={() => void moveToNextChapter()}
-                        className="gap-1.5"
-                      >
-                        {movingNext ? "Opening next chapter…" : "Next chapter"}
-                        {!movingNext ? (
-                          <ChevronRight className="size-4" aria-hidden />
-                        ) : null}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : assessmentPassed && nextHref ? (
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    {!perfectScore && quizBlockIds.length > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={submitting}
-                        loading={submitting}
-                        onClick={() => void submitQuiz()}
-                      >
-                        {submitting ? "Submitting…" : "Submit again"}
-                      </Button>
-                    ) : null}
-                    <Button
-                      type="button"
-                      size="sm"
+                      variant="outline"
                       disabled={
                         movingNext ||
                         (nextLocked && !chapterComplete && !canCompleteChapter)
@@ -972,73 +868,106 @@ export function QuizChapterSessionClient({
                       onClick={() => void moveToNextChapter()}
                       className="gap-1.5"
                     >
-                      {movingNext
-                        ? "Opening next chapter…"
-                        : nextLocked && !chapterComplete && !canCompleteChapter
-                          ? "Finish remaining activities"
-                          : "Next chapter"}
-                      {!movingNext &&
-                      (!nextLocked || chapterComplete || canCompleteChapter) ? (
+                      {movingNext ? "Opening next chapter…" : "Next chapter"}
+                      {!movingNext ? (
                         <ChevronRight className="size-4" aria-hidden />
                       ) : null}
                     </Button>
-                  </div>
-                ) : quizBlockIds.length > 0 ? (
-                  <div className="flex flex-wrap justify-end gap-2">
+                  ) : null}
+                </div>
+              ) : assessmentPassed && nextHref ? (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {!perfectScore && quizBlockIds.length > 0 ? (
                     <Button
                       type="button"
                       size="sm"
-                      disabled={submitting || perfectScore}
+                      variant="outline"
+                      disabled={submitting}
                       loading={submitting}
                       onClick={() => void submitQuiz()}
                     >
-                      {submitting
-                        ? "Submitting…"
-                        : perfectScore
-                          ? "Automatic questions complete"
-                          : scoreSummary
-                            ? "Submit again"
-                            : individualActivityCount > 0
-                              ? "Submit automatic answers"
-                              : "Submit assessment"}
+                      {submitting ? "Submitting…" : "Submit again"}
                     </Button>
-                    {!nextLocked && nextHref ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={submitting}
-                        onClick={() => void moveToNextChapter()}
-                        className="gap-1.5"
-                      >
-                        Next chapter{" "}
-                        <ChevronRight className="size-4" aria-hidden />
-                      </Button>
+                  ) : null}
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      movingNext ||
+                      (nextLocked && !chapterComplete && !canCompleteChapter)
+                    }
+                    loading={movingNext}
+                    onClick={() => void moveToNextChapter()}
+                    className="gap-1.5"
+                  >
+                    {movingNext
+                      ? "Opening next chapter…"
+                      : nextLocked && !chapterComplete && !canCompleteChapter
+                        ? "Finish remaining activities"
+                        : "Next chapter"}
+                    {!movingNext &&
+                    (!nextLocked || chapterComplete || canCompleteChapter) ? (
+                      <ChevronRight className="size-4" aria-hidden />
                     ) : null}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <p className="text-sm text-muted-foreground">
-                      Submit each activity above. Its result or review status
-                      appears on the activity.
-                    </p>
-                    {!nextLocked && nextHref ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void moveToNextChapter()}
-                        className="gap-1.5"
-                      >
-                        Next chapter{" "}
-                        <ChevronRight className="size-4" aria-hidden />
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-              </>
-            )}
-          </footer>
+                  </Button>
+                </div>
+              ) : quizBlockIds.length > 0 ? (
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={submitting || perfectScore}
+                    loading={submitting}
+                    onClick={() => void submitQuiz()}
+                  >
+                    {submitting
+                      ? "Submitting…"
+                      : perfectScore
+                        ? "Automatic questions complete"
+                        : scoreSummary
+                          ? "Submit again"
+                          : individualActivityCount > 0
+                            ? "Submit automatic answers"
+                            : "Submit assessment"}
+                  </Button>
+
+                  {!nextLocked && nextHref ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={submitting}
+                      onClick={() => void moveToNextChapter()}
+                      className="gap-1.5"
+                    >
+                      Next chapter
+                      <ChevronRight className="size-4" aria-hidden />
+                    </Button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <p className="text-sm text-muted-foreground">
+                    Submit each activity above. Its result or review status appears on the activity.
+                  </p>
+                  {!nextLocked && nextHref ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void moveToNextChapter()}
+                      className="gap-1.5"
+                    >
+                      Next chapter
+                      <ChevronRight className="size-4" aria-hidden />
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+            </>
+          )}
+        </footer>
           {submitError ? (
             <p className="mt-3 text-sm text-destructive" role="alert">
               {submitError}
