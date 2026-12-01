@@ -184,6 +184,7 @@ export function Exercise({
         questionTotal={block.group.total}
         onRespond={respond}
         onComplete={onSaved}
+        onAttemptsExhausted={onSaved}
       />
     );
   if (block.type === 'CODE')

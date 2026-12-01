@@ -76,6 +76,7 @@ export async function loadMenteeDashboard(args: {
           coverUrl: true,
           familySlug: true,
           sequential: true,
+          lockScope: true,
           modules: {
             where: { archivedAt: null },
             orderBy: { order: "asc" },

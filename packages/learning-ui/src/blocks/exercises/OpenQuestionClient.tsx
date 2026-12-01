@@ -58,6 +58,7 @@ export function OpenQuestionClient({
   onComplete,
   onFeedback,
   onRetryAttempt,
+  onAttemptsExhausted,
 }: {
   id: string;
   config: SanitizedOpenQuestionConfig;
@@ -79,6 +80,8 @@ export function OpenQuestionClient({
   onFeedback?: (kind: "error" | "notification" | "success") => void;
   /** Fired after a wrong LLM attempt so quiz integrity can advance. */
   onRetryAttempt?: () => void;
+  /** Fired when the last graded attempt fails, so the page can reload progress without a manual refresh. */
+  onAttemptsExhausted?: () => void;
 }) {
   const quizSession = useQuizSession();
   const llmMode = config.autoGrade === "llm";
@@ -180,6 +183,7 @@ export function OpenQuestionClient({
           onFeedback?.("error");
           onRetryAttempt?.();
           quizSession?.reportWrongAttempt?.();
+          if ((data.attempt ?? 0) >= config.maxAttempts) onAttemptsExhausted?.();
         }
         return;
       }

@@ -32,6 +32,7 @@ function settingsFromCourse(course: CourseSettingsView): CourseSettingsInput {
     subcategory: course.subcategory ?? "",
     tags: course.tags,
     sequential: course.sequential,
+    lockScope: course.lockScope,
     autoGradeOpenQuestions: course.autoGradeOpenQuestions,
     ...(course.hasVariants ? { variantAssignment: course.variantAssignment } : {}),
     pricingType: course.pricingType,
@@ -54,6 +55,7 @@ function settingsFromForm(form: HTMLFormElement): CourseSettingsInput {
     subcategory: String(data.get("subcategory") ?? ""),
     tags: String(data.get("tags") ?? "").split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean),
     sequential: data.get("sequential") === "on",
+    lockScope: data.get("lockScopeModule") === "on" ? "MODULE" : "COURSE",
     autoGradeOpenQuestions: data.get("autoGradeOpenQuestions") === "on",
     ...(variantAssignment === null ? {} : { variantAssignment: String(variantAssignment) }),
     pricingType: String(data.get("pricingType") ?? "FREE"),
@@ -73,6 +75,7 @@ function sectionChanged(current: CourseSettingsInput, saved: CourseSettingsInput
       current.subcategory !== saved.subcategory ||
       current.tags.join(",") !== saved.tags.join(",") ||
       current.sequential !== saved.sequential ||
+      current.lockScope !== saved.lockScope ||
       current.autoGradeOpenQuestions !== saved.autoGradeOpenQuestions ||
       current.variantAssignment !== saved.variantAssignment
     );
@@ -92,6 +95,7 @@ function mergeSection(saved: CourseSettingsInput, current: CourseSettingsInput, 
       subcategory: current.subcategory,
       tags: current.tags,
       sequential: current.sequential,
+      lockScope: current.lockScope,
       autoGradeOpenQuestions: current.autoGradeOpenQuestions,
       variantAssignment: current.variantAssignment,
     };
@@ -273,6 +277,10 @@ export function CourseSettings({ course, section, onDirtyChange }: { course: Cou
           <label className="flex items-start gap-3 rounded-xl border bg-muted/25 p-4">
             <input type="checkbox" name="sequential" defaultChecked={course.sequential} className="mt-1 size-4 accent-primary" />
             <span><span className="block text-sm font-medium">Require chapters in order</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Learners finish the previous chapter before opening the next one.</span></span>
+          </label>
+          <label className="flex items-start gap-3 rounded-xl border bg-muted/25 p-4">
+            <input type="checkbox" name="lockScopeModule" defaultChecked={course.lockScope === "MODULE"} className="mt-1 size-4 accent-primary" />
+            <span><span className="block text-sm font-medium">Each module stands alone</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Chapters stay in order inside a module, but every module can be started at any time. Use this when a programme takes modules in its own order or skips some.</span></span>
           </label>
           {course.aiGrading ? (
             // The value is set on the AI grading tab and page; the form still sends what applies today.

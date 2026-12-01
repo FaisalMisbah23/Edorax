@@ -112,6 +112,7 @@ export async function loadCourseBuilder(
         subcategory: true,
         tags: true,
         sequential: true,
+        lockScope: true,
         status: true,
         pricingType: true,
         priceCents: true,
@@ -242,7 +243,7 @@ export async function loadCourseSettings(
     where: { id: owned.id },
     select: {
       id: true, slug: true, title: true, description: true, projectGoal: true,
-      difficulty: true, estimatedHours: true, category: true, subcategory: true, tags: true, sequential: true, coverUrl: true,
+      difficulty: true, estimatedHours: true, category: true, subcategory: true, tags: true, sequential: true, lockScope: true, coverUrl: true,
       ...AI_GRADING_COURSE_SELECT,
       status: true, pricingType: true, priceCents: true, currency: true, integritySnapshots: true, integrityMode: true,
       familySlug: true, variantFamily: true, variantAssignment: true, certificate: true, certificateTemplate: true,
@@ -504,6 +505,7 @@ export async function updateCourseSettings(
           }
         : {}),
       sequential: input.sequential,
+      ...(input.lockScope ? { lockScope: input.lockScope } : {}),
       ...(instantGradingChanged ? { aiInstantGrading: input.autoGradeOpenQuestions } : {}),
       ...(input.variantAssignment ? { variantAssignment: input.variantAssignment } : {}),
       pricingType: input.pricingType,

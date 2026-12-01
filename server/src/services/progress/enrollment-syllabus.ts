@@ -3,11 +3,12 @@ import { prisma } from "../../db/prisma.js";
 import type { SyllabusChapter, SyllabusModule } from "../../types/syllabus.js";
 import { cleanChapterSlug } from "../chapters/chapter-slug.js";
 import { decorateSyllabus } from "./syllabus.js";
-import { isCompletableBlock } from "./rules.js";
+import { isCompletableBlock, type LockScope } from "./rules.js";
 import { releaseForEnrollment, releaseModulesWithBlocks } from "../courses/releases.js";
 
 const courseModulesSelect = {
   sequential: true,
+  lockScope: true,
   modules: {
     where: { archivedAt: null },
     orderBy: { order: "asc" as const },
@@ -92,6 +93,7 @@ export function resolveContinueChapterPath(
 export async function syllabusForEnrollment(
   course: {
     sequential: boolean;
+    lockScope?: LockScope;
     modules: Array<{
       id: string;
       order: number;
@@ -121,6 +123,7 @@ export async function syllabusForEnrollment(
 
   const modules = decorateSyllabus({
     sequential: course.sequential,
+    lockScope: course.lockScope,
     bypassLocking,
     progressByChapter,
     modules: course.modules.map((mod) => ({

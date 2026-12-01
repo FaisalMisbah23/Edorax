@@ -9,7 +9,7 @@ import type {
 import { cleanChapterSlug } from "../chapters/chapter-slug.js";
 import { decorateSyllabus } from "../progress/syllabus.js";
 import { pickContinueTarget } from "../progress/enrollment-syllabus.js";
-import { isCompletableBlock } from "../progress/rules.js";
+import { isCompletableBlock, type LockScope } from "../progress/rules.js";
 import { mentorReplyUnread } from "../progress/attention.js";
 
 function chapterPath(courseSlug: string, chapterSlug: string): string {
@@ -54,6 +54,7 @@ export type DashboardEnrollmentInput = {
     title: string;
     coverUrl: string | null;
     sequential: boolean;
+    lockScope?: LockScope;
     modules: Array<{
       id: string;
       order: number;
@@ -183,6 +184,7 @@ export function buildMenteeDashboardViewModel(args: {
     const countsByChapter = new Map(enrollment.chapterProgress.map((row) => [row.chapterId, row]));
     const modules = decorateSyllabus({
       sequential: enrollment.course.sequential,
+      lockScope: enrollment.course.lockScope,
       bypassLocking: args.bypassLocking,
       progressByChapter,
       modules: enrollment.course.modules.map((module) => ({
