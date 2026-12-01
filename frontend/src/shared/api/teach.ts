@@ -158,6 +158,7 @@ export type CourseBuilderCourse = {
   pricingType: CoursePricingType;
   priceCents: number;
   currency: string;
+  integrityMode: "STANDARD" | "SECURE";
   enrollmentCount: number;
   modules: CourseBuilderModule[];
 };
@@ -171,7 +172,7 @@ export type CourseBuilderView = {
 export type CourseSettingsView = Pick<CourseBuilderCourse,
   "id" | "slug" | "title" | "description" | "projectGoal" | "difficulty" |
   "estimatedHours" | "category" | "subcategory" | "tags" | "sequential" | "lockScope" | "coverUrl" | "status" | "pricingType" |
-  "priceCents" | "currency"
+  "priceCents" | "currency" | "integrityMode"
 > & {
   /** What applies to this course today (its own value or the owner's default). */
   autoGradeOpenQuestions: boolean;
