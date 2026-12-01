@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { INTEGRATION_ACCESS_KEY_HEADER, INTEGRATION_SECRET_KEY_HEADER } from "../shared/api/integrations.js";
 import { listAllocatedCourses, listAllocations } from "../services/integrations/catalog.js";
 import { cancelEnrollment, createEnrollment, lookupEnrollment } from "../services/integrations/enrollments.js";
-import { getLearnerProgress } from "../services/integrations/progress.js";
+import { getLearnerDailyProgress, getLearnerProgress } from "../services/integrations/progress.js";
 import { createCourseRequest, listCourseRequests } from "../services/integrations/course-requests.js";
 import type {
   CancelEnrollmentBody,
@@ -31,6 +31,7 @@ const ENDPOINTS = [
     description: "Cancel org enrollment (org_slug, email, course_id, optional user_id / mentor_id)",
   },
   { method: "GET", path: "/integrations/v1/progress", description: "Enrollment report with module and chapter progress, completion, scores, and study time" },
+  { method: "GET", path: "/integrations/v1/progress/daily", description: "Day by day for one learner on one course: active time, chapters completed and chapters worked on" },
   { method: "GET", path: "/integrations/v1/course-requests", description: "List course access requests for your org" },
   { method: "POST", path: "/integrations/v1/course-requests", description: "Request access to a published course" },
 ] as const;
@@ -79,6 +80,23 @@ export async function postCancelEnrollment(req: Request, res: Response) {
 export async function progress(req: Request, res: Response) {
   const { course_id, learner_email } = req.query as { course_id: string; learner_email: string };
   res.json(await getLearnerProgress(req.organization!, { courseId: course_id, learnerEmail: learner_email }));
+}
+
+export async function dailyProgress(req: Request, res: Response) {
+  const { course_id, learner_email, from, to } = req.query as {
+    course_id: string;
+    learner_email: string;
+    from?: string;
+    to?: string;
+  };
+  res.json(
+    await getLearnerDailyProgress(req.organization!, {
+      courseId: course_id,
+      learnerEmail: learner_email,
+      from,
+      to,
+    })
+  );
 }
 
 export async function getCourseRequests(req: Request, res: Response) {
