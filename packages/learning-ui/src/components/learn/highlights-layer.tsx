@@ -498,6 +498,12 @@ export function HighlightsLayer({
     return () => document.removeEventListener("keydown", onKey);
   }, [panelOpen]);
 
+  // The toggle only shows once the chapter has a highlight; close the panel when the last one goes.
+  const hasHighlights = highlights.length > 0;
+  useEffect(() => {
+    if (!hasHighlights) setPanelOpen(false);
+  }, [hasHighlights]);
+
   // ---- Render ------------------------------------------------------------------------------------------------
 
   const viewport = typeof window === "undefined" ? { w: 1024, h: 768 } : { w: window.innerWidth, h: window.innerHeight };
@@ -702,6 +708,7 @@ export function HighlightsLayer({
       {toolbar}
       {card}
 
+      {hasHighlights ? (
       <button
         ref={toggleRef}
         type="button"
@@ -715,10 +722,11 @@ export function HighlightsLayer({
         aria-expanded={panelOpen}
       >
         <Highlighter className="size-4" aria-hidden />
-        Highlights{highlights.length ? ` (${highlights.length})` : ""}
+        Highlights ({highlights.length})
       </button>
+      ) : null}
 
-      {panelOpen && (
+      {panelOpen && hasHighlights && (
         <div
           data-hl-keep
           role="region"
