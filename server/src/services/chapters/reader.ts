@@ -5,7 +5,7 @@ import { learningLogToAnswers, learningLogToChecklist, parseLearningLog } from "
 import { prisma } from "../../db/prisma.js";
 import { NotFoundError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
-import { shouldBypassProgressGating } from "../auth/seed-access.js";
+import { shouldBypassProgressGatingForCourse } from "../auth/seed-access.js";
 import { requireBlockSubmissionAccess } from "../enrollment/api-learn-access.js";
 import { loadChapterThread } from "../help/threads.js";
 import { serializeHelpThread } from "../help/serialize.js";
@@ -17,6 +17,8 @@ import { loadLearnerHabit } from "../progress/learner-habit.js";
 import { milestoneReflectionBlocked } from "../progress/reflection.js";
 import { isCompletableBlock, previousChapterId } from "../progress/rules.js";
 import {
+  applyModuleVersions,
+  readModuleVersionChoices,
   releaseForEnrollment,
   releaseModulesWithBlocks,
   upgradeEnrollmentToRelease,
@@ -26,6 +28,8 @@ import {
 } from "../courses/releases.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { findChapterIndex } from "./chapter-slug.js";
+import { switchModuleVersionForChapter } from "../courses/module-versions.js";
+import { chapterScoreRequired, courseScoreRequired } from "../../shared/api/course-scores.js";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -43,6 +47,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       projectGoal: true,
       sequential: true,
       familySlug: true,
+      mentorId: true,
       variantFamily: true,
       activeReleaseId: true,
       modules: {
@@ -87,7 +92,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     }
   }
 
-  const bypassLocking = shouldBypassProgressGating(user);
+  const bypassLocking = shouldBypassProgressGatingForCourse(user, course);
   let selectedRelease = await releaseForEnrollment(course.id, enrollment, course.familySlug);
   let courseModules = selectedRelease ? await releaseModulesWithBlocks(selectedRelease.modules) : course.modules;
 
@@ -116,8 +121,9 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
         });
         enrollment.variantSlug = variantSlug;
       }
-      selectedRelease = { ...selectedRelease, variant: variantSlug, modules };
-      courseModules = await releaseModulesWithBlocks(modules);
+      const resolved = applyModuleVersions(modules, readModuleVersionChoices(enrollment.moduleVersions));
+      selectedRelease = { ...selectedRelease, variant: variantSlug, modules: resolved, allModules: modules };
+      courseModules = await releaseModulesWithBlocks(resolved);
       flatChapters = courseModules.flatMap((mod) =>
         mod.chapters.map((ch) => ({
           ...ch,
@@ -128,6 +134,27 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       );
       index = findChapterIndex(flatChapters, chapterSlug);
       break;
+    }
+  }
+
+  // A shared link can open a lesson from another version of a module. Switch that module to the
+  // version that owns the lesson so the link works; a lesson in no version still 404s below.
+  if (index === -1 && selectedRelease) {
+    const choices = await switchModuleVersionForChapter(enrollment.id, selectedRelease.allModules, chapterSlug);
+    if (choices) {
+      enrollment.moduleVersions = choices;
+      const resolved = applyModuleVersions(selectedRelease.allModules, choices);
+      selectedRelease = { ...selectedRelease, modules: resolved };
+      courseModules = await releaseModulesWithBlocks(resolved);
+      flatChapters = courseModules.flatMap((mod) =>
+        mod.chapters.map((ch) => ({
+          ...ch,
+          moduleTitle: mod.title,
+          moduleOrder: mod.order,
+          blockCount: ch.blocks.filter((block) => isCompletableBlock(block)).length,
+        }))
+      );
+      index = findChapterIndex(flatChapters, chapterSlug);
     }
   }
 
@@ -175,6 +202,64 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     const prevId = previousChapterId(gate?.orderedIds ?? [], chapter.id);
     const previous = (prevId ? flatChapters.find((c) => c.id === prevId) : prev) ?? null;
     return { ...base, locked: true, previous: previous ? { slug: previous.slug, title: previous.title } : null, content: null };
+  }
+
+  // The required 1 to 10 course score: from the third chapter on, a learner who has finished the
+  // first chapters must score the course before opening a chapter they have not finished. The
+  // first chapters, finished chapters, and the instructor preview never wait on it.
+  if (!bypassLocking) {
+    const completedHere = gate ? gate.orderedIds.filter((id) => gate.progressById.get(id) === "COMPLETED").length : enrollment.chaptersCompleted;
+    const mustScore = courseScoreRequired({
+      chapterIndex: index,
+      chapterComplete: gate?.progressById.get(chapter.id) === "COMPLETED",
+      chaptersCompleted: Math.max(completedHere, enrollment.chaptersCompleted),
+      hasScore: Boolean(await prisma.courseScore.findUnique({
+        where: { courseId_userId: { courseId: course.id, userId: user.id } },
+        select: { id: true },
+      })),
+    });
+    const chaptersCompleted = Math.max(completedHere, enrollment.chaptersCompleted);
+    const continueFrom = prev ? { slug: prev.slug, title: prev.title } : null;
+    if (mustScore) {
+      return { ...base, locked: false, previous: null, scoreGate: { kind: "COURSE", chaptersCompleted, continueFrom }, content: null };
+    }
+
+    // After that, every second chapter: score the last two before opening the next one. Only the
+    // pair right before this chapter is asked about, so a learner with a backlog is not stopped
+    // once per missed pair.
+    const anchor = flatChapters[index - 1];
+    const before = flatChapters[index - 2];
+    const done = (id: string) => gate?.progressById.get(id) === "COMPLETED";
+    const pairInput = {
+      chapterIndex: index,
+      chapterComplete: done(chapter.id),
+      previousTwoComplete: Boolean(anchor && before && done(anchor.id) && done(before.id)),
+      hasScore: false,
+    };
+    if (anchor && before && chapterScoreRequired(pairInput)) {
+      const hasPairScore = Boolean(
+        await prisma.chapterScore.findUnique({
+          where: { userId_chapterId: { userId: user.id, chapterId: anchor.id } },
+          select: { id: true },
+        }),
+      );
+      if (!hasPairScore) {
+        return {
+          ...base,
+          locked: false,
+          previous: null,
+          scoreGate: {
+            kind: "CHAPTERS",
+            chaptersCompleted,
+            continueFrom,
+            chapterId: anchor.id,
+            titles: [before.title, anchor.title],
+            quiz: anchor.readerMode === "QUIZ",
+          },
+          content: null,
+        };
+      }
+    }
   }
 
   if (!forDownload) {

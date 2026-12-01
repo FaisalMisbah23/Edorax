@@ -39,8 +39,8 @@ type Answer = { answer: string; live: boolean };
 
 const TABS = [
   { id: "tutor", label: "Ask about the chapter", tag: "Live" },
-  { id: "capstone", label: "AI capstone check", tag: "Example" },
-  { id: "interview", label: "Mock interview", tag: "Example" },
+  { id: "capstone", label: "AI capstone check", tag: "Live" },
+  { id: "interview", label: "Mock interview", tag: "Live" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -203,13 +203,13 @@ function Interview() {
         ))}
       </ul>
       <div className={s.report}>
-        <p className={s.capLabel}>Report after the interview</p>
+        <p className={s.capLabel}>Feedback after the interview</p>
         <ul>
           <li>Explains trade-offs clearly</li>
           <li>Next: talk through what happens under load</li>
         </ul>
       </div>
-      <p className={s.note}>A text interview that asks &quot;why&quot; until the answer is solid, then grades you against a rubric. It runs on your own AI key.</p>
+      <p className={s.note}>A text interview that asks &quot;why&quot; until the answer is solid, then gives you written feedback: what was strong, what to fix and your next three steps. There is no score. It runs on your own AI key.</p>
     </div>
   );
 }
@@ -226,7 +226,10 @@ export function HomeAi() {
         </div>
         <div className={s.tabs} role="tablist" aria-label="AI features">
           {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? s.tabOn : s.tab} onClick={() => setTab(t.id)}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? s.tabOn : s.tab} onClick={(event) => {
+                setTab(t.id);
+                event.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+              }}>
               {t.label}
               <span className={t.tag === "Live" ? s.tagLive : s.tagExample}>{t.tag}</span>
             </button>

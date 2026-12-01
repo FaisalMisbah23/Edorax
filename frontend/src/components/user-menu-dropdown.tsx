@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { LayoutDashboard, Loader2, LogOut, TrendingUp } from "lucide-react";
+import { LayoutDashboard, Loader2, LogOut, Moon, Sun, TrendingUp } from "lucide-react";
+import { useTheme } from "next-themes";
+import { useHydrated } from "@/lib/use-browser-storage";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { cn } from "@/lib/utils";
 import { UserAvatar } from "@/components/user-avatar";
 
 type UserMenuDropdownProps = {
@@ -32,6 +35,9 @@ export function UserMenuDropdown({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const displayName = user.name ?? user.email ?? "Account";
+  // The top bar hides its dark mode button on narrow screens, so the menu carries it too.
+  const { theme, setTheme, resolvedTheme } = useTheme();
+  const isDark = useHydrated() && (resolvedTheme ?? theme) === "dark";
 
   return (
     <DropdownMenu>
@@ -39,7 +45,11 @@ export function UserMenuDropdown({
         render={
           <button
             type="button"
-            className="rounded-full outline-none ring-offset-2 transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-border"
+            // In a top bar (compact) the avatar is small, so the button around it is a full 44px touch target.
+            className={cn(
+              "rounded-full outline-none ring-offset-2 transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-border",
+              compact && "grid size-11 place-items-center"
+            )}
             aria-label="Open account menu"
             disabled={pending}
             aria-busy={pending || undefined}
@@ -73,6 +83,10 @@ export function UserMenuDropdown({
             My progress
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem closeOnClick={false} onClick={() => setTheme(isDark ? "light" : "dark")}>
+          {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          {isDark ? "Light mode" : "Dark mode"}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"

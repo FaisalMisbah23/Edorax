@@ -48,6 +48,7 @@ export async function askMentorFromChapter(input: {
   courseId: string;
   chapterId: string;
   body: string;
+  attachmentIds?: string[];
 }) {
   return helpCall("/api/v1/help/threads", input);
 }
@@ -56,13 +57,22 @@ export async function replyToHelpThread(input: {
   threadId: string;
   body: string;
   replyToId?: string;
+  attachmentIds?: string[];
 }) {
   return helpCall(
     `/api/v1/help/threads/${encodeURIComponent(input.threadId)}/messages`,
     {
       body: input.body,
       replyToId: input.replyToId,
+      attachmentIds: input.attachmentIds,
     },
+  );
+}
+
+export async function reopenHelpThread(input: { threadId: string }) {
+  return helpCall(
+    `/api/v1/help/threads/${encodeURIComponent(input.threadId)}/reopen`,
+    {},
   );
 }
 

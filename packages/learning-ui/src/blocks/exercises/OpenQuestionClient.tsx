@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { BookOpen, CheckCircle2, Clock3, KeyRound, Lightbulb, Link2, PenLine, RotateCcw, SendHorizontal, XCircle } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -51,6 +52,8 @@ export function OpenQuestionClient({
   questionTotal,
   initialState,
   ai,
+  personalizedNote,
+  promptNode,
   onRespond,
   onComplete,
   onFeedback,
@@ -63,6 +66,10 @@ export function OpenQuestionClient({
   questionTotal: number;
   initialState?: OpenQuestionInitialState | null;
   ai?: OpenQuestionAiStatus | null;
+  /** Shown under the prompt when it was written from the learner's earlier answers. */
+  personalizedNote?: ReactNode;
+  /** Replaces the plain prompt text, e.g. to highlight references to the learner's earlier answers. */
+  promptNode?: ReactNode;
   onRespond?: (payload: {
     type: "OPEN_QUESTION";
     text: string;
@@ -249,14 +256,21 @@ export function OpenQuestionClient({
               {!submitted ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                   <PenLine className="size-3" aria-hidden />
-                  {llmMode ? "Instant short answer" : urlMeta.showUrl ? "Answer or link" : "Short answer"}
+                  {llmMode
+                    ? "Instant short answer"
+                    : urlMeta.showUrl
+                      ? config.minWords > 0 && !urlMeta.urlRequired
+                        ? "Answer plus optional link"
+                        : "Answer or link"
+                      : "Short answer"}
                 </span>
               ) : null}
             </div>
 
             <p className="mt-2 text-[15px] font-medium leading-snug text-foreground sm:text-base">
-              {config.prompt}
+              {promptNode ?? config.prompt}
             </p>
+            {personalizedNote ? <div className="mt-2">{personalizedNote}</div> : null}
 
             {aiUnavailable ? (
               <div className="mt-4 rounded-lg border border-brand-yellow bg-brand-yellow/15 px-4 py-3 text-sm text-foreground">
@@ -443,10 +457,16 @@ export function OpenQuestionClient({
                 <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3 text-xs text-muted-foreground">
                     {config.minWords > 0 ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className={cn(tooShort && wordCount > 0 && "text-foreground")}>
                           {wordCount} / {config.minWords} words minimum
                         </span>
+                        {tooShort && urlMeta.showUrl && !urlMeta.urlRequired && url.trim().length > 0 ? (
+                          <span className="text-foreground">
+                            Your written answer still needs {config.minWords - wordCount} more{" "}
+                            {config.minWords - wordCount === 1 ? "word" : "words"}. The link is an optional extra and does not count.
+                          </span>
+                        ) : null}
                         <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
                           <div
                             className={cn(

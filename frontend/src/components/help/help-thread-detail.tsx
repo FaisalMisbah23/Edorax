@@ -6,11 +6,14 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import {
   askMentorFromChapter,
   replyToHelpThread,
+  reopenHelpThread,
   resolveHelpThread,
 } from "@/server/actions/help";
 import { HelpNoteTimeline } from "./help-note-timeline";
 import { HelpNoteComposer } from "./help-note-composer";
+import { useScreenshots } from "./screenshot-attach";
 import { MentorQuickReplies } from "./mentor-quick-replies";
+import { AiReplyButton, aiNoteFor } from "./ai-reply-button";
 import { MentorThreadAside } from "./mentor-thread-aside";
 import {
   ChatAvatar,
@@ -54,6 +57,9 @@ type MentorProps = BaseProps & {
   aside: {
     menteeId: string;
     menteeEmail: string;
+    courseHref: string;
+    lessonHref: string | null;
+    learnerHref: string;
     courseTitle: string;
     lessonTitle: string | null;
   };
@@ -71,8 +77,10 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
   const router = useRouter();
   const [resolving, startResolving] = useTransition();
   const [body, setBody] = useState("");
+  const screenshots = useScreenshots();
   const [error, setError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<HelpMessageView | null>(null);
+  const [aiNote, setAiNote] = useState<string | null>(null);
 
   const active = props.active ?? true;
   const isOpen = props.status === "OPEN";
@@ -138,12 +146,14 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
               threadId: props.threadId,
               body: pending.body,
               replyToId: pending.replyTo?.id,
+              attachmentIds: pending.attachments.map((attachment) => attachment.id),
             })
           : props.variant === "mentee"
             ? await askMentorFromChapter({
                 courseId: props.courseId,
                 chapterId: props.chapterId,
                 body: pending.body,
+                attachmentIds: pending.attachments.map((attachment) => attachment.id),
               })
             : { ok: false as const, error: "This conversation is closed." };
 
@@ -164,7 +174,17 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
   function send() {
     const text = body.trim();
     if (text.length < 10) return;
+    if (screenshots.busy) {
+      setError("Your screenshot is still uploading. Give it a moment.");
+      return;
+    }
+    if (screenshots.shots.some((shot) => shot.status === "error")) {
+      setError("One screenshot did not upload. Remove it and add it again, or send without it.");
+      return;
+    }
+    const sentShots = screenshots.shots.flatMap((shot) => (shot.attachment ? [shot.attachment] : []));
     const pending = chat.addPending({
+      attachments: sentShots,
       body: text,
       role: props.variant === "mentor" ? "MENTOR" : "MENTEE",
       replyTo: replyingTo
@@ -177,9 +197,24 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
     });
     // The message is on screen already; clear the box so the next one can be typed right away.
     setBody("");
+    screenshots.clear();
     setReplyingTo(null);
     setError(null);
     void deliver(pending);
+  }
+
+  function reopenThread() {
+    if (props.variant !== "mentor") return;
+    setError(null);
+    startResolving(async () => {
+      const result = await reopenHelpThread({ threadId: props.threadId });
+      if (!result.ok) {
+        setError(result.error);
+        toast(result.error);
+        return;
+      }
+      router.refresh();
+    });
   }
 
   function markResolved() {
@@ -244,6 +279,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
         replyingTo={hasThread && isOpen ? replyingTo : null}
         onCancelReply={cancelReply}
         autoFocus={props.layout === "modal" && active}
+        screenshots={screenshots}
       />
     ) : null;
 
@@ -261,7 +297,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
 
   if (props.variant === "mentee") {
     return (
-      <section className="flex h-[min(42rem,80dvh)] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
+      <section className="flex max-h-[min(42rem,80dvh)] min-h-[18rem] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-sm lg:h-[min(42rem,80dvh)]">
         <ChatCanvas center={!hasMessages} aria-live="polite">
           {timelineBlock}
         </ChatCanvas>
@@ -290,7 +326,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
 
   return (
     <div className="grid min-w-0 items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="flex h-[min(46rem,calc(100dvh-4rem))] min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-md">
+      <section className="flex max-h-[min(46rem,calc(100dvh-4rem))] min-h-[18rem] min-w-0 flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-md">
         <ChatHeader
           avatar={
             <ChatAvatar
@@ -322,6 +358,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
         />
         <ChatCanvas aria-live="polite">{timelineBlock}</ChatCanvas>
         <ChatFooter>
+          {isOpen && aiNote ? <p className="mb-2 px-2 text-xs text-muted-foreground">{aiNote}</p> : null}
           {isOpen ? (
             <HelpNoteComposer
               id={composerId}
@@ -335,12 +372,31 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
               submitLabel="Send reply"
               replyingTo={replyingTo}
               onCancelReply={cancelReply}
+              screenshots={screenshots}
               leading={<MentorQuickReplies onPick={pickQuickReply} />}
+              trailing={
+                <AiReplyButton
+                  threadId={props.threadId}
+                  onDraft={(draft) => {
+                    pickStarter(draft.reply);
+                    setAiNote(aiNoteFor(draft));
+                  }}
+                  onError={(message) => toast(message)}
+                />
+              }
             />
           ) : (
-            <p className="mx-auto w-fit max-w-full rounded-2xl bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
-              {copy.resolvedMentorSide}
-            </p>
+            <div className="mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-3 rounded-2xl bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
+              <span>{copy.resolvedMentorSide}</span>
+              <button
+                type="button"
+                onClick={reopenThread}
+                disabled={resolving}
+                className="font-medium text-primary hover:underline disabled:opacity-60"
+              >
+                {resolving ? "Reopening..." : "Reopen"}
+              </button>
+            </div>
           )}
         </ChatFooter>
       </section>
@@ -349,9 +405,12 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
         menteeEmail={props.aside.menteeEmail}
         menteeId={props.aside.menteeId}
         viewerId={props.viewerId}
-        className="h-[min(46rem,calc(100dvh-4rem))] min-h-0 overflow-y-visible lg:self-start lg:[@media(min-height:780px)]:sticky lg:[@media(min-height:780px)]:top-8"
+        className="min-h-0 overflow-y-visible lg:self-start lg:[@media(min-height:780px)]:sticky lg:[@media(min-height:780px)]:top-8"
         courseTitle={props.aside.courseTitle}
         lessonTitle={props.aside.lessonTitle}
+        courseHref={props.aside.courseHref}
+        lessonHref={props.aside.lessonHref}
+        learnerHref={props.aside.learnerHref}
         status={props.status}
         messages={chat.messages}
       />

@@ -9,6 +9,7 @@ import {
   createCourseRequestBody,
   createEnrollmentBody,
   enrollmentLookupQuery,
+  dailyProgressQuery,
   progressQuery,
 } from "../validations/integrations.js";
 
@@ -27,6 +28,10 @@ router.get("/enrollments", validateQuery(enrollmentLookupQuery), integrations.ge
 router.post("/enrollments", validateBody(createEnrollmentBody), integrations.postEnrollment);
 router.post("/enrollments/cancel", validateBody(cancelEnrollmentBody), integrations.postCancelEnrollment);
 router.get("/progress", validateQuery(progressQuery), integrations.progress);
+// Day by day, for a partner showing a mentor what somebody did this week. A
+// snapshot cannot answer that: two chapters finished on different days look
+// identical in a total.
+router.get("/progress/daily", validateQuery(dailyProgressQuery), integrations.dailyProgress);
 router.get("/course-requests", validateQuery(courseRequestsQuery), integrations.getCourseRequests);
 router.post("/course-requests", validateBody(createCourseRequestBody), integrations.postCourseRequest);
 

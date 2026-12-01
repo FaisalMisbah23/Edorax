@@ -1,6 +1,8 @@
 import type { Request, Response } from "express";
 import { created, ok } from "../utils/responses.js";
 import * as threads from "../services/help/threads.js";
+import * as attachments from "../services/help/attachments.js";
+import { BadRequestError } from "../utils/errors.js";
 import type { AskFromChapterBody, LessonReportBody, ReplyBody } from "../validations/help.js";
 
 // GET /api/v1/help/threads — the learner's own questions
@@ -30,7 +32,7 @@ export async function reportLesson(req: Request, res: Response) {
 
 // POST /api/v1/help/threads/:threadId/messages
 export async function postMessage(req: Request, res: Response) {
-  const { body, replyToId } = req.body as ReplyBody;
+  const { body, replyToId, attachmentIds } = req.body as ReplyBody;
   created(
     res,
     await threads.reply(
@@ -38,8 +40,33 @@ export async function postMessage(req: Request, res: Response) {
       req.params.threadId as string,
       body,
       replyToId,
+      attachmentIds,
     ),
   );
+}
+
+// POST /api/v1/help/attachments: one screenshot, sent as the raw image body
+export async function uploadAttachment(req: Request, res: Response) {
+  if (!Buffer.isBuffer(req.body)) {
+    throw new BadRequestError("Choose an image to upload.", "IMAGE_REQUIRED");
+  }
+  created(res, await attachments.uploadHelpAttachment(req.user!, req.body));
+}
+
+// GET /api/v1/help/attachments/:attachmentId: the uploader, or anyone in the conversation
+export async function readAttachment(req: Request, res: Response) {
+  const image = await attachments.readHelpAttachment(
+    req.user!,
+    req.params.attachmentId as string,
+  );
+  res.set({
+    "Content-Type": image.contentType,
+    "Content-Length": String(image.bytes.byteLength),
+    "Cache-Control": "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "inline",
+  });
+  res.end(Buffer.from(image.bytes));
 }
 
 // POST /api/v1/help/threads/:threadId/seen — the viewer has this conversation open
@@ -48,6 +75,11 @@ export async function markSeen(req: Request, res: Response) {
     res,
     await threads.markThreadSeen(req.user!, req.params.threadId as string),
   );
+}
+
+// POST /api/v1/help/threads/:threadId/reopen: course mentor only, undoes a resolve
+export async function reopen(req: Request, res: Response) {
+  ok(res, await threads.reopen(req.user!, req.params.threadId as string));
 }
 
 // POST /api/v1/help/threads/:threadId/resolve — course mentor only

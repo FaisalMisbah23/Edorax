@@ -1,13 +1,13 @@
-import type { CourseMenteesView, MenteeAttentionKind, MenteeEvaluation } from "../../shared/api/teach.js";
+import type { AllMenteesView, CourseMenteesView, MenteeAttentionKind, MenteeEvaluation, MenteeRosterItem } from "../../shared/api/teach.js";
 import { resolveCourseFamily, summarizeLearnerTrack } from "../../shared/lib/course-tracks.js";
-import { readReleaseContent, variantForRelease } from "../courses/releases.js";
+import { applyModuleVersions, readModuleVersionChoices, readReleaseContent, variantForRelease } from "../courses/releases.js";
 import { helpUiCopy } from "../../shared/lib/help-ui-copy.js";
 import { prisma } from "../../db/prisma.js";
 import { NotFoundError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
 import { inviteAcceptUrl } from "../email/send.js";
 import { CONFIRMED_ENROLLMENT_WHERE } from "../enrollment/lifecycle.js";
-import { requireCourseBySlug } from "./access.js";
+import { mentoredCoursesWhere, requireCourseBySlug } from "./access.js";
 import { loadMenteeEvaluation } from "./evaluation/load-mentee-evaluation.js";
 import { activityState, average, formatLastActive, progressState } from "./helpers.js";
 
@@ -49,8 +49,10 @@ export async function loadCourseMentees(user: SessionUser, courseSlug: string): 
           maxScore: true,
           pendingReviews: true,
           lastActiveAt: true,
+          lastNudgeSentAt: true,
           variantSlug: true,
           releaseId: true,
+          moduleVersions: true,
           specialisationSlug: true,
           user: { select: { name: true, email: true, image: true } },
           chapterProgress: {
@@ -72,10 +74,10 @@ export async function loadCourseMentees(user: SessionUser, courseSlug: string): 
   const releases = await prisma.courseRelease.findMany({ where: { id: { in: releaseIds } }, select: { id: true, content: true } });
   const byRelease = new Map(releases.map(release => [release.id, readReleaseContent(release.content)]));
   const family = resolveCourseFamily(course.familySlug, course.variantFamily);
-  const chapterCountFor = (releaseId: string | null, variantSlug: string | null) => {
+  const chapterCountFor = (releaseId: string | null, variantSlug: string | null, moduleVersions: unknown = null) => {
     const content = byRelease.get(releaseId ?? course.activeReleaseId ?? "");
     const modules = content?.variants[variantForRelease(family, variantSlug)] ?? content?.variants.default;
-    return modules ? modules.flatMap(module => module.chapters).length : course._count.chapters;
+    return modules ? applyModuleVersions(modules, readModuleVersionChoices(moduleVersions)).flatMap(module => module.chapters).length : course._count.chapters;
   };
 
   // Latest response per (enrollment, block) decides whether a revision is still owed.
@@ -132,7 +134,7 @@ export async function loadCourseMentees(user: SessionUser, courseSlug: string): 
         progressState: progressState(enrollment.status, enrollment.percentComplete),
         percentComplete: enrollment.percentComplete,
         chaptersCompleted: enrollment.chaptersCompleted,
-        chapterCount: chapterCountFor(enrollment.releaseId, enrollment.variantSlug),
+        chapterCount: chapterCountFor(enrollment.releaseId, enrollment.variantSlug, enrollment.moduleVersions),
         score: enrollment.totalScore,
         maxScore: enrollment.maxScore,
         pendingReviews: enrollment.pendingReviews,
@@ -141,6 +143,7 @@ export async function loadCourseMentees(user: SessionUser, courseSlug: string): 
         studySeconds,
         lastActiveAt: enrollment.lastActiveAt?.toISOString() ?? null,
         lastActiveLabel: formatLastActive(enrollment.lastActiveAt, now),
+        lastNudgedAt: enrollment.lastNudgeSentAt?.toISOString() ?? null,
         activityState: activity,
         attention,
         evaluationHref: `/courses/${course.slug}/mentees/${enrollment.id}`,
@@ -159,15 +162,60 @@ export async function loadCourseMentees(user: SessionUser, courseSlug: string): 
     ),
     mentees,
     attentionMentees: mentees.filter((mentee) => mentee.attention.length > 0),
-    summary: {
-      total: mentees.length,
-      active: mentees.filter((mentee) => mentee.activityState === "recent").length,
-      averageCompletion: average(mentees.map((mentee) => mentee.percentComplete)),
-      completed: mentees.filter((mentee) => mentee.progressState === "completed").length,
-      pendingReviews: mentees.reduce((sum, mentee) => sum + mentee.pendingReviews, 0),
-      openHelpRequests: mentees.reduce((sum, mentee) => sum + mentee.openHelpRequests, 0),
-      inactive: mentees.filter((mentee) => mentee.activityState === "inactive" && mentee.status === "IN_PROGRESS").length,
-    },
+    summary: summarize(mentees),
+  };
+}
+
+function summarize(mentees: MenteeRosterItem[]): CourseMenteesView["summary"] {
+  return {
+    total: mentees.length,
+    active: mentees.filter((mentee) => mentee.activityState === "recent").length,
+    averageCompletion: average(mentees.map((mentee) => mentee.percentComplete)),
+    completed: mentees.filter((mentee) => mentee.progressState === "completed").length,
+    pendingReviews: mentees.reduce((sum, mentee) => sum + mentee.pendingReviews, 0),
+    openHelpRequests: mentees.reduce((sum, mentee) => sum + mentee.openHelpRequests, 0),
+    inactive: mentees.filter((mentee) => mentee.activityState === "inactive" && mentee.status === "IN_PROGRESS").length,
+  };
+}
+
+const ALL_COURSES_BATCH = 4;
+
+/**
+ * Every learner across the courses this instructor runs, newest activity first.
+ * Reuses the per-course roster so the rows, flags and access rules stay identical.
+ */
+export async function loadAllMentees(user: SessionUser, courseId?: string | null, learnerId?: string | null): Promise<AllMenteesView> {
+  const courses = await prisma.course.findMany({
+    // With a learner filter, only load the courses that learner is enrolled in.
+    where: learnerId ? { AND: [mentoredCoursesWhere(user), { enrollments: { some: { userId: learnerId } } }] } : mentoredCoursesWhere(user),
+    orderBy: { title: "asc" },
+    select: { id: true, slug: true, title: true },
+  });
+  const selected = courseId ? courses.filter((course) => course.id === courseId) : courses;
+
+  const mentees: MenteeRosterItem[] = [];
+  for (let start = 0; start < selected.length; start += ALL_COURSES_BATCH) {
+    const batch = selected.slice(start, start + ALL_COURSES_BATCH);
+    const views = await Promise.all(batch.map((course) => loadCourseMentees(user, course.slug)));
+    views.forEach((view, index) => {
+      const course = batch[index]!;
+      for (const mentee of view.mentees) mentees.push({ ...mentee, course: { id: course.id, slug: course.slug, title: course.title } });
+    });
+  }
+  if (learnerId) {
+    const mine = mentees.filter((mentee) => mentee.userId === learnerId);
+    mentees.length = 0;
+    mentees.push(...mine);
+  }
+  mentees.sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""));
+
+  return {
+    courses,
+    courseId: courseId && selected.length ? courseId : null,
+    learnerCount: new Set(mentees.map((mentee) => mentee.userId)).size,
+    mentees,
+    attentionMentees: mentees.filter((mentee) => mentee.attention.length > 0),
+    summary: summarize(mentees),
   };
 }
 

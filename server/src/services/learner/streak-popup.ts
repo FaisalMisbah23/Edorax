@@ -1,7 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { dateToDayKey, dayKeyToDate, localDayKey, shiftDayKey } from "../../shared/lib/local-date.js";
 import { computeStreak } from "../../shared/lib/streak.js";
-import { buildStreakWeek, shouldShowStreakPopup, type StreakPopupDay } from "../../shared/lib/streak-popup.js";
+import { buildStreakWeek, shouldShowStreakPopup, streakMilestoneToCelebrate, type StreakPopupDay } from "../../shared/lib/streak-popup.js";
 import type { StreakPopupView } from "../../shared/api/learner.js";
 import { learnerTimeZone } from "./time-zone.js";
 
@@ -53,24 +53,36 @@ export async function loadStreakPopup(userId: string, options: { now?: Date } = 
   const [user, activity] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
-      select: { streakPopupSeenOn: true, gamificationHidden: true },
+      select: { createdAt: true, streakPopupSeenOn: true, gamificationHidden: true, celebratedStreakMilestones: true },
     }),
     loadActiveDaysAndSeconds(userId, today),
   ]);
 
   const seenOn = user?.streakPopupSeenOn ? dateToDayKey(user.streakPopupSeenOn) : null;
+  const joinedOn = user?.createdAt ? localDayKey(user.createdAt, timeZone) : null;
   const todayActive = (activity.secondsByDay.get(today) ?? 0) > 0;
+  const hasActivity = activity.activeDays.length > 0;
   const week: StreakPopupDay[] = buildStreakWeek({
     today,
     activeDays: activity.activeDays,
     secondsByDay: activity.secondsByDay,
+    joinedOn,
   });
   const show =
     !(user?.gamificationHidden ?? false) &&
-    shouldShowStreakPopup({ seenOn, today });
+    shouldShowStreakPopup({ seenOn, today, hasActivity, joinedOn });
+
+  const milestone = (user?.gamificationHidden ?? false)
+    ? null
+    : streakMilestoneToCelebrate({
+        streakCount: activity.streakCount,
+        todayActive,
+        celebrated: user?.celebratedStreakMilestones ?? [],
+      });
 
   return {
     show,
+    milestone,
     streakCount: activity.streakCount,
     todayActive,
     today,

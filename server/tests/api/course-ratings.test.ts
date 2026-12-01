@@ -74,6 +74,11 @@ describe("/api/v1/courses/:courseSlug/rating", () => {
     expect(completedChapter.status).toBe(200);
     expect(completedChapter.body.data.content.promptCourseRating).toBe(false);
 
+    // From the third chapter the required 1 to 10 score comes first (see course-scores.test.ts).
+    await prisma.courseScore.create({
+      data: { courseId: fx.course.id, userId: fx.learner.id, score: 8, comment: "Scored so the third chapter opens.", chaptersCompleted: 2 },
+    });
+
     // Prompts once the learner moves on to the next chapter.
     const nextChapter = await request(app)
       .get(`/api/v1/courses/${fx.course.slug}/chapters/${chapterCSlug}`)

@@ -12,6 +12,7 @@ import { chooseCourseSpecialisationAction, upgradeCourseCurriculumAction } from 
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CourseRatingCard } from "@/components/learn/course-rating-card";
+import { CourseScoreCard } from "@/components/learn/course-score-card";
 import { CourseRatingLink } from "@/components/learn/course-rating-link";
 
 const loadOverview = cache((courseSlug: string) =>
@@ -128,13 +129,18 @@ export default async function CourseOverviewPage({
           ) : null
         }
         ratingBanner={
-          canRateCourse && (overview.rating || !overview.ratingDismissed) ? (
-            <CourseRatingCard
-              courseSlug={course.slug}
-              courseTitle={course.title}
-              initialRating={overview.rating}
-              initialDismissed={overview.ratingDismissed}
-            />
+          (canRateCourse && (overview.rating || !overview.ratingDismissed)) || overview.courseScore ? (
+            <div className="space-y-3">
+              {overview.courseScore ? <CourseScoreCard courseSlug={course.slug} initial={overview.courseScore} /> : null}
+              {canRateCourse && (overview.rating || !overview.ratingDismissed) ? (
+                <CourseRatingCard
+                  courseSlug={course.slug}
+                  courseTitle={course.title}
+                  initialRating={overview.rating}
+                  initialDismissed={overview.ratingDismissed}
+                />
+              ) : null}
+            </div>
           ) : null
         }
       />

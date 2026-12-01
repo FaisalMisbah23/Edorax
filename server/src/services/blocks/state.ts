@@ -16,10 +16,13 @@ import { PredictConfigSchema, type SanitizedPredictConfig } from "../../shared/b
 import { QuizConfigSchema, type SanitizedQuizConfig } from "../../shared/blocks/quiz/schema.js";
 import { applyTokens, applyTokensDeep, contentTokenValues, type ContentTokenValues } from "../../shared/lib/content-tokens.js";
 import { prisma } from "../../db/prisma.js";
+import { AI_GRADING_COURSE_SELECT, effectiveAiGrading } from "../teach/ai-grading.js";
 import type { Block } from "../../generated/prisma/index.js";
 import { findEnrollmentForBlockState, requireBlockSubmissionAccess } from "../enrollment/api-learn-access.js";
 import { loadAiInterviewInitialState } from "../ai/interview/service.js";
 import { getAiCredentialStatus } from "../ai/credentials.js";
+import { shortAnswerPlatformKeyAvailable } from "../../config/env.js";
+import { personalizePrompt } from "../ai/personalized-prompt/service.js";
 import { NotFoundError } from "../../utils/errors.js";
 import { sanitizeBlockConfig } from "../../utils/sanitize-block-config.js";
 import type { SessionUser } from "../../types/auth.js";
@@ -45,7 +48,8 @@ export async function loadBlockState(blockId: string, user: SessionUser | undefi
         select: {
           id: true,
           archivedAt: true,
-          course: { select: { id: true, familySlug: true, variantFamily: true, autoGradeOpenQuestions: true, pricingType: true, mentorId: true } },
+          order: true,
+          course: { select: { id: true, familySlug: true, variantFamily: true, pricingType: true, ...AI_GRADING_COURSE_SELECT } },
         },
       },
     },
@@ -65,10 +69,31 @@ export async function loadBlockState(blockId: string, user: SessionUser | undefi
     }
   }
   if (enrollment && !(await releaseContainsChapter(course.id, enrollment, course.familySlug, block.chapter.id))) throw new NotFoundError("Block not found");
-  return withTokens(
-    await blockStateFor(block, user, { autoGradeOpenQuestions: course.autoGradeOpenQuestions }),
+  const state = withTokens(
+    await blockStateFor(block, user, { autoGradeOpenQuestions: effectiveAiGrading(course).instantGrading }),
     contentTokenValues(resolveCourseFamily(course.familySlug, course.variantFamily), enrollment?.variantSlug),
   );
+  if (state.type !== "OPEN_QUESTION" || !state.config.personalize || !user || !enrollment) return state;
+
+  // Written from the learner's earlier answers when they have AI room; otherwise the authored prompt stays.
+  const personalized = await personalizePrompt({
+    userId: user.id,
+    blockId,
+    courseId: course.id,
+    chapterOrder: block.chapter.order,
+    enrollmentId: enrollment.id,
+    variantSlug: enrollment.variantSlug ?? null,
+    defaultPrompt: state.config.prompt,
+    personalizeFrom: state.config.personalizeFrom ?? [],
+    instructions: str((block.config as { personalizeInstructions?: unknown } | null)?.personalizeInstructions) || undefined,
+    hasSubmitted: Boolean(state.initialState),
+  });
+  if (!personalized) return state;
+  return {
+    ...state,
+    config: personalized.prompt ? { ...state.config, prompt: personalized.prompt } : state.config,
+    personalized: { rewritten: personalized.prompt !== null, references: personalized.references },
+  };
 }
 
 /** Resolve placeholders in what the author wrote (config and explanations), never in the learner's own answer. */
@@ -139,11 +164,17 @@ async function blockStateFor(
       const stored = (payload ?? null) as OpenQuestionStoredPayload | null;
       const llmFeedback = stored?.llmFeedback;
       const llmMode = shouldLlmGradeOpenQuestion(config, options.autoGradeOpenQuestions ?? false);
-      const aiStatus = llmMode
+      const credentialStatus = llmMode
         ? user?.id
           ? await getAiCredentialStatus(user.id)
           : { configured: false, hasKey: false }
         : null;
+      // Without their own key, a signed-in learner is graded on the platform key, so the
+      // reader must not ask them for one.
+      const aiStatus =
+        credentialStatus && user?.id && !credentialStatus.hasKey && shortAnswerPlatformKeyAvailable
+          ? { configured: true, hasKey: true }
+          : credentialStatus;
       const clientConfig = sanitizeBlockConfig<typeof config, SanitizedOpenQuestionConfig>(config);
       return {
         type: "OPEN_QUESTION",

@@ -12,9 +12,11 @@ import { stripInteractiveBlockTags } from "@/lib/strip-interactive-block-tags";
 import { extractHeadings } from "@/shared/lib/mdx-headings";
 import { ChapterReaderShell } from "@/components/learn/chapter-reader-shell";
 import { LockedChapterView } from "@/components/learn/locked-chapter";
+import { CourseScoreGatePanel } from "@/components/learn/course-score-gate";
 import { VariantThemeScope, variantForTrack } from "@/components/learn/variant-theme";
 import { signOutAction } from "@/server/auth/actions";
 import { loadChapterNarration } from "@/lib/narration";
+import { loadModuleVersions } from "@/lib/module-versions";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +69,28 @@ export default async function ChapterReaderPage({
   }
   const variant = variantForTrack(view.track);
 
+  if (view.scoreGate && !view.content) {
+    return (
+      <VariantThemeScope variant={variant}>
+        <LockedChapterView
+          courseSlug={course.slug}
+          courseTitle={course.title}
+          lessonLabel={chapter.lessonLabel}
+          chapterTitle={chapter.title}
+          currentChapterSlug={chapter.slug}
+          previous={view.scoreGate.continueFrom}
+          modules={modules}
+          user={user}
+          signOutAction={signOutAction}
+          checkpointsCompleted={0}
+          checkpointsTotal={chapter.blockCount}
+          chapterComplete={false}
+          overlay={<CourseScoreGatePanel courseSlug={course.slug} chapterTitle={chapter.title} gate={view.scoreGate} />}
+        />
+      </VariantThemeScope>
+    );
+  }
+
   if (view.locked || !view.content) {
     return (
       <VariantThemeScope variant={variant}>
@@ -98,7 +122,11 @@ export default async function ChapterReaderPage({
     headings = [];
   }
   // Only unlocked, non-quiz chapters get audio; a missing or unreadable manifest just means no player.
-  const narration = chapter.readerMode === "QUIZ" ? null : await loadChapterNarration(course.slug, chapter.slug);
+  // Modules with alternative versions get a switch and a vote card in the sidebar.
+  const [narration, moduleVersions] = await Promise.all([
+    chapter.readerMode === "QUIZ" ? null : loadChapterNarration(course.slug, chapter.slug),
+    loadModuleVersions(course.slug),
+  ]);
 
   return (
     <VariantThemeScope variant={variant}>
@@ -124,7 +152,6 @@ export default async function ChapterReaderPage({
         nextLocked={content.nextLocked}
         reflectionPending={content.reflectionPending}
         recap={content.recap}
-        streakMilestone={content.streakMilestone}
         headingNotes={content.headingNotes}
         highlights={content.highlights}
         focusHighlightId={focusHighlightId}
@@ -138,6 +165,7 @@ export default async function ChapterReaderPage({
         user={user}
         signOutAction={signOutAction}
         modules={modules}
+        moduleVersions={moduleVersions}
         headings={headings}
         prev={prev ?? undefined}
         next={next ?? undefined}

@@ -18,6 +18,7 @@ import { remarkChecklist } from "../src/shared/mdx/remark-checklist.js";
 import { remarkLearningLog } from "../src/shared/mdx/remark-learning-log.js";
 import { remarkMermaid } from "../src/shared/mdx/remark-mermaid.js";
 import { remarkHtmlPreview } from "../src/shared/mdx/remark-html-preview.js";
+import { remarkRunnableJs } from "../src/shared/mdx/remark-runnable-js.js";
 import { remarkDiagram } from "../src/shared/mdx/remark-diagram.js";
 import { restoreInteractiveBlockTags } from "../src/shared/mdx/restore-block-tags.js";
 import { collectContentTokenProblems, tokenInFieldProblem } from "../src/shared/lib/content-tokens.js";
@@ -30,7 +31,7 @@ export type ChapterMdxFailure = { file: string; error: string };
 
 export function validateParsedLesson(lesson: ReturnType<typeof parseLesson>): void {
   const processor = unified().use(remarkParse).use(remarkMdx).use(remarkGfm)
-    .use(remarkChecklist).use(remarkLearningLog).use(remarkHtmlPreview).use(remarkDiagram).use(remarkMermaid);
+    .use(remarkChecklist).use(remarkLearningLog).use(remarkHtmlPreview).use(remarkRunnableJs).use(remarkDiagram).use(remarkMermaid);
   const source = restoreInteractiveBlockTags(lesson.source);
   if (lesson.readerMode === "QUIZ" && !isActivityOnlySource(source)) {
     throw new Error("Quiz flow supports activities only: Quiz, OpenQuestion, Predict, and CodeExercise.");
@@ -65,6 +66,8 @@ export function findBrokenChapters(): { total: number; failed: ChapterMdxFailure
           tokenInFieldProblem("course description", manifest.description),
           tokenInFieldProblem("course project goal", manifest.projectGoal),
           ...manifest.modules.map((mod) => tokenInFieldProblem(`module title for ${mod.dir}`, mod.title)),
+          ...manifest.modules.flatMap((mod) => (mod.versions ?? []).map((version) =>
+            tokenInFieldProblem(`version label for ${version.dir}`, version.label))),
           ...(manifest.variants ?? []).flatMap(variant => variant.modules.map(mod =>
             tokenInFieldProblem(`module title for ${variant.slug}/${mod.dir}`, mod.title))),
         ]
@@ -91,6 +94,9 @@ export function findBrokenChapters(): { total: number; failed: ChapterMdxFailure
   try {
     const manifest = loadCourseManifest();
     const files = new Set<string>();
+    for (const module of manifest?.modules ?? []) for (const version of module.versions ?? []) {
+      for (const lesson of version.lessons) files.add(`${version.dir}/${lesson.file}`);
+    }
     for (const variant of manifest?.variants ?? []) {
       for (const override of variant.overrides) if (override.file) files.add(override.file);
       for (const module of variant.modules) for (const lesson of module.lessons) {

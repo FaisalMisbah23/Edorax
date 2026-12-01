@@ -5,6 +5,12 @@ import { Loader2, SendHorizontal, X } from "lucide-react";
 import type { HelpMessageReplyPreview } from "@/shared/api/help";
 import { helpUiCopy as copy } from "@/shared/lib/help-ui-copy";
 import { cn } from "@/lib/utils";
+import {
+  ScreenshotDropZone,
+  ScreenshotIconButton,
+  ScreenshotThumbs,
+  type Screenshots,
+} from "./screenshot-attach";
 
 const MIN_LENGTH = 10;
 const MAX_HEIGHT_PX = 128;
@@ -33,6 +39,8 @@ export function HelpNoteComposer({
   onCancelReply,
   autoFocus = false,
   leading,
+  trailing,
+  screenshots,
 }: {
   id: string;
   /** Accessible name for the text field (not shown). */
@@ -55,10 +63,14 @@ export function HelpNoteComposer({
   autoFocus?: boolean;
   /** An optional round control shown inside the bar, on the left (e.g. the mentor's quick replies). */
   leading?: React.ReactNode;
+  /** Sits just before the send button, for example the mentor's AI draft button. */
+  trailing?: React.ReactNode;
+  /** Turns on screenshots: paste with Ctrl+V, drop a picture, or tap the picture button. */
+  screenshots?: Screenshots;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const length = body.trim().length;
-  const canSubmit = length >= MIN_LENGTH && !pending;
+  const canSubmit = length >= MIN_LENGTH && !pending && !screenshots?.busy;
   const tooShort = length > 0 && length < MIN_LENGTH;
 
   // Grow with the text (up to a few lines) and shrink back after sending.
@@ -83,7 +95,7 @@ export function HelpNoteComposer({
     if (replyId) textareaRef.current?.focus({ preventScroll: true });
   }, [replyId]);
 
-  return (
+  const bar = (
     <div className="w-full">
       <div
         className={cn(
@@ -114,6 +126,8 @@ export function HelpNoteComposer({
           </div>
         )}
 
+        {screenshots ? <ScreenshotThumbs screenshots={screenshots} className="px-4 pt-3" /> : null}
+
         <div
           className={cn(
             "flex items-end gap-2 p-2",
@@ -141,8 +155,10 @@ export function HelpNoteComposer({
                 if (canSubmit) onSubmit();
               }
             }}
-            className="max-h-32 min-h-10 flex-1 resize-none overflow-y-auto bg-transparent py-2 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
+            className="max-h-60 min-h-10 flex-1 resize-none overflow-y-auto bg-transparent py-2 text-[15px] leading-6 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
           />
+          {trailing}
+          {screenshots ? <ScreenshotIconButton screenshots={screenshots} /> : null}
           <button
             type="button"
             onClick={onSubmit}
@@ -173,5 +189,13 @@ export function HelpNoteComposer({
         <div className="mt-2 flex justify-end">{secondaryAction}</div>
       )}
     </div>
+  );
+
+  return screenshots ? (
+    <ScreenshotDropZone screenshots={screenshots} className="w-full rounded-[1.75rem]">
+      {bar}
+    </ScreenshotDropZone>
+  ) : (
+    bar
   );
 }

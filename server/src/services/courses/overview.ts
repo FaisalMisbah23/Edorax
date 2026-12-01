@@ -3,12 +3,13 @@ import { buildCourseTrack } from "../../shared/lib/course-tracks.js";
 import { prisma } from "../../db/prisma.js";
 import { BadRequestError, NotFoundError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
-import { shouldBypassProgressGating } from "../auth/seed-access.js";
+import { shouldBypassProgressGatingForCourse } from "../auth/seed-access.js";
 import { enrollmentGrantsContentAccess } from "../enrollment/lifecycle.js";
 import { ensureOwnCourseEnrollment, isCourseInstructor } from "../enrollment/own-course.js";
 import { redeemCouponOnCourseOpen } from "../coupons/redeem.js";
-import { pickDefaultOpenModule, resolveContinueChapterPath, syllabusForEnrollment } from "../progress/enrollment-syllabus.js";
+import { lastStudiedChapterSlug, pickDefaultOpenModule, resolveContinueChapterPath, syllabusForEnrollment } from "../progress/enrollment-syllabus.js";
 import { releaseForEnrollment, releaseModulesWithBlocks, upgradeEnrollmentToRelease } from "./releases.js";
+import { loadCourseScoreView } from "./scores.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 
 /** Everything the course overview page shows, including whether the caller may read it. */
@@ -114,13 +115,14 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
   }
 
   const coupon = await redeemCouponOnCourseOpen(enrollment.id);
+  const courseScore = await loadCourseScoreView(course.id, user.id);
 
   const selected = await releaseForEnrollment(course.id, enrollment, familySlug);
   const effectiveModules = selected ? await releaseModulesWithBlocks(selected.modules) : courseModules;
   const { modules, flatChapters } = await syllabusForEnrollment(
     { sequential, modules: effectiveModules },
     enrollment.id,
-    shouldBypassProgressGating(user)
+    shouldBypassProgressGatingForCourse(user, course)
   );
 
   return {
@@ -129,13 +131,14 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
     enrollment: summary,
     rating,
     ratingDismissed,
+    courseScore,
     coupon,
     track: buildCourseTrack(variantFamily ? resolveCourseFamily(familySlug, variantFamily) : familySlug, enrollment, availableVariantSlugs),
     curriculumUpgradeAvailable,
     syllabus: {
       modules,
       chapterCount: flatChapters.length,
-      continueHref: resolveContinueChapterPath(course.slug, flatChapters),
+      continueHref: resolveContinueChapterPath(course.slug, flatChapters, await lastStudiedChapterSlug(enrollment.id)),
       defaultOpenModuleId: pickDefaultOpenModule(modules),
     },
   };

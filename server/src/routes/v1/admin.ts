@@ -1,5 +1,7 @@
 import { instructorWithdrawalsEnabled, requireInstructorWithdrawals } from "../../middlewares/instructor-withdrawals.js";
 import { prisma } from "../../db/prisma.js";
+import { loadCourseScoreRanking } from "../../services/courses/scores.js";
+import { loadCourseScoreReport } from "../../services/courses/score-reports.js";
 import { approveManualAccess, listManualInstructorPayouts, markManualInstructorPayoutPaid, rejectManualAccess } from "../../services/enrollment/manual-access.js";
 import { created, noContent, ok } from "../../utils/responses.js";
 import { adminEnrollmentUpdateBody, enrollmentParams, refundBody } from "../../validations/enrollments.js";
@@ -104,6 +106,14 @@ router.post("/manual-access/:enrollmentId/reject", validateParams(enrollmentPara
   await rejectManualAccess(req.params.enrollmentId as string, req.user!);
   ok(res, { rejected: true });
 });
+// Every course with its required 1 to 10 scores, for the internal ranking page.
+router.get("/course-scores", async (_req, res) => {
+  ok(res, await loadCourseScoreRanking());
+});
+// One course's scores, per chapter and the written reasons, for any course.
+router.get("/course-scores/:courseId", validateParams(courseIdParams), async (req, res) => {
+  ok(res, await loadCourseScoreReport(req.params.courseId as string));
+});
 // Every enrollment with what was charged for it, for the admin enrollments page.
 router.get("/enrollments", validateQuery(listEnrollmentsQuery), async (req, res) => {
   ok(res, await listEnrollments(req.query as ListEnrollmentsQuery));
@@ -157,6 +167,7 @@ router.post("/organizations/:orgId/credits", validateParams(orgIdParams), valida
 
 router.get("/overview", admin.getOverview);
 router.get("/metrics", validateQuery(metricsQuery), admin.getMetrics);
+router.get("/module-version-feedback", admin.getModuleVersionFeedback);
 router.get("/courses", validateQuery(listCoursesQuery), admin.listCourses);
 router.post("/organizations/:orgId/free-access", validate({ params: orgIdParams, body: courseOrgAccessBulkBody }), admin.setOrgCoursesFreeAccess);
 router.get("/courses/:courseId/org-access", validateParams(courseIdParams), admin.listCourseOrgAccess);

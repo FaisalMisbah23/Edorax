@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/api-client";
 import { playFeedback } from "@/lib/sound-feedback";
-import type { StreakPopupDayView, StreakPopupView } from "@/shared/api/learner";
+import type { StreakMilestone, StreakPopupDayView, StreakPopupView } from "@/shared/api/learner";
+import { StreakFlame } from "@/components/learn/streak-flame";
+import { StreakMilestoneCelebration } from "@/components/learn/streak-milestone-celebration";
+import { acknowledgeStreakMilestone } from "@/server/actions/weekly-goal";
 import { streakDaySummary } from "@/shared/lib/streak-popup";
 
 const STORAGE_PREFIX = "buildment:streak-popup-seen:";
@@ -52,14 +55,14 @@ async function shareStreak(streakCount: number) {
   }
 }
 
-function FlameRings({ className }: { className?: string }) {
+function FlameRings({ days, className }: { days: number; className?: string }) {
   return (
     <div className={cn("relative mx-auto flex size-28 items-center justify-center", className)} aria-hidden>
-      <span className="absolute inset-0 rounded-full border border-primary/20 motion-safe:animate-[streak-ring_2.4s_ease-out_infinite] motion-reduce:animate-none" />
-      <span className="absolute inset-3 rounded-full border border-primary/35 motion-safe:animate-[streak-ring_2.4s_ease-out_infinite] motion-safe:[animation-delay:0.35s] motion-reduce:animate-none" />
-      <span className="absolute inset-6 rounded-full bg-primary/15" />
-      <span className="relative flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-        <Flame className="size-7" strokeWidth={2.25} />
+      <span className="absolute inset-0 rounded-full border border-orange-500/20 motion-safe:animate-[streak-ring_2.4s_ease-out_infinite] motion-reduce:animate-none" />
+      <span className="absolute inset-3 rounded-full border border-orange-500/35 motion-safe:animate-[streak-ring_2.4s_ease-out_infinite] motion-safe:[animation-delay:0.35s] motion-reduce:animate-none" />
+      <span className="absolute inset-6 rounded-full bg-orange-500/10" />
+      <span className="relative flex size-14 items-center justify-center rounded-full bg-card shadow-sm ring-1 ring-orange-500/20">
+        <StreakFlame days={days} className="size-9" />
       </span>
     </div>
   );
@@ -78,11 +81,14 @@ function DayCell({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const isInactive = day.status === "inactive" && !isToday;
   const label = isToday
     ? `${day.weekday}, today${todayActive ? ", counted" : ", not counted yet"}`
     : day.status === "completed"
       ? `${day.weekday}, completed`
-      : `${day.weekday}, missed`;
+      : isInactive
+        ? `${day.weekday}, before you joined`
+        : `${day.weekday}, missed`;
 
   return (
     <button
@@ -124,6 +130,7 @@ function DayCell({
             "relative flex size-9 items-center justify-center rounded-full border-2 transition-all",
             day.status === "completed" && !isToday && "border-primary bg-primary text-primary-foreground",
             day.status === "missed" && "border-border bg-muted/40 text-muted-foreground",
+            isInactive && "border-dashed border-border/70 bg-muted/20 text-muted-foreground/60",
             isToday && todayActive && "border-primary bg-primary text-primary-foreground shadow-md shadow-primary/25",
             isToday && !todayActive && "border-primary bg-card text-primary shadow-sm shadow-primary/20",
             selected && "ring-2 ring-ring ring-offset-2 ring-offset-card"
@@ -140,6 +147,8 @@ function DayCell({
               strokeWidth={2.25}
               aria-hidden
             />
+          ) : isInactive ? (
+            <span className="size-1.5 rounded-full bg-muted-foreground/40" aria-hidden />
           ) : (
             <X className="size-3.5" strokeWidth={2} aria-hidden />
           )}
@@ -167,6 +176,8 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
+  // A milestone reached on an earlier day. It is celebrated now, instead of the daily popup.
+  const [milestone, setMilestone] = useState<StreakMilestone | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -176,6 +187,11 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
       try {
         const data = await apiFetch<StreakPopupView>("/api/v1/learner/streak-popup");
         if (cancelled) return;
+        if (data.milestone) {
+          setPayload(data);
+          setMilestone(data.milestone);
+          return;
+        }
         if (localSeen === data.today || !data.show) {
           setPayload(data);
           return;
@@ -197,18 +213,25 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      // Never stack the streak popup on top of another open dialog (e.g. account setup).
+      const otherModalOpen = [...document.querySelectorAll("dialog[open], [role='dialog'][aria-modal='true']")].some(
+        (el) => el !== dialog
+      );
+      if (otherModalOpen) return;
       dialog.showModal();
-      try {
-        playFeedback("celebration");
-      } catch {
-        /* Sound feedback is best effort */
+      if ((payload?.streakCount ?? 0) > 0) {
+        try {
+          playFeedback("celebration");
+        } catch {
+          /* Sound feedback is best effort */
+        }
       }
     }
     if (!open && dialog.open) dialog.close();
     return () => {
       if (dialog.open) dialog.close();
     };
-  }, [open]);
+  }, [open, payload?.streakCount]);
 
   async function dismiss() {
     const today = payload?.today;
@@ -219,6 +242,14 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
     } catch {
       /* Local dismiss still keeps it hidden this session/day. */
     }
+  }
+
+  function closeMilestone() {
+    const reached = milestone;
+    setMilestone(null);
+    if (reached) void acknowledgeStreakMilestone(reached);
+    // The celebration takes the place of today's popup, so today's popup is done too.
+    void dismiss();
   }
 
   async function onShare() {
@@ -242,6 +273,7 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
 
   return (
     <>
+      {milestone ? <StreakMilestoneCelebration days={milestone} open onClose={closeMilestone} /> : null}
       <style>{`
         @keyframes streak-ring {
           0% { transform: scale(0.92); opacity: 0.85; }
@@ -292,7 +324,7 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
       >
         {open && payload ? (
           <div className="flex flex-col items-center text-center">
-            <FlameRings />
+            <FlameRings days={payload.streakCount} />
             <h2 id={titleId} className="mt-5 font-heading text-3xl font-semibold tracking-tight tabular-nums">
               {streakLabel}
             </h2>
@@ -338,16 +370,18 @@ export function DailyStreakPopup({ userId }: { userId: string }) {
               {primaryLabel}
             </Button>
 
-            <Button
-              type="button"
-              variant="ghost"
-              className="mt-2 h-11 w-full text-muted-foreground hover:text-foreground"
-              onClick={() => void onShare()}
-              aria-label="Share streak"
-            >
-              <Share2 className="size-4" aria-hidden />
-              Share streak
-            </Button>
+            {payload.streakCount > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mt-2 h-11 w-full text-muted-foreground hover:text-foreground"
+                onClick={() => void onShare()}
+                aria-label="Share streak"
+              >
+                <Share2 className="size-4" aria-hidden />
+                Share streak
+              </Button>
+            ) : null}
             {shareNote ? (
               <p className="mt-1 text-xs text-muted-foreground" role="status">
                 {shareNote}

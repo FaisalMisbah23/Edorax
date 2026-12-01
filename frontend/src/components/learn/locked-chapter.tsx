@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Lock } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
@@ -32,6 +32,7 @@ export function LockedChapterView({
   checkpointsCompleted,
   checkpointsTotal,
   chapterComplete,
+  overlay,
 }: {
   courseSlug: string;
   courseTitle: string;
@@ -45,6 +46,8 @@ export function LockedChapterView({
   checkpointsCompleted: number;
   checkpointsTotal: number;
   chapterComplete: boolean;
+  /** Replaces the "locked" card, for a gate that is not about the previous chapter (the course score). */
+  overlay?: ReactNode;
 }) {
   const {
     isMobile,
@@ -139,7 +142,8 @@ export function LockedChapterView({
               <div className="h-4 w-11/12 rounded bg-muted" />
               <div className="h-40 rounded-xl bg-muted" />
             </div>
-            <div className="absolute inset-0 flex items-center justify-center bg-background/75 p-6 ">
+            <div className="absolute inset-0 flex items-start justify-center overflow-y-auto bg-background/75 p-4 sm:items-center sm:p-6">
+              {overlay ?? (
               <div className="mx-auto w-full max-w-lg rounded-2xl border border-border bg-card p-8 text-center ">
                 <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
                   <Lock className="size-5" aria-hidden />
@@ -175,6 +179,7 @@ export function LockedChapterView({
                   </Link>
                 </div>
               </div>
+              )}
             </div>
           </main>
         </div>

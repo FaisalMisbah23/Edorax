@@ -133,6 +133,7 @@ export type LearnerProgressCourse = {
   activeDays: number;
   weekSeconds: number;
   totalStudySeconds: number;
+  /** Study seconds for each of the last 365 days, oldest first, ending today (UTC). */
   dailyActivity: DashboardDay[];
   continueHref: string | null;
   modules: LearnerProgressModule[];
@@ -189,7 +190,7 @@ export type ProfileUpdateInput = { name: string; timezone: string; skills: strin
 export type StreakPopupDayView = {
   day: string;
   weekday: string;
-  status: "completed" | "missed" | "today";
+  status: "completed" | "missed" | "today" | "inactive";
   seconds: number;
 };
 
@@ -200,6 +201,8 @@ export type StreakPopupView = {
   today: string;
   week: StreakPopupDayView[];
   seenOn: string | null;
+  /** A streak milestone the learner reached on an earlier day and has not seen celebrated yet. */
+  milestone: StreakMilestone | null;
 };
 
 export const INSTRUCTOR_ACCESS_ERROR_CODES = {

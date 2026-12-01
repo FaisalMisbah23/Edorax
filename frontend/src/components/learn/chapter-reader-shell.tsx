@@ -21,21 +21,22 @@ import { useReaderLayout } from "@/lib/use-reader-layout";
 import type { Heading } from "@/shared/lib/mdx-headings";
 import type { ReaderHighlight } from "@/shared/api/reader";
 import type { SyllabusModule } from "@/components/learn/course-syllabus";
+import type { ModuleVersionsItem } from "@/shared/api/module-versions";
 import { AskHelpDialog } from "@/components/help/ask-help-dialog";
 import { ReportIssueDialog } from "@/components/help/report-issue-dialog";
+import { EarlierAnswersButton, EarlierAnswersProvider } from "@/components/learn/earlier-answers";
 import { StudyClock } from "@/components/learn/study-time-chip";
 import { useStudySession } from "@/lib/use-study-session";
 import { useMascot } from "@/lib/engagement/use-mascot";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { HelpThreadView } from "@/shared/api/help";
-import type { StreakMilestone } from "@/shared/lib/streak";
 import { HeadingNotesProvider } from "@/components/learn/heading-note";
 import { ChapterAudio } from "@/components/learn/chapter-audio";
 import { CourseRatingPrompt } from "@/components/learn/course-rating-modal";
 import { ReaderRatingButton } from "@/components/learn/course-rating-link";
 import { AskChapterPanel } from "@/components/learn/ask-chapter-panel";
 import { AskChapterProvider } from "@/components/learn/ask-chapter-context";
-import { AskAiFloating, AskAiHeaderButton } from "@/components/learn/ask-ai-floating";
+import { AskAiFloating } from "@/components/learn/ask-ai-floating";
 import type { ChapterNarration } from "@/lib/narration";
 import { PredictRevealProvider } from "@buildment/learning-ui/components/learn/predict-reveal";
 import { ChapterLinkProvider } from "@buildment/learning-ui/components/learn/chapter-link-context";
@@ -67,6 +68,7 @@ export function ChapterReaderShell({
   lessonLabel,
   chapterTitle,
   modules,
+  moduleVersions = [],
   headings,
   prev,
   next,
@@ -86,7 +88,6 @@ export function ChapterReaderShell({
   projectGoal = null,
   variant = null,
   recap,
-  streakMilestone = null,
   headingNotes = {},
   highlights = [],
   focusHighlightId = null,
@@ -123,7 +124,6 @@ export function ChapterReaderShell({
   /** The learner's variant in a course family; the shell is already themed by it. */
   variant?: { productName: string; label: string } | null;
   recap?: { checks: string; open: string; next: string };
-  streakMilestone?: StreakMilestone | null;
   headingNotes?: Record<string, string>;
   highlights?: ReaderHighlight[];
   /** Set when the learner opened the chapter from a link to one highlight. */
@@ -138,6 +138,8 @@ export function ChapterReaderShell({
   /** Listen-along audio for this chapter, when its course has it. */
   narration?: ChapterNarration | null;
   modules: SyllabusModule[];
+  /** Modules with alternative versions, for the sidebar switch and vote card. */
+  moduleVersions?: ModuleVersionsItem[];
   headings: Heading[];
   prev?: { slug: string; title: string; moduleOrder: number; order: number };
   next?: { slug: string; title: string; moduleOrder: number; order: number };
@@ -371,7 +373,10 @@ export function ChapterReaderShell({
                   collapsed={leftCollapsed}
                   onClick={() => setLeftCollapsed(!leftCollapsed)}
                 />
-                <AskAiHeaderButton />
+                {/* Phones already have the flag next to the lesson heading, so the bar keeps to what a phone needs. */}
+                <div className="hidden sm:block">
+                  <ReportIssueDialog courseId={courseId} chapterId={chapterId} chapterTitle={chapterTitle} variant="button" />
+                </div>
                 {canRateCourse ? (
                   <ReaderRatingButton courseSlug={courseSlug} courseTitle={courseTitle} rating={myCourseRating} />
                 ) : null}
@@ -425,6 +430,7 @@ export function ChapterReaderShell({
             courseTitle={courseTitle}
             courseSlug={courseSlug}
             modules={modules}
+            moduleVersions={moduleVersions}
             currentChapterSlug={chapterSlug}
             collapsed={leftCollapsed}
             onToggle={() => setLeftCollapsed(!leftCollapsed)}
@@ -440,9 +446,20 @@ export function ChapterReaderShell({
               )}
             >
               {/* ~70 characters per line at 18px: long chapters stay comfortable to read. */}
+              <EarlierAnswersProvider chapterId={chapterId}>
               <div className="mx-auto max-w-[40rem]">
                 <header className={cn("mb-10", readerMode === "QUIZ" && "sr-only")}>
-                  <p className="font-mono text-xs tabular-nums text-muted-foreground">{lessonLabel}</p>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-mono text-xs tabular-nums text-muted-foreground">{lessonLabel}</p>
+                    <div className="flex items-center gap-1">
+                      {prev ? <EarlierAnswersButton /> : null}
+                      <ReportIssueDialog
+                        courseId={courseId}
+                        chapterId={chapterId}
+                        chapterTitle={chapterTitle}
+                      />
+                    </div>
+                  </div>
                   <h1 className="mt-2 text-[1.75rem] font-bold leading-tight tracking-tight text-foreground text-balance sm:text-[2.125rem]">
                     {chapterTitle}
                   </h1>
@@ -541,7 +558,6 @@ export function ChapterReaderShell({
                     courseCompleted={modules.reduce((total, module) => total + module.completedCount, 0)}
                     courseTotal={modules.reduce((total, module) => total + module.chapters.length, 0)}
                     recap={recap}
-                    streakMilestone={streakMilestone}
                   />
                 ) : null}
 
@@ -575,6 +591,7 @@ export function ChapterReaderShell({
                   </div>
                 </div>
               </div>
+              </EarlierAnswersProvider>
             </main>
 
             <ChapterToc

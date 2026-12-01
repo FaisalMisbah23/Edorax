@@ -58,6 +58,7 @@ export async function getLearnerProgress(
       completedAt: true,
       releaseId: true,
       variantSlug: true,
+      moduleVersions: true,
       course: {
         select: {
           id: true,
@@ -104,7 +105,7 @@ export async function getLearnerProgress(
 
   const pinnedRelease = await releaseForEnrollment(
     enrollment.course.id,
-    { releaseId: enrollment.releaseId, variantSlug: enrollment.variantSlug },
+    { releaseId: enrollment.releaseId, variantSlug: enrollment.variantSlug, moduleVersions: enrollment.moduleVersions },
     enrollment.course.familySlug
   );
   const moduleSource = pinnedRelease?.modules ?? enrollment.course.modules;
@@ -204,5 +205,195 @@ export async function getLearnerProgress(
     unassigned_chapters: unassignedChapters,
     completed,
     report_generated_at: new Date().toISOString(),
+  };
+}
+
+/*
+ * ── Day by day ───────────────────────────────────────────────────────────────
+ *
+ * `getLearnerProgress` answers "where are they now". A partner showing a
+ * mentor what somebody did this week needs "what happened on each day", which
+ * is a different question and cannot be derived from a snapshot: a chapter
+ * finished on Tuesday and one finished on Friday look identical in a total.
+ *
+ * Three tables already hold it, so nothing new is recorded for this:
+ *   DailyActivity    how long they were active, per enrollment per UTC day
+ *   ChapterProgress  completedAt, score and time per chapter
+ *   StudySession     which chapter each sitting was spent on
+ *
+ * Days with nothing are left OUT rather than returned as zeroes. A missing day
+ * is a day they did not show up, and that is the signal a mentor is reading.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The UTC day, as DailyActivity stores it. Every other date here is bucketed to match. */
+const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+
+export type DailyProgressDay = {
+  date: string;
+  active_seconds: number;
+  chapters_completed: {
+    id: string;
+    title: string;
+    module_title: string | null;
+    score: number;
+    max_score: number;
+    time_spent_seconds: number;
+    completed_at: string | null;
+  }[];
+  chapters_worked_on: { id: string; title: string; module_title: string | null; active_seconds: number }[];
+};
+
+type ChapterRef = { id: string; title: string; module: { title: string } | null };
+
+/**
+ * Three lists of rows into one list of days.
+ *
+ * Pure on purpose: the bucketing is the part worth testing — which day a
+ * completion lands on, that repeat sittings at one chapter add up instead of
+ * repeating, and that a day nobody showed up is absent rather than a row of
+ * zeroes — and none of that needs a database to be sure of.
+ */
+export function assembleDailyProgress(input: {
+  activity: { date: Date; activeSeconds: number }[];
+  completed: {
+    score: number;
+    maxScore: number;
+    timeSpentSeconds: number;
+    completedAt: Date | null;
+    chapter: ChapterRef;
+  }[];
+  sessions: { chapterId: string; startedAt: Date; activeSeconds: number; chapter: ChapterRef }[];
+}): DailyProgressDay[] {
+  const byDay = new Map<string, DailyProgressDay>();
+  const dayFor = (key: string): DailyProgressDay => {
+    const existing = byDay.get(key);
+    if (existing) return existing;
+    const fresh: DailyProgressDay = {
+      date: key,
+      active_seconds: 0,
+      chapters_completed: [],
+      chapters_worked_on: [],
+    };
+    byDay.set(key, fresh);
+    return fresh;
+  };
+
+  for (const row of input.activity) {
+    dayFor(dayKey(row.date)).active_seconds = row.activeSeconds;
+  }
+
+  for (const row of input.completed) {
+    if (!row.completedAt) continue;
+    dayFor(dayKey(row.completedAt)).chapters_completed.push({
+      id: row.chapter.id,
+      title: row.chapter.title,
+      module_title: row.chapter.module?.title ?? null,
+      score: row.score,
+      max_score: row.maxScore,
+      time_spent_seconds: row.timeSpentSeconds,
+      completed_at: iso(row.completedAt),
+    });
+  }
+
+  // Sittings add up per chapter within a day: four ten-minute goes at one
+  // chapter is one line saying forty minutes, not four lines saying ten.
+  for (const row of input.sessions) {
+    const day = dayFor(dayKey(row.startedAt));
+    const already = day.chapters_worked_on.find((c) => c.id === row.chapterId);
+    if (already) already.active_seconds += row.activeSeconds;
+    else {
+      day.chapters_worked_on.push({
+        id: row.chapter.id,
+        title: row.chapter.title,
+        module_title: row.chapter.module?.title ?? null,
+        active_seconds: row.activeSeconds,
+      });
+    }
+  }
+
+  return [...byDay.values()]
+    .filter(
+      (d) => d.active_seconds > 0 || d.chapters_completed.length > 0 || d.chapters_worked_on.length > 0
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * What one organization learner did on this course, day by day.
+ *
+ * Scoped to the calling organization's own enrollment, exactly as the snapshot
+ * is: a partner can only ever read the learners it enrolled.
+ */
+export async function getLearnerDailyProgress(
+  org: AuthenticatedOrganization,
+  input: { courseId: string; learnerEmail: string; from?: string; to?: string }
+) {
+  const { courseId } = input;
+  const learnerEmail = input.learnerEmail.trim().toLowerCase();
+
+  const enrollment = await prisma.enrollment.findFirst({
+    where: {
+      organizationId: org.id,
+      courseId,
+      OR: [{ learnerProfile: { email: learnerEmail } }, { user: { email: learnerEmail } }],
+    },
+    select: {
+      id: true,
+      startedAt: true,
+      course: { select: { id: true, title: true, slug: true } },
+    },
+  });
+  if (!enrollment) throw new NotFoundError("Enrollment not found");
+
+  // The window. Defaults to everything since they started, because a partner
+  // syncing for the first time wants the whole history, not the last week.
+  const to = input.to ? new Date(`${input.to}T23:59:59.999Z`) : new Date();
+  const from = input.from
+    ? new Date(`${input.from}T00:00:00.000Z`)
+    : new Date((enrollment.startedAt ?? new Date(Date.now() - 90 * DAY_MS)).getTime());
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+    throw new NotFoundError("Invalid date range");
+  }
+
+  const [activity, completed, sessions] = await Promise.all([
+    prisma.dailyActivity.findMany({
+      where: { enrollmentId: enrollment.id, date: { gte: from, lte: to } },
+      select: { date: true, activeSeconds: true },
+      orderBy: { date: "asc" },
+    }),
+    prisma.chapterProgress.findMany({
+      where: { enrollmentId: enrollment.id, completedAt: { gte: from, lte: to } },
+      select: {
+        chapterId: true,
+        score: true,
+        maxScore: true,
+        timeSpentSeconds: true,
+        completedAt: true,
+        chapter: { select: { id: true, title: true, module: { select: { title: true } } } },
+      },
+    }),
+    prisma.studySession.findMany({
+      where: { enrollmentId: enrollment.id, startedAt: { gte: from, lte: to } },
+      select: {
+        chapterId: true,
+        startedAt: true,
+        activeSeconds: true,
+        chapter: { select: { id: true, title: true, module: { select: { title: true } } } },
+      },
+    }),
+  ]);
+
+  const days = assembleDailyProgress({ activity, completed, sessions });
+
+  return {
+    enrollment_id: enrollment.id,
+    course_id: enrollment.course.id,
+    course_slug: enrollment.course.slug,
+    course_title: enrollment.course.title,
+    learner_email: learnerEmail,
+    from: dayKey(from),
+    to: dayKey(to),
+    days,
   };
 }

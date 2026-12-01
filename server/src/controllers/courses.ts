@@ -8,6 +8,15 @@ import { loadBlockState } from "../services/blocks/state.js";
 import { BadRequestError } from "../utils/errors.js";
 import { chooseCourseSpecialisation, chooseCourseVariant } from "../services/courses/track.js";
 import { saveCourseRating, getMyCourseRating, dismissCourseRatingPrompt } from "../services/courses/ratings.js";
+import { getMyCourseScore, saveCourseScore } from "../services/courses/scores.js";
+import { saveChapterScore } from "../services/courses/chapter-scores.js";
+import type { ChapterScoreBody } from "../validations/courses.js";
+import {
+  chooseModuleVersion as chooseModuleVersionFor,
+  deleteModuleVersionFeedback as removeModuleVersionFeedback,
+  listCourseModuleVersions,
+  setModuleVersionFeedback,
+} from "../services/courses/module-versions.js";
 
 // GET /api/v1/courses/:courseSlug/continue
 export async function continueChapter(req: Request, res: Response) {
@@ -80,7 +89,46 @@ export async function getRating(req: Request, res: Response) {
   ok(res, { rating: await getMyCourseRating(req.user!, req.params.courseSlug as string) });
 }
 
+// GET /api/v1/courses/:courseSlug/score
+export async function getScore(req: Request, res: Response) {
+  ok(res, { score: await getMyCourseScore(req.user!, req.params.courseSlug as string) });
+}
+
+// PUT /api/v1/courses/:courseSlug/score
+export async function putScore(req: Request, res: Response) {
+  const { score, comment } = req.body as { score: number; comment: string };
+  ok(res, await saveCourseScore(req.user!, req.params.courseSlug as string, { score, comment }));
+}
+
+// PUT /api/v1/courses/:courseSlug/chapter-score
+export async function putChapterScore(req: Request, res: Response) {
+  const body = req.body as ChapterScoreBody;
+  ok(res, await saveChapterScore(req.user!, req.params.courseSlug as string, body));
+}
+
 // POST /api/v1/courses/:courseSlug/rating/dismiss
 export async function dismissRating(req: Request, res: Response) {
   ok(res, await dismissCourseRatingPrompt(req.user!, req.params.courseSlug as string));
+}
+
+// GET /api/v1/courses/:courseSlug/module-versions
+export async function listModuleVersions(req: Request, res: Response) {
+  ok(res, await listCourseModuleVersions(req.params.courseSlug as string, req.user!));
+}
+
+// PUT /api/v1/courses/:courseSlug/modules/:moduleKey/version
+export async function chooseModuleVersion(req: Request, res: Response) {
+  const { versionKey } = req.body as { versionKey: string };
+  ok(res, await chooseModuleVersionFor(req.params.courseSlug as string, req.user!, req.params.moduleKey as string, versionKey));
+}
+
+// PUT /api/v1/courses/:courseSlug/modules/:moduleKey/version-feedback
+export async function putModuleVersionFeedback(req: Request, res: Response) {
+  const body = req.body as { versionKey: string; note?: string | null };
+  ok(res, await setModuleVersionFeedback(req.params.courseSlug as string, req.user!, req.params.moduleKey as string, body));
+}
+
+// DELETE /api/v1/courses/:courseSlug/modules/:moduleKey/version-feedback
+export async function deleteModuleVersionFeedback(req: Request, res: Response) {
+  ok(res, await removeModuleVersionFeedback(req.params.courseSlug as string, req.user!, req.params.moduleKey as string));
 }

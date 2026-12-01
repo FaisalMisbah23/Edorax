@@ -1,7 +1,10 @@
 import type { LearnerProgressCourse, LearnerProgressView } from "../../shared/api/learner.js";
 import { prisma } from "../../db/prisma.js";
 import { closedWrongCheckpoints } from "../progress/attention.js";
-import { loadEnrollmentSyllabus, resolveContinueChapterPath } from "../progress/enrollment-syllabus.js";
+import { lastStudiedChapterSlug, loadEnrollmentSyllabus, resolveContinueChapterPath } from "../progress/enrollment-syllabus.js";
+
+/** Days of per-course daily study time sent to the page: one year ending today (UTC). */
+const ACTIVITY_DAYS = 365;
 
 /** Completion, scored accuracy and study consistency per course for the "My progress" page. */
 export async function loadLearnerProgress(input: { userId: string; bypassLocking: boolean; year?: number }): Promise<LearnerProgressView> {
@@ -26,10 +29,10 @@ export async function loadLearnerProgress(input: { userId: string; bypassLocking
 
   const enrollmentIds = enrollments.map((enrollment) => enrollment.id);
   const since = new Date();
-  since.setUTCDate(since.getUTCDate() - 89);
+  since.setUTCDate(since.getUTCDate() - (ACTIVITY_DAYS - 1));
   since.setUTCHours(0, 0, 0, 0);
   const weekStart = new Date(since);
-  weekStart.setUTCDate(weekStart.getUTCDate() + 83);
+  weekStart.setUTCDate(weekStart.getUTCDate() + ACTIVITY_DAYS - 7);
 
   const currentYear = new Date().getUTCFullYear();
   const year = input.year ?? currentYear;
@@ -138,14 +141,14 @@ export async function loadLearnerProgress(input: { userId: string; bypassLocking
         lastActiveAt: enrollment.lastActiveAt?.toISOString() ?? null,
         activeDays: new Set(activity.filter((row) => row.activeSeconds > 0 && row.date >= weekStart).map((row) => row.date.toISOString().slice(0, 10))).size,
         weekSeconds: activity.filter((row) => row.date >= weekStart).reduce((sum, row) => sum + row.activeSeconds, 0),
-        dailyActivity: Array.from({ length: 90 }, (_, index) => {
+        dailyActivity: Array.from({ length: ACTIVITY_DAYS }, (_, index) => {
           const date = new Date(since);
           date.setUTCDate(since.getUTCDate() + index);
           const day = date.toISOString().slice(0, 10);
           return { day, seconds: activityByDate.get(day) ?? 0 };
         }),
         totalStudySeconds: enrollment.chapterProgress.reduce((sum, row) => sum + row.timeSpentSeconds, 0),
-        continueHref: syllabus ? resolveContinueChapterPath(enrollment.course.slug, syllabus.flatChapters) : null,
+        continueHref: syllabus ? resolveContinueChapterPath(enrollment.course.slug, syllabus.flatChapters, await lastStudiedChapterSlug(enrollment.id)) : null,
         modules,
       };
     })
