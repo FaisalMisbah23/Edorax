@@ -19,6 +19,15 @@ function iso(value: Date | null) {
   return value?.toISOString() ?? null;
 }
 
+/**
+ * The author's stable name for a module or chapter. A pinned release carries it as `key`, the
+ * live course as `contentKey`. An organisation stores this, not the id or position, so adding a
+ * module later does not move what it points at.
+ */
+export function contentKeyOf(item: { key?: string | null; contentKey?: string | null }): string | null {
+  return item.key ?? item.contentKey ?? null;
+}
+
 function chapterStatus(progress: ChapterProgressRow | undefined) {
   return progress?.status ?? "NOT_STARTED";
 }
@@ -70,19 +79,20 @@ export async function getLearnerProgress(
             orderBy: { order: "asc" },
             select: {
               id: true,
+              contentKey: true,
               title: true,
               order: true,
               chapters: {
                 where: { archivedAt: null, publishedAt: { not: null } },
                 orderBy: { order: "asc" },
-                select: { id: true, title: true, order: true },
+                select: { id: true, contentKey: true, title: true, order: true },
               },
             },
           },
           chapters: {
             where: { moduleId: null, archivedAt: null, publishedAt: { not: null } },
             orderBy: { order: "asc" },
-            select: { id: true, title: true, order: true },
+            select: { id: true, contentKey: true, title: true, order: true },
           },
         },
       },
@@ -113,14 +123,19 @@ export async function getLearnerProgress(
     enrollment.chapterProgress.map((progress) => [progress.chapterId, progress])
   );
 
-  const makeChapterReport = (chapter: { id: string; title: string; order: number }, module: { id: string; title: string } | null) => {
+  const makeChapterReport = (
+    chapter: { id: string; title: string; order: number; key?: string | null; contentKey?: string | null },
+    module: { id: string; title: string; key?: string | null; contentKey?: string | null } | null
+  ) => {
     const progress = progressByChapter.get(chapter.id);
     const status = chapterStatus(progress);
     return {
       id: chapter.id,
+      key: contentKeyOf(chapter),
       title: chapter.title,
       order: chapter.order,
       module_id: module?.id ?? null,
+      module_key: module ? contentKeyOf(module) : null,
       module_title: module?.title ?? null,
       status,
       completed: status === "COMPLETED",
@@ -148,6 +163,7 @@ export async function getLearnerProgress(
         : "NOT_STARTED";
     return {
       id: module.id,
+      key: contentKeyOf(module),
       title: module.title,
       order: module.order,
       status,

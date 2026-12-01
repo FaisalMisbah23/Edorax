@@ -122,3 +122,47 @@ summaries; learner answers and submission contents are not exposed.
   pinned releases.
 - `report_generated_at` records when Edorax assembled this response. The endpoint is pull-based;
   partners refresh it when they need updated progress.
+- `key` on a module and on a chapter, and `module_key` on a chapter, is the author's stable
+  content key (null when the author has not set one). It survives re-ordering, renames and new
+  modules; ids and `order` do not. Store keys when you map modules to your own plan.
+- Two assignments of the same course to the same learner share one enrollment and one seat. The
+  second `POST /enrollments` returns `created: false` with the first enrollment's id, so progress
+  read for either assignment is the same report. Read per-module status from `modules[]` to
+  decide which part of the course an assignment covers.
+
+## Course outline
+
+```http
+GET /integrations/v1/courses/<course-id>/outline
+```
+
+The modules and chapters of an allocated, published course, before anyone is enrolled, so an
+organisation can plan which modules a programme takes and when. Unknown or unallocated courses
+return 404.
+
+```json
+{
+  "course_id": "course-id",
+  "course_slug": "course-slug",
+  "title": "Course title",
+  "sequential": true,
+  "lock_scope": "MODULE",
+  "modules": [
+    {
+      "id": "module-1",
+      "key": "why-things-happen",
+      "title": "Why things happen",
+      "order": 1,
+      "chapters": [
+        { "id": "chapter-a", "key": "intro", "title": "Intro", "order": 1, "estimated_minutes": 20 }
+      ]
+    }
+  ]
+}
+```
+
+- `lock_scope` says how far `sequential` reaches. `COURSE`: a chapter waits for the one before it,
+  across modules. `MODULE`: only inside its own module, so every module's first chapter is open
+  and a learner can take modules in any order or skip some.
+- The outline is the live course. A learner on a pinned release can see a different chapter list;
+  match on `key`, not on `id`.

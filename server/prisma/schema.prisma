@@ -70,6 +70,11 @@ enum GoalPeriod {
   WEEKLY
 }
 
+enum LockScope {
+  COURSE
+  MODULE
+}
+
 enum CourseStatus {
   DRAFT
   PUBLISHED
@@ -486,6 +491,8 @@ model Course {
   /// Global instructor share used by the financial calculator.
   instructorPayoutPercent Int  @default(70)
   sequential     Boolean      @default(true)
+  /// How far the sequential lock reaches: the whole course, or each module on its own (every module's first chapter open).
+  lockScope      LockScope    @default(COURSE)
   /// When true, text open questions grade instantly with the learner's OpenRouter key instead of the mentor queue.
   /// Legacy switch, no longer read. `aiInstantGrading` plus the owner's default replaced it (2026-11-25).
   autoGradeOpenQuestions Boolean @default(false)

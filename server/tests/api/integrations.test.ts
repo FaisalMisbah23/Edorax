@@ -145,6 +145,53 @@ describe("/integrations/v1 (public organisation API)", () => {
     expect(allocations.body.allocations[0].current_enrollments).toBe(0);
   });
 
+  it("describes a course outline with stable module and chapter keys", async () => {
+    await prisma.module.updateMany({ where: { courseId: fx.course.id }, data: { contentKey: `module-${fx.tag}` } });
+    await prisma.chapter.update({ where: { id: fx.chapterA.id }, data: { contentKey: `chapter-a-${fx.tag}` } });
+
+    const outline = await request(app).get(`/integrations/v1/courses/${fx.course.id}/outline`).set(org.headers);
+    expect(outline.status).toBe(200);
+    expect(outline.body).toMatchObject({
+      course_id: fx.course.id,
+      sequential: true,
+      lock_scope: "COURSE",
+      modules: [{
+        key: `module-${fx.tag}`,
+        title: "Module 1",
+        chapters: [
+          { id: fx.chapterA.id, key: `chapter-a-${fx.tag}`, title: "Chapter A" },
+          { id: fx.chapterB.id, key: null, title: "Chapter B" },
+        ],
+      }],
+    });
+
+    const unknown = await request(app).get("/integrations/v1/courses/not-a-course/outline").set(org.headers);
+    expect(unknown.status).toBe(404);
+  });
+
+  it("shares one seat when the same learner is assigned the course twice", async () => {
+    const email = `twice-${fx.tag}@test.local`;
+    const first = await request(app).post("/integrations/v1/enrollments").set(org.headers)
+      .send({ student_email: email, course_id: fx.course.id, external_assignment_id: `week-17-${fx.tag}` });
+    expect(first.status).toBe(201);
+
+    // Another week of the same programme: no second seat, no conflict, the same progress.
+    const second = await request(app).post("/integrations/v1/enrollments").set(org.headers)
+      .send({ student_email: email, course_id: fx.course.id, external_assignment_id: `week-18-${fx.tag}` });
+    expect(second.status).toBe(200);
+    expect(second.body).toMatchObject({ created: false, enrollment_id: first.body.enrollment_id });
+
+    const allocations = await request(app).get("/integrations/v1/allocations").set(org.headers);
+    expect(allocations.body.allocations[0].current_enrollments).toBe(1);
+
+    const progress = await request(app).get("/integrations/v1/progress").set(org.headers).query({ course_id: fx.course.id, learner_email: email });
+    expect(progress.body.modules[0]).toMatchObject({ key: `module-${fx.tag}` });
+    expect(progress.body.modules[0].chapters[0]).toMatchObject({ key: `chapter-a-${fx.tag}`, module_key: `module-${fx.tag}` });
+
+    await request(app).post("/integrations/v1/enrollments/cancel").set(org.headers)
+      .send({ org_slug: org.organization.slug, email, course_id: fx.course.id });
+  });
+
   it("validates lookup parameters and bodies with the legacy messages", async () => {
     const lookup = await request(app).get("/integrations/v1/enrollments").set(org.headers).query({ course_id: fx.course.id });
     expect(lookup.status).toBe(400);

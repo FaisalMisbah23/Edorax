@@ -189,6 +189,33 @@ export async function createPathmentEnrollment(
     }
   }
 
+  // A learner with no account yet holds the seat through their learner profile. A second
+  // assignment of the same course (a programme that spreads one course over several weeks)
+  // shares that seat and its progress, instead of tripping the one-enrollment-per-learner rule.
+  const profile = await db.learnerProfile.findUnique({ where: { email }, select: { id: true } });
+  const byProfile = profile
+    ? await db.enrollment.findUnique({
+        where: { courseId_learnerProfileId: { courseId: input.courseId, learnerProfileId: profile.id } },
+      })
+    : null;
+  if (byProfile) {
+    if (!shouldAttachPathmentOrg(byProfile.organizationId, input.organizationId)) {
+      throw new PathmentEnrollmentError(409, "Learner is enrolled through a different organization");
+    }
+    if (isDroppedEnrollment(byProfile)) {
+      const enrollment = await reactivateDroppedPathmentEnrollment(db, byProfile, course, input, assignmentId, email, linkedUser?.id ?? null);
+      return { enrollment, created: true as const };
+    }
+    if (!byProfile.organizationId) {
+      const attached = await db.enrollment.update({
+        where: { id: byProfile.id },
+        data: pathmentEnrollmentPatch({ organizationId: input.organizationId, mentorId: input.mentorId, assignmentId }),
+      });
+      return { enrollment: attached, created: false as const };
+    }
+    return { enrollment: byProfile, created: false as const };
+  }
+
   return db.$transaction(async (tx) => {
     const freshAllocation = await tx.organizationCourse.findUnique({
       where: {
