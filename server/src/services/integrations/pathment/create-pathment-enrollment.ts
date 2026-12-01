@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../../../generated/prisma/index.js";
 import {
+  assertOrganizationCourseAccess,
   assertOrganizationCourseAllocation,
   consumeEnrollmentSlot,
 } from "../allocation.js";
@@ -82,7 +83,10 @@ export async function createPathmentEnrollment(
       },
     },
   });
-  assertOrganizationCourseAllocation(allocation);
+  // Seats are checked only where one is taken (a new or re-activated enrollment, both re-check
+  // inside their transaction). Reusing a learner's existing enrollment takes none, so a full
+  // allocation must not refuse it.
+  assertOrganizationCourseAccess(allocation);
 
   const linkedUser = await db.user.findUnique({ where: { email } });
   if (droppedExisting) {
