@@ -22,6 +22,7 @@ router.use(requireOrganization);
 
 router.get("/connection", integrations.connection);
 router.get("/courses", integrations.courses);
+router.get("/courses/:course_id/outline", integrations.courseOutline);
 router.get("/allocations", integrations.allocations);
 router.get("/coupons", integrations.coupons);
 router.get("/enrollments", validateQuery(enrollmentLookupQuery), integrations.getEnrollment);

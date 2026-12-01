@@ -43,6 +43,11 @@ Checklists persist on `ChapterProgress.learningLog.checklist` (account-scoped, n
 Two independent switches per course:
 
 - `sequentialChapters` (default **on**) — chapter N+1 is locked until chapter N is complete.
+  `lockScope` sets how far that reaches: `COURSE` (default) runs the lock across the whole course;
+  `MODULE` runs it inside each module only, so every module's first chapter is open. Teachers set
+  it as "Each module stands alone" in course settings. Use it when a programme takes the modules
+  in its own order or leaves some optional. All lock math goes through
+  `lockedChapterIdsInScope` in `rules.ts`.
 - Per-block `blocking` — `<Test>` defaults to blocking; everything else defaults to non-blocking. A
   blocking block prevents chapter completion, and therefore the next chapter, until satisfied.
 

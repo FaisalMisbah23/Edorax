@@ -1,6 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import type { AuthenticatedOrganization } from "../../types/auth.js";
 import { availableEnrollmentCount } from "./allocation.js";
+import { NotFoundError } from "../../utils/errors.js";
 
 /** Published courses this organisation may enrol learners into right now. */
 export async function listAllocatedCourses(org: AuthenticatedOrganization) {
@@ -79,4 +80,66 @@ export async function listAllocations(org: AuthenticatedOrganization) {
     available_enrollment_count: availableEnrollmentCount(row),
     expires_at: row.expiresAt?.toISOString() ?? null,
   }));
+}
+
+/**
+ * A course's modules and chapters with their stable keys, so an organisation can plan which
+ * modules a programme takes, and when, before anyone is enrolled. Only an allocated, published
+ * course is described. Keys survive re-ordering and new modules; ids and positions do not.
+ */
+export async function getCourseOutline(org: AuthenticatedOrganization, courseId: string) {
+  const allocation = await prisma.organizationCourse.findUnique({
+    where: { organizationId_courseId: { organizationId: org.id, courseId } },
+    select: { courseId: true },
+  });
+  const course = allocation
+    ? await prisma.course.findFirst({
+        where: { id: courseId, status: "PUBLISHED" },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          sequential: true,
+          lockScope: true,
+          modules: {
+            where: { archivedAt: null },
+            orderBy: { order: "asc" },
+            select: {
+              id: true,
+              contentKey: true,
+              title: true,
+              order: true,
+              chapters: {
+                where: { archivedAt: null, publishedAt: { not: null } },
+                orderBy: { order: "asc" },
+                select: { id: true, contentKey: true, title: true, order: true, estimatedMinutes: true },
+              },
+            },
+          },
+        },
+      })
+    : null;
+  if (!course) throw new NotFoundError("Course not found");
+
+  return {
+    course_id: course.id,
+    course_slug: course.slug,
+    title: course.title,
+    sequential: course.sequential,
+    // COURSE: each chapter waits for the one before it. MODULE: only inside its own module.
+    lock_scope: course.lockScope,
+    modules: course.modules.map((module) => ({
+      id: module.id,
+      key: module.contentKey,
+      title: module.title,
+      order: module.order,
+      chapters: module.chapters.map((chapter) => ({
+        id: chapter.id,
+        key: chapter.contentKey,
+        title: chapter.title,
+        order: chapter.order,
+        estimated_minutes: chapter.estimatedMinutes,
+      })),
+    })),
+  };
 }

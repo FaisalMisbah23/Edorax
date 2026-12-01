@@ -26,6 +26,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
       difficulty: true,
       estimatedHours: true,
       sequential: true,
+      lockScope: true,
       familySlug: true,
       variantFamily: true,
       availableVariantSlugs: true,
@@ -57,7 +58,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
   });
   if (!course) throw new NotFoundError("Course not found");
 
-  const { mentor, mentorId: _mentorId, modules: courseModules, sequential, familySlug, variantFamily, availableVariantSlugs, activeReleaseId, ...courseFields } = course;
+  const { mentor, mentorId: _mentorId, modules: courseModules, sequential, lockScope, familySlug, variantFamily, availableVariantSlugs, activeReleaseId, ...courseFields } = course;
   const base = { course: { ...courseFields, instructorName: mentor.name } };
 
   // The course's instructor opens it free, so they are never shown a payment step (see own-course.ts).
@@ -120,7 +121,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
   const selected = await releaseForEnrollment(course.id, enrollment, familySlug);
   const effectiveModules = selected ? await releaseModulesWithBlocks(selected.modules) : courseModules;
   const { modules, flatChapters } = await syllabusForEnrollment(
-    { sequential, modules: effectiveModules },
+    { sequential, lockScope, modules: effectiveModules },
     enrollment.id,
     shouldBypassProgressGatingForCourse(user, course)
   );

@@ -1,5 +1,5 @@
 import type { ProgressStatus } from "../../generated/prisma/index.js";
-import { flattenChapterIds, lockedChapterIds } from "./rules.js";
+import { lockedChapterIdsInScope, lockSequences, type LockScope } from "./rules.js";
 import type { SyllabusChapter, SyllabusModule } from "../../types/syllabus.js";
 
 type ModuleInput = {
@@ -20,16 +20,18 @@ export function decorateSyllabus(args: {
   modules: ModuleInput[];
   progressByChapter: Map<string, ProgressStatus>;
   sequential: boolean;
+  lockScope?: LockScope;
   bypassLocking?: boolean;
 }): SyllabusModule[] {
-  const orderedIds = flattenChapterIds(args.modules);
   const sequential = args.bypassLocking ? false : args.sequential;
-  const lockedIds = lockedChapterIds(orderedIds, args.progressByChapter, sequential);
+  const lockedIds = lockedChapterIdsInScope(args.modules, args.progressByChapter, sequential, args.lockScope);
   const titleById = new Map(args.modules.flatMap((mod) => mod.chapters.map((chapter) => [chapter.id, chapter.title])));
   const unlocksAfterById = new Map<string, string>();
-  for (let index = 1; index < orderedIds.length; index += 1) {
-    const previousTitle = titleById.get(orderedIds[index - 1]!);
-    if (previousTitle) unlocksAfterById.set(orderedIds[index]!, previousTitle);
+  for (const run of lockSequences(args.modules, args.lockScope)) {
+    for (let index = 1; index < run.length; index += 1) {
+      const previousTitle = titleById.get(run[index - 1]!);
+      if (previousTitle) unlocksAfterById.set(run[index]!, previousTitle);
+    }
   }
 
   return args.modules.map((mod) => {

@@ -151,6 +151,8 @@ export type CourseBuilderCourse = {
   subcategory: string | null;
   tags: string[];
   sequential: boolean;
+  /** COURSE locks chapters across the whole course; MODULE locks them inside each module only. */
+  lockScope: "COURSE" | "MODULE";
   coverUrl: string | null;
   status: CourseStatus;
   pricingType: CoursePricingType;
@@ -168,7 +170,7 @@ export type CourseBuilderView = {
 
 export type CourseSettingsView = Pick<CourseBuilderCourse,
   "id" | "slug" | "title" | "description" | "projectGoal" | "difficulty" |
-  "estimatedHours" | "category" | "subcategory" | "tags" | "sequential" | "coverUrl" | "status" | "pricingType" |
+  "estimatedHours" | "category" | "subcategory" | "tags" | "sequential" | "lockScope" | "coverUrl" | "status" | "pricingType" |
   "priceCents" | "currency"
 > & {
   /** What applies to this course today (its own value or the owner's default). */
@@ -249,6 +251,8 @@ export type CourseSettingsInput = {
   subcategory: string | null;
   tags: string[];
   sequential: boolean;
+  /** Omitted leaves it as it is. */
+  lockScope?: "COURSE" | "MODULE";
   autoGradeOpenQuestions: boolean;
   /** Only sent for a course in a family; omitted leaves it as it is. */
   variantAssignment?: string;

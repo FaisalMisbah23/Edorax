@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { INTEGRATION_ACCESS_KEY_HEADER, INTEGRATION_SECRET_KEY_HEADER } from "../shared/api/integrations.js";
-import { listAllocatedCourses, listAllocations } from "../services/integrations/catalog.js";
+import { getCourseOutline, listAllocatedCourses, listAllocations } from "../services/integrations/catalog.js";
 import { cancelEnrollment, createEnrollment, lookupEnrollment } from "../services/integrations/enrollments.js";
 import { getLearnerDailyProgress, getLearnerProgress } from "../services/integrations/progress.js";
 import { createCourseRequest, listCourseRequests } from "../services/integrations/course-requests.js";
@@ -17,6 +17,7 @@ import type {
 const ENDPOINTS = [
   { method: "GET", path: "/integrations/v1/connection", description: "Verify API credentials" },
   { method: "GET", path: "/integrations/v1/courses", description: "List allocated published courses" },
+  { method: "GET", path: "/integrations/v1/courses/:course_id/outline", description: "Modules and chapters of an allocated course, with stable keys and how chapters lock" },
   { method: "GET", path: "/integrations/v1/allocations", description: "List course allocations for your org" },
   { method: "GET", path: "/integrations/v1/coupons", description: "List coupon pools and remaining seats" },
   {
@@ -108,4 +109,8 @@ export async function postCourseRequest(req: Request, res: Response) {
   const { course_id } = req.body as { course_id: string };
   const result = await createCourseRequest(req.organization!, course_id);
   res.status(result.created ? 201 : 200).json(result);
+}
+
+export async function courseOutline(req: Request, res: Response) {
+  res.json(await getCourseOutline(req.organization!, String(req.params.course_id)));
 }

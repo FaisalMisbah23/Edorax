@@ -78,6 +78,7 @@ export const courseSettingsBody = z.object({
   subcategory: z.string().trim().max(80).nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
   sequential: z.boolean(),
+  lockScope: z.enum(["COURSE", "MODULE"]).optional(),
   /**
    * Older screens still send this. It only takes effect when it differs from what applies
    * to the course today; the AI grading page is where it is set now.
