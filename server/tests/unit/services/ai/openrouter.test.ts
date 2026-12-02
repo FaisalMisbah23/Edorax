@@ -199,4 +199,20 @@ describe("Gemini and OpenRouter thinking-model support", () => {
     expect(body.reasoning).toEqual({ effort: "low" });
     expect(body.provider).toBeUndefined();
   });
+
+  it("preserves caller max_tokens on plain-text OPENROUTER calls without responseFormat or reasoningEffort", async () => {
+    const fetchImpl = vi.fn(async () => reply("Why did you choose retries?"));
+    await createChatCompletion({
+      provider: "OPENROUTER",
+      apiKey,
+      model: "google/gemini-3.5-flash-lite",
+      messages: [{ role: "user", content: "I built a retry queue." }],
+      maxTokens: 250,
+      fetchImpl,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.max_tokens).toBe(250);
+    expect(body.reasoning).toBeUndefined();
+  });
 });

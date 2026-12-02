@@ -201,7 +201,12 @@ export async function createChatCompletion(request: ChatRequest): Promise<string
   const fetchImpl = request.fetchImpl ?? fetch;
   const provider = request.provider ?? "OPENROUTER";
   if (provider === "ANTHROPIC") return withRetry(() => anthropicCompletion(request));
-  const maxTokens = isThinkingModel(request.model) ? Math.max(request.maxTokens, 2048) : request.maxTokens;
+  const needsThinkingHeadroom =
+    isThinkingModel(request.model) &&
+    (provider === "GEMINI" ||
+      Boolean(request.responseFormat) ||
+      (Boolean(request.reasoningEffort) && request.reasoningEffort !== "none"));
+  const maxTokens = needsThinkingHeadroom ? Math.max(request.maxTokens, 2048) : request.maxTokens;
   const payload: Record<string, unknown> = {
     model: request.model,
     messages: request.messages,
