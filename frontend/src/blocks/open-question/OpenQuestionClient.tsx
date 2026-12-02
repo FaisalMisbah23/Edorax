@@ -33,6 +33,7 @@ export function OpenQuestionClient({ personalized, ...props }: Props) {
         })
       }
       onComplete={() => router.refresh()}
+      onAttemptsExhausted={() => router.refresh()}
       onFeedback={playFeedback}
     />
   );

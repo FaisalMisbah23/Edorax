@@ -10,7 +10,11 @@ import { authenticate } from "../../middlewares/authenticate.js";
 import { requireInstructor } from "../../middlewares/require-instructor.js";
 import { requireVerified } from "../../middlewares/require-verified.js";
 import { requireZipImport } from "../../middlewares/require-zip-import.js";
-import { validate, validateBody, validateParams } from "../../middlewares/validate.js";
+import {
+  validate,
+  validateBody,
+  validateParams,
+} from "../../middlewares/validate.js";
 import {
   announcementDraftBody,
   announcementSendBody,
@@ -19,7 +23,6 @@ import {
   approveCourseZipUpdateBody,
   campaignIdParams,
   chapterDraftBody,
-  chapterIdParams,
   courseInstructorInviteBody,
   courseInstructorInviteParams,
   courseInstructorMemberParams,
@@ -66,7 +69,12 @@ import {
   updateAudiobookBody,
   uploadTrackQuery,
 } from "../../validations/audiobooks.js";
-import { attemptParams, courseIntegrityBody } from "../../validations/integrity.js";
+import {
+  attemptParams,
+  chapterIdParams,
+  courseIntegrityBody,
+  integrityReviewBody,
+} from "../../validations/integrity.js";
 
 // Instructor workspace. Ownership of each course is checked in the services;
 // this router only guarantees a verified instructor is calling.
@@ -96,9 +104,25 @@ router.patch("/audiobooks/:audiobookId/tracks/:trackId", validate({ params: audi
 router.delete("/audiobooks/:audiobookId/tracks/:trackId", validateParams(audiobookTrackParams), audiobooks.teachRemoveTrack);
 
 router.get("/courses", teach.listCourses);
-router.post("/courses/import", requireZipImport, raw({ type: "application/zip", limit: "5mb" }), teach.importCourseZip);
-router.post("/courses/:courseId/import/preview", requireZipImport, validateParams(courseIdParams), raw({ type: "application/zip", limit: "5mb" }), teach.previewCourseZipUpdate);
-router.post("/courses/:courseId/import/approve", requireZipImport, validate({ params: courseIdParams, body: approveCourseZipUpdateBody }), teach.approveCourseZipUpdate);
+router.post(
+  "/courses/import",
+  requireZipImport,
+  raw({ type: "application/zip", limit: "5mb" }),
+  teach.importCourseZip,
+);
+router.post(
+  "/courses/:courseId/import/preview",
+  requireZipImport,
+  validateParams(courseIdParams),
+  raw({ type: "application/zip", limit: "5mb" }),
+  teach.previewCourseZipUpdate,
+);
+router.post(
+  "/courses/:courseId/import/approve",
+  requireZipImport,
+  validate({ params: courseIdParams, body: approveCourseZipUpdateBody }),
+  teach.approveCourseZipUpdate,
+);
 router.post("/courses", validateBody(createCourseBody), teach.createCourse);
 router.put("/courses/bulk-settings", validate({ body: bulkCourseSettingsBody }), teach.updateCoursesInBulk);
 router.get("/courses/:courseSlug/builder", validateParams(courseSlugParams), teach.getCourseBuilder);
@@ -142,6 +166,8 @@ router.delete("/chapters/:chapterId", validate({ params: chapterIdParams, body: 
 router.get("/mentees", teach.listAllMentees);
 router.get("/courses/:courseSlug/mentees", validateParams(courseSlugParams), teach.listMentees);
 router.get("/courses/:courseSlug/mentees/:enrollmentId", validateParams(menteeParams), teach.getMenteeEvaluation);
+router.get("/courses/:courseSlug/mentees/:enrollmentId/integrity", validateParams(menteeParams), integrity.menteeIntegrity);
+router.get("/courses/:courseSlug/integrity/overview", validateParams(courseSlugParams), integrity.integrityOverview);
 router.post("/courses/:courseId/invites/assign", validate({ params: courseIdParams, body: assignByEmailsBody }), teach.assignByEmails);
 router.post("/courses/:courseId/invites/link", validateParams(courseIdParams), teach.createInviteLink);
 router.delete("/courses/:courseId/invites/:inviteId", validateParams(inviteParams), teach.revokeInvite);
@@ -167,6 +193,10 @@ router.post("/review/:responseId/accept-ai-draft", validateParams(responseIdPara
 router.post("/review/:responseId/archive", validateParams(responseIdParams), teach.archiveResponse);
 
 router.get("/integrity/attempts/:attemptId", validateParams(attemptParams), integrity.attemptDetail);
+router.put("/integrity/attempts/:attemptId/review", validate({ params: attemptParams, body: integrityReviewBody }), integrity.reviewAttempt);
+router.get("/courses/:courseId/integrity/flagged", validateParams(courseIdParams), integrity.flaggedAttempts);
+router.get("/chapters/:chapterId/integrity/similarity", validateParams(chapterIdParams), integrity.similarAnswers);
+router.get("/chapters/:chapterId/integrity/answers", validateParams(chapterIdParams), integrity.writtenAnswers);
 
 router.get("/help/threads", validate({ query: helpInboxQuery }), teach.getHelpInbox);
 router.post("/help/threads/:threadId/ai-draft", validateParams(threadIdParams), teach.draftHelpReply);

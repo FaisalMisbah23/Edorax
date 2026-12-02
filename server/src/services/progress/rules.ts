@@ -135,3 +135,44 @@ export function previousChapterId(orderedIds: string[], chapterId: string): stri
   if (index <= 0) return null;
   return orderedIds[index - 1] ?? null;
 }
+
+/**
+ * How far the sequential lock reaches. COURSE: every chapter waits for the one
+ * before it, across modules. MODULE: chapters wait inside their module only, so
+ * every module's first chapter is open. A course whose modules stand alone (a
+ * programme takes some as core, some as optional, in its own order) uses MODULE.
+ */
+export type LockScope = "COURSE" | "MODULE";
+
+type LockModule = { order: number; chapters: Array<{ id: string; order: number }> };
+
+/** The chapter runs the lock walks: one for the whole course, or one per module. */
+export function lockSequences(modules: LockModule[], scope: LockScope = "COURSE"): string[][] {
+  if (scope === "COURSE") return [flattenChapterIds(modules)];
+  return modules
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((mod) => flattenChapterIds([mod]));
+}
+
+/** `lockedChapterIds` applied to each run `lockSequences` returns. */
+export function lockedChapterIdsInScope(
+  modules: LockModule[],
+  progressById: Map<string, ProgressStatus>,
+  sequential: boolean,
+  scope: LockScope = "COURSE"
+): Set<string> {
+  const locked = new Set<string>();
+  for (const run of lockSequences(modules, scope)) {
+    for (const id of lockedChapterIds(run, progressById, sequential)) locked.add(id);
+  }
+  return locked;
+}
+
+/** The chapter that must be finished before this one opens, or null when nothing gates it. */
+export function lockPredecessorId(modules: LockModule[], chapterId: string, scope: LockScope = "COURSE"): string | null {
+  for (const run of lockSequences(modules, scope)) {
+    if (run.includes(chapterId)) return previousChapterId(run, chapterId);
+  }
+  return null;
+}

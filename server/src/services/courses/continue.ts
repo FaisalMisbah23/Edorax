@@ -17,6 +17,7 @@ export async function continueChapterPath(input: {
       id: true,
       slug: true,
       sequential: true,
+      lockScope: true,
       familySlug: true,
       mentorId: true,
       modules: {

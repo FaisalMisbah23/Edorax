@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AllocationError,
+  assertOrganizationCourseAccess,
   assertOrganizationCourseAllocation,
   availableEnrollmentCount,
 } from "../../../../src/services/integrations/allocation.js";
@@ -58,5 +59,30 @@ describe("availableEnrollmentCount", () => {
         updatedAt: new Date(),
       })
     ).toBe(58);
+  });
+});
+
+describe("assertOrganizationCourseAccess", () => {
+  const full = {
+    id: "oc1",
+    organizationId: "org1",
+    courseId: "c1",
+    isAllowed: true,
+    maxEnrollments: 1,
+    currentEnrollments: 1,
+    leaderboardEnabled: true,
+    expiresAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  it("passes a full allocation, since reusing an enrollment takes no seat", () => {
+    expect(assertOrganizationCourseAccess(full).id).toBe("oc1");
+  });
+
+  it("still refuses a missing, disabled or expired allocation", () => {
+    expect(() => assertOrganizationCourseAccess(null)).toThrow(AllocationError);
+    expect(() => assertOrganizationCourseAccess({ ...full, isAllowed: false })).toThrow(AllocationError);
+    expect(() => assertOrganizationCourseAccess({ ...full, expiresAt: new Date("2020-01-01") })).toThrow(AllocationError);
   });
 });

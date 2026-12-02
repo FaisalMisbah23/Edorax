@@ -45,7 +45,9 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       slug: true,
       title: true,
       projectGoal: true,
+      integrityMode: true,
       sequential: true,
+      lockScope: true,
       familySlug: true,
       mentorId: true,
       variantFamily: true,
@@ -68,7 +70,10 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
               isMilestone: true,
               estimatedMinutes: true,
               readerMode: true,
-              blocks: { where: { archivedAt: null }, select: { type: true, required: true, archivedAt: true } },
+              blocks: {
+                where: { archivedAt: null },
+                select: { type: true, required: true, archivedAt: true },
+              },
             },
           },
         },
@@ -180,7 +185,13 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
   const { modules } = syllabus;
 
   const base = {
-    course: { id: course.id, slug: course.slug, title: course.title, projectGoal: course.projectGoal },
+    course: {
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      projectGoal: course.projectGoal,
+      integrityMode: course.integrityMode,
+    },
     chapter: {
       id: chapter.id,
       slug: chapter.slug,
@@ -194,7 +205,12 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     prev: link(prev),
     next: link(next),
     modules,
-    track: buildCourseTrack(course.variantFamily ? resolveCourseFamily(course.familySlug, course.variantFamily) : course.familySlug, enrollment),
+    track: buildCourseTrack(
+      course.variantFamily
+        ? resolveCourseFamily(course.familySlug, course.variantFamily)
+        : course.familySlug,
+      enrollment,
+    ),
   };
 
   const locked = !bypassLocking && (gate?.lockedIds.has(chapter.id) ?? false);
@@ -351,7 +367,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       canMarkComplete: !chapterComplete && remaining <= 0 && !reflectionPending,
       checkpointsCompleted,
       checkpointsTotal,
-      nextLocked: !bypassLocking && course.sequential && !chapterComplete && Boolean(next),
+      nextLocked: !bypassLocking && course.sequential && !chapterComplete && Boolean(next) && (course.lockScope !== "MODULE" || next?.moduleOrder === chapter.moduleOrder),
       reflectionPending,
       recap: {
         checks: chapterChecksLine(checkpointsCompleted, checkpointsTotal),

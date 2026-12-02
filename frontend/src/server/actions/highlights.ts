@@ -21,6 +21,10 @@ export type UserHighlightView = HighlightView & {
   chapterSlug: string;
   courseSlug: string;
   courseTitle: string;
+  createdAt?: string;
+  updatedAt?: string;
+  moduleOrder?: number | null;
+  chapterOrder?: number | null;
 };
 
 export async function saveHighlight(raw: {
