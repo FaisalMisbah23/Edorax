@@ -167,6 +167,7 @@ export function buildMenteeDashboardViewModel(args: {
   habit?: LearnerHabit;
   gamification?: GamificationSummary;
   leaderboard?: LeaderboardHubView | null;
+  unclaimedAchievements?: { count: number; totalCredits: number; ids: string[] } | null;
 }): MenteeDashboardViewModel {
   const gamification = args.gamification ?? GAMIFICATION_OFF;
   const showXp = gamification.features.xp && !gamification.hidden;
@@ -412,5 +413,6 @@ export function buildMenteeDashboardViewModel(args: {
     },
     gamification,
     leaderboard: args.leaderboard ?? null,
+    ...(args.unclaimedAchievements ? { unclaimedAchievements: args.unclaimedAchievements } : {}),
   };
 }

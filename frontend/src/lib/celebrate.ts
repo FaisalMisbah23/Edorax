@@ -1,6 +1,7 @@
 "use client";
 
 import { fireMiniConfetti } from "@buildment/learning-ui/components/learn/mini-confetti";
+import { firePartyPopper } from "@/lib/party-popper";
 import { playFeedback, type FeedbackKind } from "@/lib/sound-feedback";
 
 // One feedback recipe for every reward moment, sized by how big the moment is, so a quest claim,
@@ -17,5 +18,9 @@ export const CELEBRATION_SOUND: Record<CelebrationSize, FeedbackKind> = {
 
 export function celebrate(size: CelebrationSize, anchor?: HTMLElement | null): void {
   playFeedback(CELEBRATION_SOUND[size]);
+  if (size === "large") {
+    firePartyPopper();
+    return;
+  }
   if (anchor) fireMiniConfetti(anchor);
 }

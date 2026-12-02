@@ -9,9 +9,16 @@ export function fireMiniConfetti(anchor: HTMLElement) {
   const colors = ["var(--primary)", "var(--muted-foreground)", "var(--accent-foreground)"];
   const container = document.createElement("div");
   container.setAttribute("aria-hidden", "true");
+  container.setAttribute("popover", "manual");
   container.style.cssText =
-    "pointer-events:none;position:fixed;inset:0;z-index:9999;overflow:hidden;";
+    "pointer-events:none;position:fixed;inset:0;margin:0;padding:0;border:0;background:transparent;width:100vw;height:100vh;overflow:hidden;";
   document.body.appendChild(container);
+  try {
+    if (typeof container.showPopover === "function") container.showPopover();
+    else container.style.zIndex = "9999";
+  } catch {
+    container.style.zIndex = "9999";
+  }
 
   const particleCount = 12;
 
@@ -44,5 +51,12 @@ export function fireMiniConfetti(anchor: HTMLElement) {
     container.appendChild(el);
   }
 
-  window.setTimeout(() => container.remove(), 250);
+  window.setTimeout(() => {
+    try {
+      if (typeof container.hidePopover === "function") container.hidePopover();
+    } catch {
+      // Already hidden.
+    }
+    container.remove();
+  }, 250);
 }

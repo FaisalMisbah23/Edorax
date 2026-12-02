@@ -6,6 +6,8 @@ import { CheckCircle2, ChevronLeft, ChevronRight, PlayCircle, RotateCcw, X } fro
 import { Dot } from "@/components/brand/dot";
 import { Button } from "@/components/ui/button";
 import { playFeedback } from "@/lib/sound-feedback";
+import { firePartyPopper } from "@/lib/party-popper";
+import { fireMiniConfetti } from "@buildment/learning-ui/components/learn/mini-confetti";
 import { apiFetch } from "@/lib/api-client";
 import { markChapterComplete } from "@/server/actions/progress";
 import { cn } from "@/lib/utils";
@@ -268,6 +270,8 @@ export function QuizChapterSessionClient({
 
       if (body.assessment?.passed) {
         playFeedback("celebration");
+        if (isPerfectScore(summary)) firePartyPopper();
+        else fireMiniConfetti(document.getElementById("quiz-chapter-session") ?? document.body);
         if (individualActivityCount === 0) {
           integrity.finish();
           window.dispatchEvent(new Event("buildment:quiz-perfect"));

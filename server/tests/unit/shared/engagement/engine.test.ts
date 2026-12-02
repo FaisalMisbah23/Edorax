@@ -218,4 +218,28 @@ describe("engagement engine", () => {
     });
     await expect(brokenUi.track({ type: "enrolled", courseId: "course" })).resolves.toBeNull();
   });
+
+  it("delivers all fresh events to onEvents even when a higher-priority rule wins the mascot bubble", async () => {
+    const batches: Array<{ types: string[]; ruleId: string | null | undefined; xp?: number }> = [];
+    const engine = createEngagementEngine({
+      platform: "web",
+      transport: async () => ({
+        events: [
+          recorded({ type: "course_completed", courseId: "c", chapterId: null }),
+          recorded({ type: "level_up", payload: { level: 4 } }),
+          recorded({ type: "weekly_goal_met", payload: { freezeEarned: true } }),
+        ],
+        rewards: { xp: 50 },
+      }),
+      present: () => undefined,
+      onEvents: (events, rewards, shownRuleId) => {
+        batches.push({ types: events.map((e) => e.type), ruleId: shownRuleId, xp: rewards?.xp });
+      },
+    });
+    const reaction = await engine.track({ type: "chapter_completed", chapterId: "chapter" });
+    expect(reaction).toMatchObject({ ruleId: "course-graduation" });
+    expect(batches).toEqual([
+      { types: ["course_completed", "level_up", "weekly_goal_met"], ruleId: "course-graduation", xp: 50 },
+    ]);
+  });
 });

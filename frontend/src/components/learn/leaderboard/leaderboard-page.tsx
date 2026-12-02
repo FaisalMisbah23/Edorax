@@ -22,6 +22,7 @@ import { LeaderboardTabs, type HubSelection } from "./leaderboard-tabs";
 import { LeaderboardLeagueCard } from "./leaderboard-league-card";
 import { LeaderboardList } from "./leaderboard-list";
 import { useLeaderboardConfetti } from "./use-leaderboard-confetti";
+import { WeeklyLeagueCelebration } from "./weekly-league-celebration";
 import { formatNumber, formatScore, resetLabel } from "./leaderboard-format";
 
 type CourseOption = { courseId: string; title: string };
@@ -224,6 +225,7 @@ export function LeaderboardPage({
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8">
+      <WeeklyLeagueCelebration view={view} onLeaderboard />
       {/* Consistent Header with Edorax standards */}
       <header className="border-b border-border pb-7">
         <div className="flex items-start justify-between gap-4">
