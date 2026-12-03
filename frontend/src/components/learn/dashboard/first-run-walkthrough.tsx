@@ -138,7 +138,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         event.preventDefault();
         if (!leaving) skipAll();
       }}
-      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-5xl overflow-y-auto rounded-[28px] border-0 bg-background p-6 text-foreground shadow-[0_30px_120px_-20px_rgba(0,0,0,0.6)] backdrop:bg-[#070b1f]/90 backdrop:backdrop-blur-xl sm:p-10 lg:min-h-[min(680px,calc(100dvh-4rem))] lg:p-14 lg:open:flex lg:open:flex-col motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-3xl border-0 bg-background p-6 text-foreground shadow-[0_24px_80px_-16px_rgba(0,0,0,0.45)] backdrop:bg-[#0b1030]/60 backdrop:backdrop-blur-[3px] sm:p-9 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-hidden={step === "taste" || step === "plan"}>
@@ -180,10 +180,10 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         </div>
       </div>
 
-      <div key={step} className="mt-8 sm:mt-10 lg:my-auto lg:py-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
-        <div className="flex items-start gap-6">
+      <div key={step} className="mt-7 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
+        <div className="flex items-start gap-5">
           <div className="hidden shrink-0 sm:block">
-            <Dot mood={mood} size={84} />
+            <Dot mood={mood} size={68} />
           </div>
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
@@ -291,7 +291,7 @@ function Heading({
       tabIndex={-1}
       className={cn(
         "mt-2 font-semibold leading-tight tracking-tight outline-none",
-        size === "lg" ? "text-3xl sm:text-4xl lg:text-5xl" : "text-2xl sm:text-3xl lg:text-4xl"
+        size === "lg" ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl"
       )}
     >
       {children}
@@ -300,7 +300,7 @@ function Heading({
 }
 
 function CardGrid({ children }: { children: React.ReactNode }) {
-  return <div className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">{children}</div>;
+  return <div className="mt-7 grid gap-3 sm:grid-cols-2">{children}</div>;
 }
 
 function ChoiceCard({
@@ -322,21 +322,21 @@ function ChoiceCard({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "group flex min-h-24 w-full items-center gap-5 rounded-2xl border-2 bg-card p-5 text-left outline-none sm:min-h-28 sm:p-6 transition-all duration-150 motion-reduce:transition-none",
+        "group flex min-h-20 w-full items-center gap-4 rounded-2xl border-2 bg-card p-4 text-left outline-none sm:p-5 transition-all duration-150 motion-reduce:transition-none",
         "hover:-translate-y-0.5 hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0",
         selected && "border-primary bg-primary/5"
       )}
     >
       <span
         className={cn(
-          "grid size-12 shrink-0 sm:size-14 place-items-center rounded-xl bg-muted text-primary transition-colors",
+          "grid size-11 shrink-0 sm:size-12 place-items-center rounded-xl bg-muted text-primary transition-colors",
           selected && "bg-primary text-primary-foreground"
         )}
       >
         {selected ? <Check className="size-6" aria-hidden /> : <Icon className="size-6" aria-hidden />}
       </span>
       <span className="min-w-0">
-        <span className="block text-lg font-semibold leading-snug">{label}</span>
+        <span className="block text-base font-semibold leading-snug sm:text-lg">{label}</span>
         <span className="mt-1 block text-sm text-muted-foreground sm:text-base">{hint}</span>
       </span>
     </button>
@@ -362,7 +362,7 @@ function TasteStep({
     <>
       <p className="text-sm font-semibold text-primary sm:text-base">One quick question while we build your plan</p>
       <Heading refEl={headingRef} size="md">{question.question}</Heading>
-      <div className="mt-8 grid gap-4">
+      <div className="mt-7 grid gap-3">
         {question.options.map((option) => {
           const isAnswer = option.id === question.correct;
           const chosen = answer === option.id;
@@ -466,8 +466,8 @@ function PlanStep({
         </p>
       ) : null}
 
-      <article className="mt-8 overflow-hidden rounded-2xl border-2 border-primary/40 bg-card">
-        <div className="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+      <article className="mt-7 overflow-hidden rounded-2xl border-2 border-primary/40 bg-card">
+        <div className="grid md:grid-cols-[12rem_minmax(0,1fr)]">
           <div className="relative min-w-0 overflow-hidden">
             <CourseCover coverUrl={main.coverUrl} title={main.title} aspect="video" className="aspect-[3/1] min-h-0 rounded-none md:absolute md:inset-0 md:aspect-auto md:h-full md:w-full" />
           </div>
@@ -485,7 +485,7 @@ function PlanStep({
               type="button"
               disabled={leaving}
               onClick={() => onStart(startHref(main))}
-              className={cn(buttonVariants({ size: "lg" }), "mt-6 min-h-14 w-full justify-center px-8 text-lg sm:w-auto")}
+              className={cn(buttonVariants({ size: "lg" }), "mt-5 min-h-12 w-full justify-center px-7 text-base sm:w-auto")}
             >
               {leaving ? "Opening..." : isFree ? "Start lesson 1" : "See the course"}
               <ArrowRight className="size-4" aria-hidden />
@@ -494,7 +494,7 @@ function PlanStep({
         </div>
       </article>
 
-      <ol className="mt-8 space-y-4">
+      <ol className="mt-7 space-y-3">
         <PlanItem done label="Tell us about you" />
         <PlanItem label={isFree ? `Finish lesson 1 of ${main.title}` : `Look at ${main.title}`} />
         <li className="flex flex-wrap items-center gap-3">
