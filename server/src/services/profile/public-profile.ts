@@ -14,6 +14,8 @@ import { creditBalance } from "../gamification/credits.js";
 import { gamificationFeatures } from "../gamification/flags.js";
 import { loadCareerProgress } from "../gamification/career.js";
 import { recordCareerTierUp } from "../engagement/events.js";
+import { loadLeaderboardHub } from "../gamification/leaderboard-categories.js";
+import type { ProfileStanding } from "../../shared/api/public-profile.js";
 
 // The public Career Identity page. A learner opts in (profilePublic) and gets a unique handle; an
 // unauthenticated GET /api/v1/public/profiles/:slug returns the curated card. Only safe fields are
@@ -133,6 +135,7 @@ const PROFILE_SELECT = {
   leagueTier: true,
   careerTier: true,
   gamificationHidden: true,
+  leaderboardOptIn: true,
   profilePublic: true,
   publicSlug: true,
   activeCosmetic: true,
@@ -147,12 +150,33 @@ type ProfileUser = {
   leagueTier: PublicProfileView["leagueTier"];
   careerTier: PublicProfileView["careerTier"];
   gamificationHidden: boolean;
+  leaderboardOptIn: boolean;
   activeCosmetic: string | null;
   profile: { headline: string | null; learningInPublic: boolean } | null;
 };
 
+/**
+ * The learner's standing for the profile header: this week's league rank, the all-time XP rank
+ * and top-three finishes. Read-only, and only for learners who joined the leaderboards, so a
+ * profile never shows a rank its owner did not choose to share on the boards.
+ */
+export async function loadProfileStanding(user: Pick<ProfileUser, "id" | "gamificationHidden" | "leaderboardOptIn">): Promise<ProfileStanding | null> {
+  if (user.gamificationHidden || !user.leaderboardOptIn || !gamificationFeatures().leaderboards) return null;
+  const [weekly, allTime, topThreeFinishes] = await Promise.all([
+    loadLeaderboardHub(user.id, { category: "weekly_xp", scope: "global" }),
+    loadLeaderboardHub(user.id, { category: "all_time_xp", scope: "global" }),
+    prisma.leaderboardPlacement.count({ where: { userId: user.id } }),
+  ]);
+  const league = weekly.status === "ready" && weekly.league
+    ? { tier: weekly.league.tier, rank: weekly.league.rank, groupSize: weekly.league.groupSize }
+    : null;
+  const all = allTime.status === "ready" && allTime.you.rank > 0 ? { rank: allTime.you.rank, total: allTime.groupSize } : null;
+  if (!league && !all && topThreeFinishes === 0) return null;
+  return { league, allTime: all, topThreeFinishes };
+}
+
 async function buildProfileView(user: ProfileUser, slug: string): Promise<PublicProfileView> {
-  const [coursesCompleted, habit, records, achievements, current] = await Promise.all([
+  const [coursesCompleted, habit, records, achievements, current, standing] = await Promise.all([
     prisma.enrollment.count({ where: { userId: user.id, status: "COMPLETED" } }),
     loadLearnerHabit(user.id, { applyFreezes: false }),
     user.gamificationHidden ? Promise.resolve(null) : loadRecords(user.id),
@@ -162,6 +186,7 @@ async function buildProfileView(user: ProfileUser, slug: string): Promise<Public
       orderBy: [{ lastActiveAt: "desc" }, { createdAt: "desc" }],
       select: { percentComplete: true, course: { select: { slug: true, title: true } } },
     }),
+    loadProfileStanding(user),
   ]);
 
   const equipped = user.activeCosmetic ? REWARD_BY_ID.get(user.activeCosmetic as RewardId) : undefined;
@@ -183,6 +208,7 @@ async function buildProfileView(user: ProfileUser, slug: string): Promise<Public
     hidden,
     records: hidden ? null : records,
     achievements: hidden ? null : achievements,
+    standing,
     currentCourse: current ? { slug: current.course.slug, title: current.course.title, percentComplete: current.percentComplete } : null,
   };
 }

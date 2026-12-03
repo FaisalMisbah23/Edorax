@@ -31,7 +31,7 @@ import { LEAGUE_TIER_LABELS } from "@/shared/gamification/leagues";
 import { CosmeticDot } from "@/components/learn/rewards/cosmetic-dot";
 import { Dot, type DotMood } from "@/components/brand/dot";
 import { cn } from "@/lib/utils";
-import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, shortDate, type CareerNodeState } from "@/lib/profile-view";
+import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, shortDate, standingTiles, type CareerNodeState, type StandingTile } from "@/lib/profile-view";
 import { ShareProfileButton } from "./share-profile-button";
 import { RevealMore } from "./reveal-more";
 import { AchievementClaimButton } from "./achievement-claim-button";
@@ -76,6 +76,17 @@ function HeroStat({ value, label }: { value: string; label: string }) {
     <div className="min-w-0 rounded-xl border-2 border-b-4 border-white/10 bg-white/[0.06] px-3.5 py-3">
       <p className="truncate text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
       <p className="mt-0.5 truncate text-xs font-medium uppercase tracking-wide text-white/60">{label}</p>
+    </div>
+  );
+}
+
+/** One standing tile in the header: the rank big, what it ranks, and its context. */
+function RankTile({ tile, lead }: { tile: StandingTile; lead: boolean }) {
+  return (
+    <div className={cn("min-w-0 rounded-xl border-2 border-b-4 px-3.5 py-3", lead ? "border-[var(--brand-yellow)]/50 bg-[var(--brand-yellow)]/10" : "border-white/10 bg-white/[0.06]")}>
+      <p className={cn("truncate text-2xl font-semibold tracking-tight tabular-nums", lead && "text-[var(--brand-yellow)]")}>{tile.value}</p>
+      <p className="mt-0.5 truncate text-xs font-semibold uppercase tracking-wide text-white/80">{tile.label}</p>
+      <p className="mt-0.5 truncate text-xs text-white/55" title={tile.sub}>{tile.sub}</p>
     </div>
   );
 }
@@ -552,6 +563,7 @@ export function PublicProfileCard({
   const claims: Claims = new Map(isOwner ? (profile.achievementClaims ?? []).map((claim) => [claim.id, claim]) : []);
   const claimTotal = [...claims.values()].reduce((sum, claim) => sum + claim.credits, 0);
 
+  const ranks = standingTiles(profile.standing ?? null, profile.records);
   const stats: { value: string; label: string }[] = [];
   if (profile.xpTotal !== null) stats.push({ value: profile.xpTotal.toLocaleString(), label: "Lifetime XP" });
   if (profile.records) stats.push({ value: String(profile.records.longestStreakDays), label: "Best streak" });
@@ -578,28 +590,36 @@ export function PublicProfileCard({
                   <HeroTag highlight>
                     <Award className="size-3.5" aria-hidden /> {CAREER_TIER_LABELS[profile.careerTier]}
                   </HeroTag>
-                  <HeroTag>
-                    <GraduationCap className="size-3.5" aria-hidden /> {profile.coursesCompleted} {profile.coursesCompleted === 1 ? "course" : "courses"} completed
-                  </HeroTag>
                   {joined ? (
                     <HeroTag>
                       <Calendar className="size-3.5" aria-hidden /> Joined {joined}
-                    </HeroTag>
-                  ) : null}
-                  {profile.currentCourse ? (
-                    <HeroTag>
-                      <BookOpen className="size-3.5 shrink-0" aria-hidden /> <span className="max-w-[18rem] truncate" title={profile.currentCourse.title}>{profile.currentCourse.title}</span>
                     </HeroTag>
                   ) : null}
                 </div>
               </div>
             </div>
             <div className="flex flex-col gap-3">
-              <div className={cn("grid gap-2.5 xl:min-w-80", stats.length === 3 ? "grid-cols-3" : stats.length === 2 ? "grid-cols-2" : "grid-cols-1")} aria-label="Profile stats">
-                {stats.map((stat) => (
-                  <HeroStat key={stat.label} value={stat.value} label={stat.label} />
-                ))}
-              </div>
+              {ranks.length > 0 ? (
+                <div className={cn("grid gap-2.5 xl:min-w-[26rem]", ranks.length === 1 ? "grid-cols-1" : "grid-cols-2")} aria-label="Where you stand">
+                  {ranks.map((tile, index) => (
+                    <RankTile key={tile.key} tile={tile} lead={index === 0} />
+                  ))}
+                </div>
+              ) : (
+                <>
+                  <div className={cn("grid gap-2.5 xl:min-w-80", stats.length === 3 ? "grid-cols-3" : stats.length === 2 ? "grid-cols-2" : "grid-cols-1")} aria-label="Profile stats">
+                    {stats.map((stat) => (
+                      <HeroStat key={stat.label} value={stat.value} label={stat.label} />
+                    ))}
+                  </div>
+                  {isOwner && !profile.hidden ? (
+                    <Link href="/leaderboard" className="flex items-center gap-2 rounded-xl border-2 border-dashed border-white/20 px-3.5 py-2.5 text-sm text-white/80 hover:bg-white/[0.06]">
+                      <Medal className="size-4 shrink-0 text-[var(--brand-yellow)]" aria-hidden />
+                      <span>Join the leaderboard to see where you rank.</span>
+                    </Link>
+                  ) : null}
+                </>
+              )}
               {canShare ? (
                 <ShareProfileButton shareUrl={publicShareUrl} className="w-full sm:w-auto sm:self-start xl:self-end" />
               ) : (

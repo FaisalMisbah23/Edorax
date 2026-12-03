@@ -1,4 +1,4 @@
-import type { AchievementView } from "@/shared/api/public-profile";
+import type { AchievementView, ProfileRecords, ProfileStanding } from "@/shared/api/public-profile";
 import type { CareerRequirement, CareerTier } from "@/shared/api/gamification";
 import { CAREER_TIER_LABELS } from "@/shared/gamification/career";
 import { LEAGUE_TIER_LABELS, LEAGUE_TIER_ORDER } from "@/shared/gamification/leagues";
@@ -87,4 +87,42 @@ export function achievementProgressCopy(a: AchievementView): string {
     return `${currentLabel} → ${nextLabel}`;
   }
   return `${a.value} / ${a.nextTarget}`;
+}
+
+export type StandingTile = { key: string; value: string; label: string; sub: string };
+
+/**
+ * A rank as people say it: "Top 4%" on a board big enough for a percent to mean something,
+ * otherwise "#2 of 6". Never better than "Top 1%".
+ */
+export function rankPhrase(rank: number, total: number): string {
+  if (total >= 20) return `Top ${Math.max(1, Math.ceil((rank / total) * 100))}%`;
+  return `#${rank} of ${total}`;
+}
+
+/**
+ * The profile header's tiles: how the learner stands against other learners, best first, at
+ * most four. Empty when there is no rank to show (hidden, not on the boards, nothing yet).
+ */
+export function standingTiles(standing: ProfileStanding | null, records: ProfileRecords | null): StandingTile[] {
+  const tiles: StandingTile[] = [];
+  if (standing?.allTime) {
+    const { rank, total } = standing.allTime;
+    tiles.push({ key: "all-time", value: rankPhrase(rank, total), label: "Of all learners", sub: `#${rank} of ${total} by XP` });
+  }
+  if (standing?.league) {
+    const { tier, rank, groupSize } = standing.league;
+    tiles.push({ key: "league", value: `#${rank}`, label: `${LEAGUE_TIER_LABELS[tier]} league`, sub: `This week, of ${groupSize}` });
+  }
+  const best = records?.bestLeagueFinish;
+  if (standing && best) {
+    tiles.push({ key: "best", value: `#${best.rank}`, label: "Best finish", sub: `${LEAGUE_TIER_LABELS[best.tier]}, ${shortDate(best.weekKey)}` });
+  }
+  if (standing && standing.topThreeFinishes > 0) {
+    tiles.push({ key: "top3", value: `${standing.topThreeFinishes}×`, label: "Top 3 finishes", sub: "Course boards" });
+  }
+  if (standing && !best && records?.highestLeagueTier) {
+    tiles.push({ key: "highest", value: LEAGUE_TIER_LABELS[records.highestLeagueTier], label: "Highest league", sub: "Reached so far" });
+  }
+  return tiles.slice(0, 4);
 }

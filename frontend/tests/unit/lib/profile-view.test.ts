@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AchievementView } from "../../../src/shared/api/public-profile";
-import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy } from "../../../src/lib/profile-view";
+import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, rankPhrase, standingTiles } from "../../../src/lib/profile-view";
 
 function achievement(id: string, progress: number, tier: number, nextTarget: number | null): AchievementView {
   return {
@@ -103,5 +103,31 @@ describe("achievementProgressCopy", () => {
         tiers: leagueTiers,
       }),
     ).toBe("Silver → Gold");
+  });
+});
+
+describe("profile header standing", () => {
+  const records = {
+    longestStreakDays: 11, bestWeeklyXp: null, mostXpInADay: null,
+    bestLeagueFinish: { rank: 1, tier: "BRONZE" as const, weekKey: "2026-11-23" },
+    highestLeagueTier: "SILVER" as const, bestWeekChapters: null, mostStudyMinutesInADay: null,
+    longestSessionMinutes: 0, perfectQuizzes: 0, activeDays: 4,
+  };
+
+  it("says Top N% on a big board and #rank of total on a small one", () => {
+    expect(rankPhrase(3, 41)).toBe("Top 8%");
+    expect(rankPhrase(1, 5000)).toBe("Top 1%");
+    expect(rankPhrase(2, 6)).toBe("#2 of 6");
+  });
+
+  it("puts the all-time rank first and keeps at most four tiles", () => {
+    const tiles = standingTiles({ allTime: { rank: 3, total: 41 }, league: { tier: "SILVER", rank: 2, groupSize: 27 }, topThreeFinishes: 3 }, records);
+    expect(tiles.map((t) => t.key)).toEqual(["all-time", "league", "best", "top3"]);
+    expect(tiles[0]!.value).toBe("Top 8%");
+    expect(tiles[2]!.sub).toBe("Bronze, Nov 23");
+  });
+
+  it("shows no rank for a learner who is not on the leaderboards", () => {
+    expect(standingTiles(null, records)).toEqual([]);
   });
 });

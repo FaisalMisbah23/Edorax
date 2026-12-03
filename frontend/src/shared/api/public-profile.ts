@@ -38,7 +38,21 @@ export type PublicProfileView = {
   /** Personal records (persistent bests), or null when game elements are hidden. */
   records: ProfileRecords | null;
   /** Achievement cards, or null when game elements are hidden. */
-  achievements: AchievementView[] | null;
+  achievements: AchievementView[] | null;  /**
+   * Where the learner stands against other learners, for the profile header. Null when game
+   * elements are hidden or the learner has not joined the leaderboards: a rank is only shown for
+   * people who chose to appear on the boards.
+   */
+  standing: ProfileStanding | null;
+};
+
+export type ProfileStanding = {
+  /** This week's league: rank within the learner's own tier, and how many learners are in it. */
+  league: { tier: LeagueTier; rank: number; groupSize: number } | null;
+  /** All-time XP rank among every learner on the leaderboards. */
+  allTime: { rank: number; total: number } | null;
+  /** Weekly course boards the learner finished in the top three. */
+  topThreeFinishes: number;
 };
 
 export type AchievementViewTier = { label: string; target: number };
