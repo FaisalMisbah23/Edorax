@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
-import { starterTiles, startHref } from "@/lib/first-run";
+import { lookingForOrder, recommendCourses, recommendationReason, startHref, type FirstRunPick } from "@/lib/first-run";
 
 function course(overrides: Partial<CatalogCourseSummary>): CatalogCourseSummary {
   return {
@@ -30,30 +30,50 @@ function course(overrides: Partial<CatalogCourseSummary>): CatalogCourseSummary 
 
 const catalog = [
   course({ slug: "html", title: "HTML", chapterCount: 27 }),
-  course({ slug: "demo", title: "A one-lesson demo", chapterCount: 1 }),
   course({ slug: "html-copy", title: "HTML", chapterCount: 27 }),
+  course({ slug: "portfolio", title: "Build a portfolio", chapterCount: 12, projectGoal: "A two-page site" }),
   course({ slug: "design", title: "System design", difficulty: "Advanced" }),
   course({ slug: "paid", title: "Paid basics", pricingType: "PAID", priceCents: 1000 }),
   course({ slug: "talk", title: "Hard talks", category: "SOFT_SKILLS" }),
 ];
 
-describe("first-run tiles", () => {
-  it("lets 'Pick for me' open a free beginner course, preferring a full course over a demo", () => {
-    expect(starterTiles(catalog).best?.slug).toBe("html");
+const base: FirstRunPick = { occupation: "WORKING", field: "SOFTWARE", lookingFor: "TECH", level: "NEW" };
+
+describe("first-run recommendation", () => {
+  it("starts a new learner on a free beginner course, preferring a fuller course", () => {
+    const { main, area } = recommendCourses(catalog, base);
+    expect(area).toBe("TECH");
+    expect(main?.slug).toBe("html");
+  });
+
+  it("gives students and job seekers a course that ends in a project first", () => {
+    expect(recommendCourses(catalog, { ...base, occupation: "STUDENT" }).main?.slug).toBe("portfolio");
+    expect(recommendCourses(catalog, { ...base, occupation: "JOB_SEEKING" }).main?.slug).toBe("portfolio");
+  });
+
+  it("puts advanced courses first for someone who uses it already", () => {
+    expect(recommendCourses(catalog, { ...base, level: "WORK" }).main?.slug).toBe("design");
+  });
+
+  it("uses the learner's field when they are not sure what to learn", () => {
+    expect(recommendCourses(catalog, { ...base, field: "BUSINESS", lookingFor: null }).main?.slug).toBe("talk");
   });
 
   it("shows a course published twice under one title only once", () => {
-    expect(starterTiles(catalog).tiles.filter((item) => item.title === "HTML")).toHaveLength(1);
+    const { main, others } = recommendCourses(catalog, base);
+    expect([main, ...others].filter((item) => item?.title === "HTML")).toHaveLength(1);
   });
 
-  it("lets areas take turns so the first tiles show the range of topics", () => {
-    expect(starterTiles(catalog).tiles.slice(0, 2).map((item) => item.slug)).toEqual(["html", "talk"]);
+  it("lists the area that suits the learner's field first", () => {
+    expect(lookingForOrder(catalog, "BUSINESS")).toEqual(["SOFT_SKILLS", "TECH"]);
+    expect(lookingForOrder(catalog, "OTHER")).toEqual(["TECH", "SOFT_SKILLS"]);
   });
 
-  it("keeps to the limit and puts paid courses last", () => {
-    const { tiles } = starterTiles(catalog, 4);
-    expect(tiles).toHaveLength(4);
-    expect(tiles.map((item) => item.slug)).not.toContain("paid");
+  it("explains the pick with the learner's own answers", () => {
+    expect(recommendationReason({ ...base, occupation: "STUDENT" }, "Tech", true)).toBe(
+      "Because you are a student, you picked Tech and you are new to it. It ends with a project you can show."
+    );
+    expect(recommendationReason(base, null, false)).toBe("Because you have a job and you are new to it, this is a good place to start.");
   });
 
   it("opens lesson 1 for free courses and the course page for paid ones", () => {

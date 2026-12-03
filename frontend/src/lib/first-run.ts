@@ -1,52 +1,132 @@
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
+import type { FirstRunField, FirstRunLevel, FirstRunOccupation } from "@/shared/api/learner";
+import type { CourseCategory } from "@/shared/domain/enums";
 import { difficultyRank } from "@/lib/learner-onboarding";
 
-// The first-run screen: real courses as tiles. One tap opens lesson 1. No questions first.
+// First visit: four taps (what you do, your field, what you are looking for, how much you know),
+// then one course picked from those answers. Every answer changes the result.
 
-function starterOrder(a: CatalogCourseSummary, b: CatalogCourseSummary): number {
-  const free = Number(a.pricingType !== "FREE") - Number(b.pricingType !== "FREE");
-  if (free) return free;
-  const level = difficultyRank(a.difficulty) - difficultyRank(b.difficulty);
-  if (level) return level;
-  const rating = (b.ratingAverage ?? 0) - (a.ratingAverage ?? 0);
-  if (rating) return rating;
-  const reviews = b.ratingCount - a.ratingCount;
-  if (reviews) return reviews;
-  // A fuller course is a better first step than a one-lesson demo.
-  const size = b.chapterCount - a.chapterCount;
-  if (size) return size;
-  return a.title.localeCompare(b.title);
+export const OCCUPATION_OPTIONS: ReadonlyArray<{ value: FirstRunOccupation; label: string; hint: string }> = [
+  { value: "STUDENT", label: "I am a student", hint: "At school, college or a course" },
+  { value: "WORKING", label: "I have a job", hint: "Full time or part time" },
+  { value: "JOB_SEEKING", label: "I am looking for a job", hint: "Or changing careers" },
+  { value: "OWN_BUSINESS", label: "I run my own business", hint: "Or I freelance" },
+];
+
+export const FIELD_OPTIONS: ReadonlyArray<{ value: FirstRunField; label: string; area: CourseCategory | null }> = [
+  { value: "SOFTWARE", label: "Software, IT or data", area: "TECH" },
+  { value: "BUSINESS", label: "Business, sales or marketing", area: "SOFT_SKILLS" },
+  { value: "DESIGN", label: "Design or media", area: "TECH" },
+  { value: "EDUCATION", label: "Teaching or training", area: "SOFT_SKILLS" },
+  { value: "HEALTH", label: "Health or care", area: "SOFT_SKILLS" },
+  { value: "OTHER", label: "Something else", area: null },
+];
+
+/** What each area offers, in the learner's words. */
+export const LOOKING_FOR_TEXT: Record<CourseCategory, { label: string; hint: string }> = {
+  TECH: { label: "Build websites and software", hint: "Code, step by step" },
+  CLOUD_DEVOPS: { label: "Run apps on servers and the cloud", hint: "Networks, servers, deploys" },
+  SOFT_SKILLS: { label: "Work better with people", hint: "Communicate, lead, decide" },
+};
+
+export const LEVEL_OPTIONS: ReadonlyArray<{ value: FirstRunLevel; label: string; hint: string }> = [
+  { value: "NEW", label: "I am new to it", hint: "Start from the first step" },
+  { value: "SOME", label: "I know a little", hint: "I have tried the basics" },
+  { value: "WORK", label: "I use it already", hint: "Skip what I know" },
+];
+
+export const PACE_OPTIONS: ReadonlyArray<{ minutes: 5 | 10 | 20; label: string }> = [
+  { minutes: 5, label: "5 min a day" },
+  { minutes: 10, label: "10 min a day" },
+  { minutes: 20, label: "20 min a day" },
+];
+
+/** The area that suits a field, if we have courses in it. */
+export function suggestedArea(field: FirstRunField | null, areas: readonly CourseCategory[]): CourseCategory | null {
+  const area = FIELD_OPTIONS.find((option) => option.value === field)?.area ?? null;
+  return area && areas.includes(area) ? area : null;
 }
+
+/** Areas that have at least one course, with the one that suits the learner's field first. */
+export function lookingForOrder(courses: readonly CatalogCourseSummary[], field: FirstRunField | null): CourseCategory[] {
+  const areas = (Object.keys(LOOKING_FOR_TEXT) as CourseCategory[]).filter((area) => courses.some((course) => course.category === area));
+  const first = suggestedArea(field, areas);
+  return first ? [first, ...areas.filter((area) => area !== first)] : areas;
+}
+
+function levelFit(difficulty: string | null, level: FirstRunLevel): number {
+  const rank = difficultyRank(difficulty);
+  if (level === "NEW") return rank;
+  if (level === "SOME") return Math.abs(rank - 0.5);
+  return 2 - rank;
+}
+
+export type FirstRunPick = {
+  occupation: FirstRunOccupation;
+  field: FirstRunField;
+  lookingFor: CourseCategory | null;
+  level: FirstRunLevel;
+};
 
 /**
- * The tiles to show and the course "Pick for me" opens. One tile per title (a course published
- * in several copies shows once). Areas take turns, so the first row shows the range of topics
- * instead of six courses from one area.
+ * The course to start with and two others. The area comes from what they are looking for (or
+ * their field when they are not sure). Free courses come first, then the fit for their level.
+ * Students and job seekers get courses that end in a project first: something to show.
  */
-export function starterTiles(
+export function recommendCourses(
   courses: readonly CatalogCourseSummary[],
-  limit = 6
-): { tiles: CatalogCourseSummary[]; best: CatalogCourseSummary | null } {
+  answers: FirstRunPick
+): { main: CatalogCourseSummary | null; others: CatalogCourseSummary[]; area: CourseCategory | null } {
   const unique = courses.filter((course, index) => courses.findIndex((other) => other.title === course.title) === index);
-  const sorted = [...unique].sort(starterOrder);
-  const byArea = new Map<string, CatalogCourseSummary[]>();
-  for (const course of sorted) {
-    const list = byArea.get(course.category) ?? [];
-    list.push(course);
-    byArea.set(course.category, list);
-  }
-  const queues = [...byArea.values()];
-  const tiles: CatalogCourseSummary[] = [];
-  while (tiles.length < limit && queues.some((queue) => queue.length)) {
-    for (const queue of queues) {
-      const next = queue.shift();
-      if (next && tiles.length < limit) tiles.push(next);
+  const areas = [...new Set(unique.map((course) => course.category))];
+  const area = answers.lookingFor ?? suggestedArea(answers.field, areas);
+  const inArea = area ? unique.filter((course) => course.category === area) : [];
+  const pool = inArea.length ? inArea : unique;
+  const wantsProject = answers.occupation === "STUDENT" || answers.occupation === "JOB_SEEKING";
+  const sorted = [...pool].sort((a, b) => {
+    const free = Number(a.pricingType !== "FREE") - Number(b.pricingType !== "FREE");
+    if (free) return free;
+    const fit = levelFit(a.difficulty, answers.level) - levelFit(b.difficulty, answers.level);
+    if (fit) return fit;
+    if (wantsProject) {
+      const project = Number(!a.projectGoal) - Number(!b.projectGoal);
+      if (project) return project;
     }
-  }
-  return { tiles, best: sorted[0] ?? null };
+    const rating = (b.ratingAverage ?? 0) - (a.ratingAverage ?? 0);
+    if (rating) return rating;
+    const reviews = b.ratingCount - a.ratingCount;
+    if (reviews) return reviews;
+    // A fuller course is a better first step than a one-lesson demo.
+    const size = b.chapterCount - a.chapterCount;
+    if (size) return size;
+    return a.title.localeCompare(b.title);
+  });
+  return { main: sorted[0] ?? null, others: sorted.slice(1, 3), area: inArea.length ? area : null };
 }
 
-/** Where a tile goes: free courses enroll and open lesson 1; paid ones show the course page. */
+const OCCUPATION_REASON: Record<FirstRunOccupation, string> = {
+  STUDENT: "you are a student",
+  WORKING: "you have a job",
+  JOB_SEEKING: "you are looking for a job",
+  OWN_BUSINESS: "you run your own business",
+};
+
+const LEVEL_REASON: Record<FirstRunLevel, string> = {
+  NEW: "new to it",
+  SOME: "know a little",
+  WORK: "use it already",
+};
+
+/** One sentence that shows the learner how their answers chose the course. */
+export function recommendationReason(answers: FirstRunPick, areaLabel: string | null, endsInProject: boolean): string {
+  const who = OCCUPATION_REASON[answers.occupation];
+  const level = LEVEL_REASON[answers.level];
+  const project = endsInProject && (answers.occupation === "STUDENT" || answers.occupation === "JOB_SEEKING") ? " It ends with a project you can show." : "";
+  if (!areaLabel) return `Because ${who} and you are ${level}, this is a good place to start.${project}`;
+  return `Because ${who}, you picked ${areaLabel} and you are ${level}.${project}`;
+}
+
+/** Where the start button goes: free courses enroll and open lesson 1; paid ones show the course. */
 export function startHref(course: CatalogCourseSummary): string {
   return course.pricingType === "FREE" ? `/enroll/${course.slug}` : `/catalog/${course.slug}`;
 }

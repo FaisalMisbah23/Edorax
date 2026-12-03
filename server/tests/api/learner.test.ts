@@ -3,6 +3,7 @@ import request from "supertest";
 import { createApp } from "../../src/app.js";
 import { prisma } from "../../src/db/prisma.js";
 import { Prisma } from "../../src/generated/prisma/index.js";
+import { clearWeeklyGoal } from "../../src/services/learner/weekly-goal.js";
 import { completeChapter, createCourseFixture } from "../helpers/fixtures.js";
 
 const app = createApp();
@@ -51,19 +52,22 @@ describe("/api/v1/learner", () => {
     const before = await request(app).get("/api/v1/learner/dashboard").set(auth());
     expect(before.body.data.firstRun).toEqual({ show: true });
 
-    const bad = await request(app).put("/api/v1/learner/first-run").set(auth()).send({ course: fx.course.slug, pickedForMe: false, note: "typed text" });
+    const answers = { occupation: "STUDENT", field: "SOFTWARE", lookingFor: "TECH", level: "NEW", dailyMinutes: 10, course: fx.course.slug };
+    const bad = await request(app).put("/api/v1/learner/first-run").set(auth()).send({ ...answers, note: "typed text" });
     expect(bad.status).toBe(400);
 
-    const saved = await request(app).put("/api/v1/learner/first-run").set(auth()).send({ course: fx.course.slug, pickedForMe: true });
+    const saved = await request(app).put("/api/v1/learner/first-run").set(auth()).send(answers);
     expect(saved.status).toBe(204);
     const user = await prisma.user.findUniqueOrThrow({ where: { id: fx.learner.id } });
-    expect(user.firstRun).toEqual({ course: fx.course.slug, pickedForMe: true });
+    expect(user.firstRun).toEqual(answers);
 
     const after = await request(app).get("/api/v1/learner/dashboard").set(auth());
     expect(after.body.data.firstRun).toEqual({ show: false });
+    expect(after.body.data.habit.goal).toMatchObject({ period: "DAILY", kind: "MINUTES", target: 10 });
 
     // Put the shared fixture learner back for the other tests.
     await prisma.user.update({ where: { id: fx.learner.id }, data: { firstRun: Prisma.DbNull, firstRunAt: null } });
+    await clearWeeklyGoal(fx.learner.id);
   });
 
   it("reports progress per course and overall", async () => {
