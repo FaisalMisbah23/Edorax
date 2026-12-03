@@ -58,6 +58,7 @@ export function OpenQuestionClient({
   onComplete,
   onFeedback,
   onRetryAttempt,
+  onAttemptsExhausted,
 }: {
   id: string;
   config: SanitizedOpenQuestionConfig;
@@ -79,6 +80,8 @@ export function OpenQuestionClient({
   onFeedback?: (kind: "error" | "notification" | "success") => void;
   /** Fired after a wrong LLM attempt so quiz integrity can advance. */
   onRetryAttempt?: () => void;
+  /** Fired when the last graded attempt fails, so the page can reload progress without a manual refresh. */
+  onAttemptsExhausted?: () => void;
 }) {
   const quizSession = useQuizSession();
   const llmMode = config.autoGrade === "llm";
@@ -180,6 +183,7 @@ export function OpenQuestionClient({
           onFeedback?.("error");
           onRetryAttempt?.();
           quizSession?.reportWrongAttempt?.();
+          if ((data.attempt ?? 0) >= config.maxAttempts) onAttemptsExhausted?.();
         }
         return;
       }
@@ -256,7 +260,13 @@ export function OpenQuestionClient({
               {!submitted ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                   <PenLine className="size-3" aria-hidden />
-                  {llmMode ? "Instant short answer" : urlMeta.showUrl ? "Answer or link" : "Short answer"}
+                  {llmMode
+                    ? "Instant short answer"
+                    : urlMeta.showUrl
+                      ? config.minWords > 0 && !urlMeta.urlRequired
+                        ? "Answer plus optional link"
+                        : "Answer or link"
+                      : "Short answer"}
                 </span>
               ) : null}
             </div>
@@ -314,6 +324,11 @@ export function OpenQuestionClient({
                     Not quite{typeof llmResult.attempt === "number" ? ` (try ${llmResult.attempt})` : ""}
                   </p>
                 </div>
+                {config.countsOnSubmit ? (
+                  <p className="border-b border-destructive px-4 py-3 text-sm font-medium leading-relaxed text-foreground">
+                    This already counts as done, so you can go on to the next lesson now. The notes below are tips. Come back and improve your answer whenever you like.
+                  </p>
+                ) : null}
                 {llmResult.explanation ? (
                   <p className="whitespace-pre-wrap px-4 py-3 text-sm leading-relaxed text-foreground">
                     {llmResult.explanation}
@@ -451,10 +466,16 @@ export function OpenQuestionClient({
                 <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3 text-xs text-muted-foreground">
                     {config.minWords > 0 ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className={cn(tooShort && wordCount > 0 && "text-foreground")}>
                           {wordCount} / {config.minWords} words minimum
                         </span>
+                        {tooShort && urlMeta.showUrl && !urlMeta.urlRequired && url.trim().length > 0 ? (
+                          <span className="text-foreground">
+                            Your written answer still needs {config.minWords - wordCount} more{" "}
+                            {config.minWords - wordCount === 1 ? "word" : "words"}. The link is an optional extra and does not count.
+                          </span>
+                        ) : null}
                         <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
                           <div
                             className={cn(

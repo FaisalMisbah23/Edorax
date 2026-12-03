@@ -135,6 +135,7 @@ export type LearnerProgressCourse = {
   activeDays: number;
   weekSeconds: number;
   totalStudySeconds: number;
+  /** Study seconds for each of the last 365 days, oldest first, ending today (UTC). */
   dailyActivity: DashboardDay[];
   continueHref: string | null;
   modules: LearnerProgressModule[];
@@ -191,7 +192,7 @@ export type ProfileUpdateInput = { name: string; timezone: string; skills: strin
 export type StreakPopupDayView = {
   day: string;
   weekday: string;
-  status: "completed" | "missed" | "today";
+  status: "completed" | "missed" | "today" | "inactive";
   seconds: number;
 };
 

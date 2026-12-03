@@ -316,6 +316,34 @@ export function HelpNoteTimeline({
                         </blockquote>
                       )}
 
+                      {message.attachments.length > 0 && (
+                        <div
+                          className={cn(
+                            "mb-1.5 grid gap-1.5",
+                            message.attachments.length > 1 ? "grid-cols-2" : "grid-cols-1",
+                          )}
+                        >
+                          {message.attachments.map((attachment, attachmentIndex) => (
+                            <a
+                              key={attachment.id}
+                              href={attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Open screenshot ${attachmentIndex + 1} full size`}
+                              className="block overflow-hidden rounded-lg outline-none ring-1 ring-black/10 focus-visible:ring-2 focus-visible:ring-brand-yellow"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element -- a private, session-gated image */}
+                              <img
+                                src={attachment.url}
+                                alt={`Screenshot ${attachmentIndex + 1} from ${message.authorName}`}
+                                loading="lazy"
+                                className="max-h-64 w-full bg-background object-cover"
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
                       {/* The text and the time share a line, like the reference: the time sits at the
                           bottom right, and the invisible spacer keeps long text clear of it. */}
                       <p className="whitespace-pre-wrap break-words">

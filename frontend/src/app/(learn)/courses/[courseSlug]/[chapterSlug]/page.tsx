@@ -12,6 +12,7 @@ import { stripInteractiveBlockTags } from "@/lib/strip-interactive-block-tags";
 import { extractHeadings } from "@/shared/lib/mdx-headings";
 import { ChapterReaderShell } from "@/components/learn/chapter-reader-shell";
 import { LockedChapterView } from "@/components/learn/locked-chapter";
+import { CourseScoreGatePanel } from "@/components/learn/course-score-gate";
 import { VariantThemeScope, variantForTrack } from "@/components/learn/variant-theme";
 import { signOutAction } from "@/server/auth/actions";
 import { loadChapterNarration } from "@/lib/narration";
@@ -68,6 +69,28 @@ export default async function ChapterReaderPage({
   }
   const variant = variantForTrack(view.track);
 
+  if (view.scoreGate && !view.content) {
+    return (
+      <VariantThemeScope variant={variant}>
+        <LockedChapterView
+          courseSlug={course.slug}
+          courseTitle={course.title}
+          lessonLabel={chapter.lessonLabel}
+          chapterTitle={chapter.title}
+          currentChapterSlug={chapter.slug}
+          previous={view.scoreGate.continueFrom}
+          modules={modules}
+          user={user}
+          signOutAction={signOutAction}
+          checkpointsCompleted={0}
+          checkpointsTotal={chapter.blockCount}
+          chapterComplete={false}
+          overlay={<CourseScoreGatePanel courseSlug={course.slug} chapterTitle={chapter.title} gate={view.scoreGate} />}
+        />
+      </VariantThemeScope>
+    );
+  }
+
   if (view.locked || !view.content) {
     return (
       <VariantThemeScope variant={variant}>
@@ -112,7 +135,11 @@ export default async function ChapterReaderPage({
         courseSlug={course.slug}
         courseTitle={course.title}
         projectGoal={course.projectGoal}
-        variant={variant ? { productName: variant.productName, label: variant.label } : null}
+        variant={
+          variant
+            ? { productName: variant.productName, label: variant.label }
+            : null
+        }
         lessonLabel={chapter.lessonLabel}
         chapterTitle={chapter.title}
         chapterSlug={chapter.slug}
@@ -155,6 +182,7 @@ export default async function ChapterReaderPage({
             nextLocked={content.nextLocked}
             canMarkComplete={content.canMarkComplete}
             chapterComplete={content.chapterComplete}
+            integrityMode={course.integrityMode}
           />
         ) : (
           <ChapterMdx source={source} courseLabMode />

@@ -1109,7 +1109,25 @@
     "./components/learn/chapter-toc": "./src/components/learn/chapter-toc.tsx",
     "./components/learn/copy-code-button": "./src/components/learn/copy-code-button.tsx",
     "./components/learn/code-toolbar": "./src/components/learn/code-toolbar.tsx",
-    "./lib/sound-feedback": "./src/lib/sound-feedback.ts"
+    "./components/learn/code-editor": "./src/components/learn/code-editor.tsx",
+    "./lib/format-code": "./src/lib/format-code.ts",
+    "./lib/sound-feedback": "./src/lib/sound-feedback.ts",
+    "./canvas/models/chart": "./src/canvas/models/chart.ts",
+    "./canvas/primitives/chart": "./src/canvas/primitives/chart.tsx",
+    "./canvas/models/scale-picker": "./src/canvas/models/scale-picker.ts",
+    "./canvas/primitives/scale-picker": "./src/canvas/primitives/scale-picker.tsx",
+    "./canvas/models/guess-reveal": "./src/canvas/models/guess-reveal.ts",
+    "./canvas/primitives/guess-reveal": "./src/canvas/primitives/guess-reveal.tsx",
+    "./canvas/models/log-explorer": "./src/canvas/models/log-explorer.ts",
+    "./canvas/primitives/log-explorer": "./src/canvas/primitives/log-explorer.tsx",
+    "./canvas/models/command-explainer": "./src/canvas/models/command-explainer.ts",
+    "./canvas/primitives/command-explainer": "./src/canvas/primitives/command-explainer.tsx",
+    "./canvas/models/role-play": "./src/canvas/models/role-play.ts",
+    "./canvas/primitives/role-play": "./src/canvas/primitives/role-play.tsx",
+    "./canvas/models/self-check-cards": "./src/canvas/models/self-check-cards.ts",
+    "./canvas/primitives/self-check-cards": "./src/canvas/primitives/self-check-cards.tsx",
+    "./canvas/models/architecture": "./src/canvas/models/architecture.ts",
+    "./canvas/primitives/architecture": "./src/canvas/primitives/architecture.tsx"
   },
   "files": [
     "src",
@@ -1140,6 +1158,14 @@
     "unified": "^11.0.5",
     "remark-parse": "^11.0.0",
     "remark-gfm": "^4.0.1",
-    "@types/d3-scale": "^4.0.9"
+    "@types/d3-scale": "^4.0.9",
+    "@codemirror/autocomplete": "^6.18.6",
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/lang-javascript": "^6.2.4",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.36.5",
+    "@lezer/highlight": "^1.2.1",
+    "prettier": "^3.5.3"
   }
 }

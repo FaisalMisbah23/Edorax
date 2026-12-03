@@ -22,6 +22,7 @@ import { listRewards, purchaseReward as purchaseRewardService, setActiveReward a
 import { claimAchievement } from "../services/gamification/achievements.js";
 import { claimQuest as claimQuestService, loadWeeklyQuests } from "../services/gamification/quests.js";
 import { listUserHighlights } from "../services/chapters/highlights.js";
+import { listLearnerNotebookSolvedWork } from "../services/learner/notebook.js";
 import type { LeaderboardHubQuery } from "../validations/learner.js";
 
 function displayName(user: { name: string | null; email: string }) {
@@ -187,4 +188,8 @@ export async function leaderboards(req: Request, res: Response) {
 
 export async function highlights(req: Request, res: Response) {
   ok(res, await listUserHighlights(req.user!));
+}
+
+export async function notebook(req: Request, res: Response) {
+  ok(res, await listLearnerNotebookSolvedWork(req.user!.id));
 }

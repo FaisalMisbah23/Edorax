@@ -29,6 +29,7 @@ import {
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { findChapterIndex } from "./chapter-slug.js";
 import { switchModuleVersionForChapter } from "../courses/module-versions.js";
+import { chapterScoreRequired, courseScoreRequired } from "../../shared/api/course-scores.js";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -44,7 +45,9 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       slug: true,
       title: true,
       projectGoal: true,
+      integrityMode: true,
       sequential: true,
+      lockScope: true,
       familySlug: true,
       mentorId: true,
       variantFamily: true,
@@ -67,7 +70,10 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
               isMilestone: true,
               estimatedMinutes: true,
               readerMode: true,
-              blocks: { where: { archivedAt: null }, select: { type: true, required: true, archivedAt: true } },
+              blocks: {
+                where: { archivedAt: null },
+                select: { type: true, required: true, archivedAt: true },
+              },
             },
           },
         },
@@ -179,7 +185,13 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
   const { modules } = syllabus;
 
   const base = {
-    course: { id: course.id, slug: course.slug, title: course.title, projectGoal: course.projectGoal },
+    course: {
+      id: course.id,
+      slug: course.slug,
+      title: course.title,
+      projectGoal: course.projectGoal,
+      integrityMode: course.integrityMode,
+    },
     chapter: {
       id: chapter.id,
       slug: chapter.slug,
@@ -193,7 +205,12 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     prev: link(prev),
     next: link(next),
     modules,
-    track: buildCourseTrack(course.variantFamily ? resolveCourseFamily(course.familySlug, course.variantFamily) : course.familySlug, enrollment),
+    track: buildCourseTrack(
+      course.variantFamily
+        ? resolveCourseFamily(course.familySlug, course.variantFamily)
+        : course.familySlug,
+      enrollment,
+    ),
   };
 
   const locked = !bypassLocking && (gate?.lockedIds.has(chapter.id) ?? false);
@@ -201,6 +218,64 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
     const prevId = previousChapterId(gate?.orderedIds ?? [], chapter.id);
     const previous = (prevId ? flatChapters.find((c) => c.id === prevId) : prev) ?? null;
     return { ...base, locked: true, previous: previous ? { slug: previous.slug, title: previous.title } : null, content: null };
+  }
+
+  // The required 1 to 10 course score: from the third chapter on, a learner who has finished the
+  // first chapters must score the course before opening a chapter they have not finished. The
+  // first chapters, finished chapters, and the instructor preview never wait on it.
+  if (!bypassLocking) {
+    const completedHere = gate ? gate.orderedIds.filter((id) => gate.progressById.get(id) === "COMPLETED").length : enrollment.chaptersCompleted;
+    const mustScore = courseScoreRequired({
+      chapterIndex: index,
+      chapterComplete: gate?.progressById.get(chapter.id) === "COMPLETED",
+      chaptersCompleted: Math.max(completedHere, enrollment.chaptersCompleted),
+      hasScore: Boolean(await prisma.courseScore.findUnique({
+        where: { courseId_userId: { courseId: course.id, userId: user.id } },
+        select: { id: true },
+      })),
+    });
+    const chaptersCompleted = Math.max(completedHere, enrollment.chaptersCompleted);
+    const continueFrom = prev ? { slug: prev.slug, title: prev.title } : null;
+    if (mustScore) {
+      return { ...base, locked: false, previous: null, scoreGate: { kind: "COURSE", chaptersCompleted, continueFrom }, content: null };
+    }
+
+    // After that, every second chapter: score the last two before opening the next one. Only the
+    // pair right before this chapter is asked about, so a learner with a backlog is not stopped
+    // once per missed pair.
+    const anchor = flatChapters[index - 1];
+    const before = flatChapters[index - 2];
+    const done = (id: string) => gate?.progressById.get(id) === "COMPLETED";
+    const pairInput = {
+      chapterIndex: index,
+      chapterComplete: done(chapter.id),
+      previousTwoComplete: Boolean(anchor && before && done(anchor.id) && done(before.id)),
+      hasScore: false,
+    };
+    if (anchor && before && chapterScoreRequired(pairInput)) {
+      const hasPairScore = Boolean(
+        await prisma.chapterScore.findUnique({
+          where: { userId_chapterId: { userId: user.id, chapterId: anchor.id } },
+          select: { id: true },
+        }),
+      );
+      if (!hasPairScore) {
+        return {
+          ...base,
+          locked: false,
+          previous: null,
+          scoreGate: {
+            kind: "CHAPTERS",
+            chaptersCompleted,
+            continueFrom,
+            chapterId: anchor.id,
+            titles: [before.title, anchor.title],
+            quiz: anchor.readerMode === "QUIZ",
+          },
+          content: null,
+        };
+      }
+    }
   }
 
   if (!forDownload) {
@@ -292,7 +367,7 @@ export async function loadChapterReader(courseSlug: string, chapterSlug: string,
       canMarkComplete: !chapterComplete && remaining <= 0 && !reflectionPending,
       checkpointsCompleted,
       checkpointsTotal,
-      nextLocked: !bypassLocking && course.sequential && !chapterComplete && Boolean(next),
+      nextLocked: !bypassLocking && course.sequential && !chapterComplete && Boolean(next) && (course.lockScope !== "MODULE" || next?.moduleOrder === chapter.moduleOrder),
       reflectionPending,
       recap: {
         checks: chapterChecksLine(checkpointsCompleted, checkpointsTotal),

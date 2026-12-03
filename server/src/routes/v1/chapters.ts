@@ -14,6 +14,8 @@ import {
   headingNoteParams,
   highlightCreateBody,
   learningLogBody,
+  practiceQuizCheckBody,
+  practiceQuizGenerateBody,
   quizSubmitBody,
 } from "../../validations/chapters.js";
 
@@ -36,6 +38,19 @@ router.post(
 const learner = [authenticate, requireVerified] as const;
 router.get("/:chapterId/quiz", ...learner, validateParams(chapterParams), chapters.quizState);
 router.post("/:chapterId/integrity", ...learner, validateParams(chapterParams), integrity.openAttempt);
+router.post(
+  "/:chapterId/secure-launch",
+  ...learner,
+  validateParams(chapterParams),
+  userRateLimit({
+    scope: "secure-launch",
+    max: 10,
+    keyFrom: (req) => req.params.chapterId as string,
+    message: "Too many exam launches. Wait a moment.",
+  }),
+  integrity.secureLaunch,
+);
+
 router.post("/:chapterId/complete", ...learner, validateParams(chapterParams), chapters.complete);
 router.put("/:chapterId/checklist/:itemId", ...learner, validate({ params: checklistItemParams, body: checklistItemBody }), chapters.putChecklistItem);
 router.put("/:chapterId/learning-log", ...learner, validate({ params: chapterParams, body: learningLogBody }), chapters.putLearningLog);
@@ -61,6 +76,20 @@ router.post(
   validate({ params: chapterParams, body: askChapterBody }),
   userRateLimit({ scope: "chapter-ask", max: 10, message: "You are asking quickly. Wait a minute and try again." }),
   chapters.ask
+);
+router.post(
+  "/:chapterId/practice-quiz",
+  ...learner,
+  validate({ params: chapterParams, body: practiceQuizGenerateBody }),
+  userRateLimit({ scope: "chapter-practice-quiz", max: 10, message: "You are generating quizzes quickly. Wait a minute and try again." }),
+  chapters.generatePracticeQuizHandler
+);
+router.post(
+  "/:chapterId/practice-quiz/check",
+  ...learner,
+  validate({ params: chapterParams, body: practiceQuizCheckBody }),
+  userRateLimit({ scope: "chapter-practice-quiz-check", max: 30, message: "Too many checks. Wait a moment and try again." }),
+  chapters.checkPracticeQuizHandler
 );
 
 export default router;

@@ -26,6 +26,14 @@ export const PORTABLE_CANVAS_RENDERERS = [
   "phrase-fixer",
   "budget-stack",
   "slot-card",
+  "chart",
+  "scale-picker",
+  "guess-reveal",
+  "log-explorer",
+  "command-explainer",
+  "role-play",
+  "self-check-cards",
+  "architecture",
 ] as const;
 
 export type PortableCanvasRenderer = (typeof PORTABLE_CANVAS_RENDERERS)[number];
@@ -791,6 +799,17 @@ export const packetDataSchema = z
     config: z.record(z.string(), z.unknown()),
   })
   .passthrough();
+
+// The general-purpose renderers keep their schema next to their model, so each
+// one stays in its own folder; they are re-exported here with the others.
+export { chartDataSchema } from "./chart";
+export { scalePickerDataSchema } from "./scale-picker";
+export { guessRevealDataSchema } from "./guess-reveal";
+export { logExplorerDataSchema } from "./log-explorer";
+export { commandExplainerDataSchema } from "./command-explainer";
+export { rolePlayDataSchema } from "./role-play";
+export { selfCheckCardsDataSchema } from "./self-check-cards";
+export { architectureDataSchema } from "./architecture";
 
 export function parsePortable<T extends z.ZodType>(
   schema: T,

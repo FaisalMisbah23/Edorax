@@ -150,6 +150,8 @@ export function LearningLog({
   });
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  // True while an edit is waiting for its save, so "complete" is only announced once the server has it.
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = useRef<LearningLogAnswers>({});
@@ -171,6 +173,7 @@ export function LearningLog({
     if (result.ok) {
       setSaveStatus("saved");
       setLastSavedAt(result.savedAt ?? null);
+      if (Object.keys(pendingRef.current).length === 0) setHasUnsavedEdits(false);
     } else {
       setSaveStatus("error");
       pendingRef.current = { ...payload, ...pendingRef.current };
@@ -198,7 +201,10 @@ export function LearningLog({
   const updateAnswer = useCallback(
     (questionId: string, text: string) => {
       setAnswers((prev) => ({ ...prev, [questionId]: text }));
-      if (onSave) scheduleSave(questionId, text);
+      if (onSave) {
+        setHasUnsavedEdits(true);
+        scheduleSave(questionId, text);
+      }
     },
     [onSave, scheduleSave]
   );
@@ -217,10 +223,10 @@ export function LearningLog({
       announcedCompleteRef.current = false;
       return;
     }
-    if (saveStatus !== "saved" || announcedCompleteRef.current) return;
+    if (saveStatus !== "saved" || hasUnsavedEdits || announcedCompleteRef.current) return;
     announcedCompleteRef.current = true;
     window.dispatchEvent(new CustomEvent("buildment:reflection-complete"));
-  }, [allAnswered, saveStatus]);
+  }, [allAnswered, saveStatus, hasUnsavedEdits]);
 
   const saveLabel =
     saveStatus === "saving"

@@ -1,5 +1,5 @@
 import { prisma } from "../../db/prisma.js";
-import { flattenChapterIds, lockedChapterIds, previousChapterId } from "./rules.js";
+import { flattenChapterIds, lockedChapterIdsInScope, lockPredecessorId } from "./rules.js";
 import type { ProgressStatus } from "../../generated/prisma/index.js";
 import { releaseForEnrollment } from "../courses/releases.js";
 import { isCourseInstructor } from "../enrollment/own-course.js";
@@ -23,6 +23,7 @@ export async function loadCourseGate(
     where: { id: courseId },
     select: {
       sequential: true,
+      lockScope: true,
       mentorId: true,
       familySlug: true,
       modules: {
@@ -55,10 +56,11 @@ export async function loadCourseGate(
   // The instructor previews their own course, so no chapter is locked for them.
   const lockedIds = options?.bypassLocking || isCourseInstructor(enrollment.userId, course)
     ? new Set<string>()
-    : lockedChapterIds(orderedIds, progressById, course.sequential);
+    : lockedChapterIdsInScope(modules, progressById, course.sequential, course.lockScope);
 
   return {
     sequential: course.sequential,
+    lockScope: course.lockScope,
     modules,
     orderedIds,
     progressById,
@@ -77,5 +79,5 @@ export async function assertChapterUnlocked(args: {
   if (!gate.orderedIds.includes(args.chapterId)) throw new ChapterLockedError(args.chapterId, null);
   if (args.bypassLocking) return;
   if (!gate.lockedIds.has(args.chapterId)) return;
-  throw new ChapterLockedError(args.chapterId, previousChapterId(gate.orderedIds, args.chapterId));
+  throw new ChapterLockedError(args.chapterId, lockPredecessorId(gate.modules, args.chapterId, gate.lockScope));
 }

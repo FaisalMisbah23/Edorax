@@ -21,6 +21,11 @@ export const INTEGRATION_API_CATALOG = {
   endpoints: [
     { method: "GET", path: "/integrations/v1/connection", description: "Verify API credentials" },
     { method: "GET", path: "/integrations/v1/courses", description: "List allocated published courses" },
+    {
+      method: "GET",
+      path: "/integrations/v1/courses/:course_id/outline",
+      description: "Modules and chapters of an allocated course, with stable keys and how chapters lock",
+    },
     { method: "GET", path: "/integrations/v1/allocations", description: "List course allocations for your org" },
     { method: "GET", path: "/integrations/v1/coupons", description: "List coupon pools and remaining seats" },
     {

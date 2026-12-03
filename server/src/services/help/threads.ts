@@ -30,12 +30,17 @@ import {
   canReplyToHelpThread,
   canResolveHelpThread,
 } from "./access.js";
+import { assertAttachable } from "./attachments.js";
 import { mapHelpMessages } from "./serialize.js";
 
 const messageRelations = {
   author: { select: { id: true, name: true, role: true } },
   replyTo: {
     select: { id: true, body: true, author: { select: { name: true } } },
+  },
+  attachments: {
+    select: { id: true, contentType: true },
+    orderBy: { createdAt: "asc" },
   },
 } as const;
 const messageInclude = {
@@ -169,8 +174,9 @@ export async function getThread(
 /** Mentee asks from a chapter — creates a thread or adds to the open one for this chapter. */
 export async function askFromChapter(
   user: SessionUser,
-  input: { courseId: string; chapterId: string; body: string },
+  input: { courseId: string; chapterId: string; body: string; attachmentIds?: string[] },
 ) {
+  const attachmentIds = await assertAttachable(user, input.attachmentIds);
   const chapter = await prisma.chapter.findUnique({
     where: { id: input.chapterId },
     select: {
@@ -226,6 +232,7 @@ export async function askFromChapter(
     input.body,
     undefined,
     [user.id, chapter.course.mentorId],
+    attachmentIds,
   );
   await dispatchNotification(() =>
     notifyMentorHelpQuestion({
@@ -254,8 +261,10 @@ export async function createLessonReport(
     body: string;
     blockId?: string;
     quote?: string;
+    attachmentIds?: string[];
   },
 ) {
+  const attachmentIds = await assertAttachable(user, input.attachmentIds);
   const chapter = await prisma.chapter.findUnique({
     where: { id: input.chapterId },
     select: {
@@ -307,6 +316,7 @@ export async function createLessonReport(
     input.body,
     undefined,
     [user.id, chapter.course.mentorId],
+    attachmentIds,
   );
   await dispatchNotification(() =>
     notifyMentorLessonReport({
@@ -326,7 +336,9 @@ export async function reply(
   threadId: string,
   body: string,
   replyToId?: string,
+  attachmentIds?: string[],
 ) {
+  const attachable = await assertAttachable(user, attachmentIds);
   const thread = await loadAccessibleThread(threadId, user);
   if (
     !canReplyToHelpThread(
@@ -360,6 +372,7 @@ export async function reply(
     body,
     replyToId,
     participantIds(thread),
+    attachable,
   );
 
   if (user.id === thread.menteeId) {
@@ -470,6 +483,7 @@ async function appendMessage(
   body: string,
   replyToId: string | undefined,
   participants: string[],
+  attachmentIds: string[] = [],
 ): Promise<HelpMessageView> {
   const deliveredAt = new Date();
   const onlineRecipients = participants.filter(
@@ -482,6 +496,9 @@ async function appendMessage(
       body,
       ...(replyToId ? { replyToId } : {}),
       ...(onlineRecipients.length > 0 ? { deliveredAt } : {}),
+      ...(attachmentIds.length > 0
+        ? { attachments: { connect: attachmentIds.map((id) => ({ id })) } }
+        : {}),
     },
     include: messageRelations,
   });

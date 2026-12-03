@@ -41,7 +41,7 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
       chapterCount: course._count.chapters,
       learnerCount: course._count.enrollments,
       pendingReviews: course.enrollments.reduce((sum, item) => sum + item.pendingReviews, 0),
-      openHelpRequests: course.helpThreads.length,
+      openHelpRequests: course.helpThreads.filter((thread) => thread.kind !== "COURSE_RATING").length,
       // Same rule as the Feedback page (flagged threads and lesson reports), open ones only.
       openFeedback: course.helpThreads.filter((thread) => thread.feedbackScope !== null || thread.kind === "LESSON_REPORT").length,
     })),

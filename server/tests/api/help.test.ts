@@ -15,6 +15,7 @@ beforeAll(async () => {
   mentorToken = (await createSession(fx.mentor.id)).sessionToken;
 });
 afterAll(async () => {
+  await prisma.helpAttachment.deleteMany({ where: { uploaderId: { in: [fx.learner.id, fx.mentor.id] } } });
   await prisma.helpMessage.deleteMany({ where: { thread: { courseId: fx.course.id } } });
   await prisma.helpThread.deleteMany({ where: { courseId: fx.course.id } });
   await fx.cleanup();
@@ -164,5 +165,68 @@ describe("/api/v1/help", () => {
     expect(freshQuestion.status).toBe(201);
     expect(freshQuestion.body.data.created).toBe(true);
     expect(freshQuestion.body.data.threadId).not.toBe(threadId);
+  });
+});
+
+describe("/api/v1/help screenshots", () => {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const upload = (headers: Record<string, string>, bytes: Buffer = png, type = "image/png") =>
+    request(app).post("/api/v1/help/attachments").set(headers).set("Content-Type", type).send(bytes);
+
+  it("keeps an unsent screenshot private, then shares it with the conversation once sent", async () => {
+    const up = await upload(learner());
+    expect(up.status).toBe(201);
+    const id = up.body.data.id as string;
+    expect(up.body.data).toMatchObject({ url: `/api/v1/help/attachments/${id}`, contentType: "image/png" });
+
+    expect((await request(app).get(`/api/v1/help/attachments/${id}`).set(learner())).status).toBe(200);
+    expect((await request(app).get(`/api/v1/help/attachments/${id}`).set(mentor())).status).toBe(404);
+
+    const report = await request(app)
+      .post("/api/v1/help/reports")
+      .set(learner())
+      .send({ courseId: fx.course.id, chapterId: fx.chapterA.id, category: "ERROR", body: "The diagram label is wrong here.", attachmentIds: [id] });
+    expect(report.status).toBe(201);
+
+    const detail = await request(app).get(`/api/v1/help/threads/${report.body.data.threadId}`).set(mentor());
+    expect(detail.body.data.messages[0].attachments).toEqual([
+      { id, url: `/api/v1/help/attachments/${id}`, contentType: "image/png" },
+    ]);
+
+    const image = await request(app).get(`/api/v1/help/attachments/${id}`).set(mentor());
+    expect(image.status).toBe(200);
+    expect(image.headers["content-type"]).toBe("image/png");
+    expect(image.headers["x-content-type-options"]).toBe("nosniff");
+
+    const stranger = await request(app).get(`/api/v1/help/attachments/${id}`).set({ Authorization: `Bearer ${fx.unverifiedToken}` });
+    // Same answer as a missing image, so ids cannot be probed.
+    expect(stranger.status).toBe(404);
+
+    // A sent screenshot cannot be attached to a second message.
+    const reuse = await request(app)
+      .post("/api/v1/help/reports")
+      .set(learner())
+      .send({ courseId: fx.course.id, chapterId: fx.chapterA.id, category: "ERROR", body: "Reusing the same screenshot again.", attachmentIds: [id] });
+    expect(reuse.status).toBe(400);
+    expect(reuse.body.code).toBe("ATTACHMENT_NOT_FOUND");
+  });
+
+  it("does not let one person attach another person's screenshot", async () => {
+    const theirs = await upload(mentor());
+    const attempt = await request(app)
+      .post("/api/v1/help/reports")
+      .set(learner())
+      .send({ courseId: fx.course.id, chapterId: fx.chapterA.id, category: "TYPO", body: "Trying to attach a mentor upload.", attachmentIds: [theirs.body.data.id] });
+    expect(attempt.status).toBe(400);
+    expect(attempt.body.code).toBe("ATTACHMENT_NOT_FOUND");
+  });
+
+  it("rejects files that are not pictures", async () => {
+    const res = await upload(learner(), Buffer.from("not an image at all, just text"));
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("UNSUPPORTED_IMAGE");
   });
 });

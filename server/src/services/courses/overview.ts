@@ -9,6 +9,7 @@ import { ensureOwnCourseEnrollment, isCourseInstructor } from "../enrollment/own
 import { redeemCouponOnCourseOpen } from "../coupons/redeem.js";
 import { lastStudiedChapterSlug, pickDefaultOpenModule, resolveContinueChapterPath, syllabusForEnrollment } from "../progress/enrollment-syllabus.js";
 import { releaseForEnrollment, releaseModulesWithBlocks, upgradeEnrollmentToRelease } from "./releases.js";
+import { loadCourseScoreView } from "./scores.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 
 /** Everything the course overview page shows, including whether the caller may read it. */
@@ -25,6 +26,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
       difficulty: true,
       estimatedHours: true,
       sequential: true,
+      lockScope: true,
       familySlug: true,
       variantFamily: true,
       availableVariantSlugs: true,
@@ -56,7 +58,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
   });
   if (!course) throw new NotFoundError("Course not found");
 
-  const { mentor, mentorId: _mentorId, modules: courseModules, sequential, familySlug, variantFamily, availableVariantSlugs, activeReleaseId, ...courseFields } = course;
+  const { mentor, mentorId: _mentorId, modules: courseModules, sequential, lockScope, familySlug, variantFamily, availableVariantSlugs, activeReleaseId, ...courseFields } = course;
   const base = { course: { ...courseFields, instructorName: mentor.name } };
 
   // The course's instructor opens it free, so they are never shown a payment step (see own-course.ts).
@@ -114,11 +116,12 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
   }
 
   const coupon = await redeemCouponOnCourseOpen(enrollment.id);
+  const courseScore = await loadCourseScoreView(course.id, user.id);
 
   const selected = await releaseForEnrollment(course.id, enrollment, familySlug);
   const effectiveModules = selected ? await releaseModulesWithBlocks(selected.modules) : courseModules;
   const { modules, flatChapters } = await syllabusForEnrollment(
-    { sequential, modules: effectiveModules },
+    { sequential, lockScope, modules: effectiveModules },
     enrollment.id,
     shouldBypassProgressGatingForCourse(user, course)
   );
@@ -129,6 +132,7 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
     enrollment: summary,
     rating,
     ratingDismissed,
+    courseScore,
     coupon,
     track: buildCourseTrack(variantFamily ? resolveCourseFamily(familySlug, variantFamily) : familySlug, enrollment, availableVariantSlugs),
     curriculumUpgradeAvailable,

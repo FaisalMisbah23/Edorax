@@ -73,6 +73,7 @@ const PROGRESS_RESPONSE_EXAMPLE = `{
   "modules": [
     {
       "id": "module-1",
+      "key": "why-things-happen",
       "title": "Module 1",
       "status": "IN_PROGRESS",
       "progress_percent": 63,
@@ -81,6 +82,8 @@ const PROGRESS_RESPONSE_EXAMPLE = `{
       "chapters": [
         {
           "id": "chapter-a",
+          "key": "intro",
+          "module_key": "why-things-happen",
           "title": "Chapter A",
           "status": "COMPLETED",
           "completed": true,
@@ -106,11 +109,36 @@ const PROGRESS_RESPONSE_EXAMPLE = `{
   ]
 }`;
 
+function outlineExample(origin: string) {
+  return `curl -sS "${origin}/integrations/v1/courses/<course-id>/outline" \\
+  -H "${INTEGRATION_ACCESS_KEY_HEADER}: <access-key>" \\
+  -H "${INTEGRATION_SECRET_KEY_HEADER}: <secret-key>"`;
+}
+
+const OUTLINE_RESPONSE_EXAMPLE = `{
+  "course_id": "course-id",
+  "title": "Course title",
+  "sequential": true,
+  "lock_scope": "MODULE",
+  "modules": [
+    {
+      "id": "module-1",
+      "key": "why-things-happen",
+      "title": "Why things happen",
+      "order": 1,
+      "chapters": [
+        { "id": "chapter-a", "key": "intro", "title": "Intro", "order": 1, "estimated_minutes": 20 }
+      ]
+    }
+  ]
+}`;
+
 export function IntegrationDocsContent({ baseUrl }: { baseUrl: string }) {
   const origin = baseUrl.replace(/\/$/, "");
   const connectionCurl = connectionExample(origin);
   const enrollCurl = enrollmentExample(origin);
   const progressCurl = progressExample(origin);
+  const outlineCurl = outlineExample(origin);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 pb-20 pt-10 sm:px-6 sm:pt-14">
@@ -276,6 +304,68 @@ export function IntegrationDocsContent({ baseUrl }: { baseUrl: string }) {
               The response also includes enrollment lifecycle, dates, review counts, course-level scores, and a
               report timestamp. See <code className="rounded bg-muted px-1 font-mono text-xs">docs/organization-api.mdx</code> in the repository for the complete contract.
             </p>
+          </section>
+
+          <section id="programme-modules" aria-labelledby="programme-modules-heading">
+            <h2 id="programme-modules-heading" className="text-xl font-semibold tracking-tight">
+              Plan a programme across modules
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              A programme can spread one course over several weeks, mark some modules as core and others as
+              optional, and take them in its own order. Read the course outline first, then map modules to your own
+              plan by their
+              <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">key</code>
+              rather than by id or position.
+            </p>
+            <div className="mt-4 rounded-2xl border bg-muted/20 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Sample request</p>
+                <CopyCodeButton text={outlineCurl} />
+              </div>
+              <pre className="mt-3 overflow-x-auto rounded-lg bg-background p-3 font-mono text-xs leading-relaxed">
+                {outlineCurl}
+              </pre>
+            </div>
+            <div className="mt-4 rounded-2xl border bg-muted/20 p-4 sm:p-5">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Response</p>
+              <pre className="mt-3 overflow-x-auto rounded-lg bg-background p-3 font-mono text-xs leading-relaxed">
+                {OUTLINE_RESPONSE_EXAMPLE}
+              </pre>
+            </div>
+            <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-foreground">
+              <li>
+                <span className="font-medium text-foreground">Stable keys.</span> A module or chapter
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">key</code>
+                is the author&apos;s name for it. It stays the same when modules are reordered, renamed or added, so a
+                module added later never shifts what your plan points at. The progress report carries the same keys,
+                plus
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">module_key</code>
+                on each chapter. A key is
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">null</code>
+                until the author sets one.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">Chapter locks.</span>
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">lock_scope: &quot;COURSE&quot;</code>
+                means each chapter waits for the one before it across the whole course.
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">&quot;MODULE&quot;</code>
+                means chapters wait only inside their own module, so learners can start any module and skip optional
+                ones. The course owner sets this as &quot;Each module stands alone&quot; in course settings; ask them to
+                turn it on for courses you split this way.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">One seat per learner per course.</span> Assigning the same
+                course to the same learner again (week 5 and week 6 of one course, say) returns
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">created: false</code>
+                with the existing enrollment and takes no second seat. Progress is shared, so decide what each of your
+                assignments covers from
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">modules[].status</code>
+                in the progress report. Send one
+                <code className="mx-1 rounded bg-muted px-1 font-mono text-xs">external_assignment_id</code>
+                per learner and course, and cancel only when the learner&apos;s last assignment of that course goes
+                away: cancelling ends the shared enrollment.
+              </li>
+            </ul>
           </section>
 
       </div>

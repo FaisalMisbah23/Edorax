@@ -1,13 +1,18 @@
 import { serverApiFetch } from "@/lib/api-server";
 import { HighlightsLibrary } from "@/components/learn/highlights-library";
 import type { UserHighlightView } from "@/server/actions/highlights";
+import type { NotebookSolvedItem } from "@buildment/learning-ui/components/learn/highlight-types";
 
 export const dynamic = "force-dynamic";
 
 export default async function HighlightsPage() {
   let highlights: UserHighlightView[];
+  let solvedWork: NotebookSolvedItem[] = [];
   try {
-    highlights = await serverApiFetch<UserHighlightView[]>("/api/v1/learner/highlights");
+    [highlights, solvedWork] = await Promise.all([
+      serverApiFetch<UserHighlightView[]>("/api/v1/learner/highlights"),
+      serverApiFetch<NotebookSolvedItem[]>("/api/v1/learner/notebook").catch(() => []),
+    ]);
   } catch {
     return (
       <div className="p-6" role="alert">
@@ -18,5 +23,5 @@ export default async function HighlightsPage() {
       </div>
     );
   }
-  return <HighlightsLibrary initial={highlights} />;
+  return <HighlightsLibrary initial={highlights} solvedWork={solvedWork} />;
 }

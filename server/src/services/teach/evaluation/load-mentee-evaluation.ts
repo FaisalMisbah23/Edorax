@@ -3,7 +3,8 @@ import { releaseForEnrollment, releaseModulesWithBlocks } from "../../courses/re
 import { prisma } from "../../../db/prisma.js";
 import { OpenQuestionConfigSchema, openQuestionUrlPresentation } from "../../../shared/blocks/open-question/schema.js";
 import { submissionPreview } from "../../progress/submission-preview.js";
-import { isCompletableBlock, flattenChapterIds, lockedChapterIds } from "../../progress/rules.js";
+import { isCompletableBlock, flattenChapterIds, lockedChapterIdsInScope } from "../../progress/rules.js";
+import { NotFoundError } from "../../../utils/errors.js";
 import { loadStudyWeek } from "../../progress/study-summary.js";
 import { classifyProjectEvidence, evidenceUrlParts } from "./evidence.js";
 import { isEnrollmentScopedToCourse, latestByBlock } from "./helpers.js";
@@ -44,6 +45,7 @@ export async function loadMenteeEvaluation(args: {
         where: { id: args.course.id },
         select: {
           sequential: true,
+          lockScope: true,
           familySlug: true,
           variantFamily: true,
           modules: {
@@ -130,7 +132,13 @@ export async function loadMenteeEvaluation(args: {
     ]);
 
   if (!courseStructure) return null;
-  const selectedRelease = await releaseForEnrollment(args.course.id, enrollment, courseStructure.familySlug);
+  let selectedRelease: Awaited<ReturnType<typeof releaseForEnrollment>> = null;
+  try {
+    selectedRelease = await releaseForEnrollment(args.course.id, enrollment, courseStructure.familySlug);
+  } catch (error) {
+    // Enrollment points at a stale release/variant: fall back to the live course structure.
+    if (!(error instanceof NotFoundError)) throw error;
+  }
   if (selectedRelease) courseStructure.modules = await releaseModulesWithBlocks(selectedRelease.modules);
 
   const progressByChapter = new Map(progressRows.map((row) => [row.chapterId, row]));
@@ -148,10 +156,11 @@ export async function loadMenteeEvaluation(args: {
 
   const orderedChapterIds = flattenChapterIds(courseStructure.modules);
   const statusByChapter = new Map(progressRows.map((row) => [row.chapterId, row.status]));
-  const lockedIds = lockedChapterIds(
-    orderedChapterIds,
+  const lockedIds = lockedChapterIdsInScope(
+    courseStructure.modules,
     statusByChapter,
-    courseStructure.sequential
+    courseStructure.sequential,
+    courseStructure.lockScope
   );
   const currentProgress =
     progressRows.find((row) => row.status === "IN_PROGRESS") ??

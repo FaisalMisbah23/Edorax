@@ -6,6 +6,7 @@ import { loadCapstoneState } from "../capstone/service.js";
 import { CodeConfigSchema, type SanitizedCodeConfig } from "../../shared/blocks/code/schema.js";
 import { MustReadConfigSchema } from "../../shared/blocks/must-read/schema.js";
 import {
+  isLlmGradedOpenQuestion,
   shouldLlmGradeOpenQuestion,
   OpenQuestionConfigSchema,
   type OpenQuestionStoredPayload,
@@ -21,6 +22,7 @@ import type { Block } from "../../generated/prisma/index.js";
 import { findEnrollmentForBlockState, requireBlockSubmissionAccess } from "../enrollment/api-learn-access.js";
 import { loadAiInterviewInitialState } from "../ai/interview/service.js";
 import { getAiCredentialStatus } from "../ai/credentials.js";
+import { shortAnswerPlatformKeyAvailable } from "../../config/env.js";
 import { personalizePrompt } from "../ai/personalized-prompt/service.js";
 import { NotFoundError } from "../../utils/errors.js";
 import { sanitizeBlockConfig } from "../../utils/sanitize-block-config.js";
@@ -163,16 +165,24 @@ async function blockStateFor(
       const stored = (payload ?? null) as OpenQuestionStoredPayload | null;
       const llmFeedback = stored?.llmFeedback;
       const llmMode = shouldLlmGradeOpenQuestion(config, options.autoGradeOpenQuestions ?? false);
-      const aiStatus = llmMode
+      const credentialStatus = llmMode
         ? user?.id
           ? await getAiCredentialStatus(user.id)
           : { configured: false, hasKey: false }
         : null;
+      // Without their own key, a signed-in learner is graded on the platform key, so the
+      // reader must not ask them for one.
+      const aiStatus =
+        credentialStatus && user?.id && !credentialStatus.hasKey && shortAnswerPlatformKeyAvailable
+          ? { configured: true, hasKey: true }
+          : credentialStatus;
       const clientConfig = sanitizeBlockConfig<typeof config, SanitizedOpenQuestionConfig>(config);
       return {
         type: "OPEN_QUESTION",
         // Course-level auto-grade must look like llm mode so the learner UI asks for an OpenRouter key.
-        config: llmMode ? { ...clientConfig, autoGrade: "llm" as const } : clientConfig,
+        config: llmMode
+          ? { ...clientConfig, autoGrade: "llm" as const, ...(isLlmGradedOpenQuestion(config) ? {} : { countsOnSubmit: true }) }
+          : clientConfig,
         group: getOpenQuestionGroupPosition(chapterBlocks, blockId),
         ...(aiStatus
           ? { ai: { configured: aiStatus.configured, hasKey: aiStatus.hasKey } }

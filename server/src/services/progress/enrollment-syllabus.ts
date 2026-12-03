@@ -3,11 +3,12 @@ import { prisma } from "../../db/prisma.js";
 import type { SyllabusChapter, SyllabusModule } from "../../types/syllabus.js";
 import { cleanChapterSlug } from "../chapters/chapter-slug.js";
 import { decorateSyllabus } from "./syllabus.js";
-import { isCompletableBlock } from "./rules.js";
+import { isCompletableBlock, type LockScope } from "./rules.js";
 import { releaseForEnrollment, releaseModulesWithBlocks } from "../courses/releases.js";
 
 const courseModulesSelect = {
   sequential: true,
+  lockScope: true,
   modules: {
     where: { archivedAt: null },
     orderBy: { order: "asc" as const },
@@ -43,7 +44,10 @@ export function pickContinueTarget<
   TChapter extends Pick<SyllabusChapter, "slug" | "title" | "status" | "locked">,
 >(flatChapters: TChapter[], lastChapterSlug?: string | null): TChapter | null {
   if (lastChapterSlug) {
-    const start = flatChapters.findIndex((c) => c.slug === lastChapterSlug);
+    const cleanedLast = cleanChapterSlug(lastChapterSlug);
+    const start = flatChapters.findIndex(
+      (c) => c.slug === lastChapterSlug || (cleanedLast !== "" && cleanChapterSlug(c.slug) === cleanedLast)
+    );
     if (start >= 0) {
       const resume = flatChapters.slice(start).find((c) => !c.locked && c.status !== "COMPLETED");
       if (resume) return resume;
@@ -89,6 +93,7 @@ export function resolveContinueChapterPath(
 export async function syllabusForEnrollment(
   course: {
     sequential: boolean;
+    lockScope?: LockScope;
     modules: Array<{
       id: string;
       order: number;
@@ -118,6 +123,7 @@ export async function syllabusForEnrollment(
 
   const modules = decorateSyllabus({
     sequential: course.sequential,
+    lockScope: course.lockScope,
     bypassLocking,
     progressByChapter,
     modules: course.modules.map((mod) => ({

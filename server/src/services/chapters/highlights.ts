@@ -27,6 +27,8 @@ export type UserHighlightView = HighlightView & {
   chapterSlug: string;
   courseSlug: string;
   courseTitle: string;
+  moduleOrder?: number | null;
+  chapterOrder?: number | null;
 };
 
 /** Read access gate reused for every highlight operation on a chapter. */
@@ -150,7 +152,16 @@ export async function listUserHighlights(user: SessionUser): Promise<UserHighlig
     select: {
       id: true, color: true, quote: true, prefix: true, suffix: true, occurrence: true, note: true,
       createdAt: true, updatedAt: true,
-      chapter: { select: { id: true, title: true, slug: true, course: { select: { slug: true, title: true } } } },
+      chapter: {
+        select: {
+          id: true,
+          title: true,
+          slug: true,
+          order: true,
+          module: { select: { order: true } },
+          course: { select: { slug: true, title: true } },
+        },
+      },
     },
   });
   return rows.map((row) => ({
@@ -160,6 +171,8 @@ export async function listUserHighlights(user: SessionUser): Promise<UserHighlig
     chapterSlug: row.chapter.slug,
     courseSlug: row.chapter.course.slug,
     courseTitle: row.chapter.course.title,
+    moduleOrder: row.chapter.module?.order ?? null,
+    chapterOrder: row.chapter.order,
   }));
 }
 

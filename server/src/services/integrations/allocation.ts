@@ -14,7 +14,11 @@ export class AllocationError extends Error {
   }
 }
 
-export function assertOrganizationCourseAllocation(
+/**
+ * The organisation may assign this course at all: allocated, allowed, not expired. Seats are not
+ * checked, so this is the check for an assignment that reuses a learner's existing enrollment.
+ */
+export function assertOrganizationCourseAccess(
   allocation: OrganizationCourse | null,
   now = new Date()
 ): OrganizationCourse {
@@ -27,10 +31,19 @@ export function assertOrganizationCourseAllocation(
   if (allocation.expiresAt && allocation.expiresAt <= now) {
     throw new AllocationError("EXPIRED", "Course allocation has expired");
   }
-  if (allocation.currentEnrollments >= allocation.maxEnrollments) {
+  return allocation;
+}
+
+/** Access plus a free seat: the check before an assignment that takes a new seat. */
+export function assertOrganizationCourseAllocation(
+  allocation: OrganizationCourse | null,
+  now = new Date()
+): OrganizationCourse {
+  const allowed = assertOrganizationCourseAccess(allocation, now);
+  if (allowed.currentEnrollments >= allowed.maxEnrollments) {
     throw new AllocationError("CAPACITY", "Organization enrollment limit reached");
   }
-  return allocation;
+  return allowed;
 }
 
 /** Atomically consume one enrollment slot on the allocation row. */

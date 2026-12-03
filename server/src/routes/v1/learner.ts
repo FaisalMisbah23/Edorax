@@ -47,6 +47,7 @@ router.post("/achievements/:achievementId/claim", learner.achievementClaim);
 router.patch("/rewards/active", validateBody(rewardsActiveBody), learner.rewardsActive);
 router.get("/profile", learner.profile);
 router.get("/highlights", learner.highlights);
+router.get("/notebook", learner.notebook);
 router.patch("/highlights/:highlightId", validate({ params: highlightIdParams, body: highlightUpdateBody }), chapters.patchHighlight);
 router.delete("/highlights/:highlightId", validateParams(highlightIdParams), chapters.deleteHighlight);
 router.get("/public-profile", learner.publicProfileGet);

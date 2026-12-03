@@ -2,6 +2,7 @@
 import type { ChapterReaderMode } from "../domain/enums";
 import type { CourseTrack } from "../lib/course-tracks";
 import type { StreakMilestone } from "../lib/streak";
+import type { ScoreGate } from "./course-scores";
 import type { HelpThreadView } from "./help";
 import type { SyllabusModule } from "./syllabus";
 
@@ -47,7 +48,13 @@ export type ChapterReaderContent = {
 };
 
 export type ChapterReaderView = {
-  course: { id: string; slug: string; title: string; projectGoal: string | null };
+  course: {
+    id: string;
+    slug: string;
+    title: string;
+    projectGoal: string | null;
+    integrityMode: "STANDARD" | "SECURE";
+  };
   chapter: {
     id: string;
     slug: string;
@@ -67,6 +74,8 @@ export type ChapterReaderView = {
   locked: boolean;
   /** The chapter to finish first when locked. */
   previous: { slug: string; title: string } | null;
-  /** Null while locked. */
+  /** Set when the learner has to give the course its 1 to 10 score before this chapter opens. */
+  scoreGate?: ScoreGate | null;
+  /** Null while locked or while the score gate is up. */
   content: ChapterReaderContent | null;
 };
