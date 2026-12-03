@@ -48,7 +48,15 @@ export type PublicProfileView = {
 
 export type ProfileStanding = {
   /** This week's league: rank within the learner's own tier, and how many learners are in it. */
-  league: { tier: LeagueTier; rank: number; groupSize: number } | null;
+  league: {
+    tier: LeagueTier;
+    rank: number;
+    groupSize: number;
+    /** Ranks at or better than this go up a tier at the Monday reset; 0 when nobody does. */
+    promotionZone: number;
+    /** Null in the top tier. */
+    nextTier: LeagueTier | null;
+  } | null;
   /** All-time XP rank among every learner on the leaderboards. */
   allTime: { rank: number; total: number } | null;
   /** Weekly course boards the learner finished in the top three. */

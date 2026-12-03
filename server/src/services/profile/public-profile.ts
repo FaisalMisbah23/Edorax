@@ -168,7 +168,13 @@ export async function loadProfileStanding(user: Pick<ProfileUser, "id" | "gamifi
     prisma.leaderboardPlacement.count({ where: { userId: user.id } }),
   ]);
   const league = weekly.status === "ready" && weekly.league
-    ? { tier: weekly.league.tier, rank: weekly.league.rank, groupSize: weekly.league.groupSize }
+    ? {
+        tier: weekly.league.tier,
+        rank: weekly.league.rank,
+        groupSize: weekly.league.groupSize,
+        promotionZone: weekly.league.promotionZone,
+        nextTier: weekly.league.nextTier,
+      }
     : null;
   const all = allTime.status === "ready" && allTime.you.rank > 0 ? { rank: allTime.you.rank, total: allTime.groupSize } : null;
   if (!league && !all && topThreeFinishes === 0) return null;

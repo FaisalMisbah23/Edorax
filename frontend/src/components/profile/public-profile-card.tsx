@@ -32,7 +32,6 @@ import { CosmeticDot } from "@/components/learn/rewards/cosmetic-dot";
 import { Dot, type DotMood } from "@/components/brand/dot";
 import { cn } from "@/lib/utils";
 import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, shortDate, standingTiles, type CareerNodeState, type StandingTile } from "@/lib/profile-view";
-import { ShareProfileButton } from "./share-profile-button";
 import { RevealMore } from "./reveal-more";
 import { AchievementClaimButton } from "./achievement-claim-button";
 import { CareerPromotionCelebration } from "./career-promotion-celebration";
@@ -80,13 +79,19 @@ function HeroStat({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** One cell of the header's standing strip: the rank, what it ranks, and its context. */
+/**
+ * One cell of the header's strip, read as a sentence: the number first and big ("Top 8%"), what
+ * it means right after ("of all learners"), then the detail. The lead cell is the proudest one.
+ */
 function RankTile({ tile, lead }: { tile: StandingTile; lead: boolean }) {
   return (
-    <div className="min-w-0 bg-[#0a0f2c] px-4 py-3 dark:bg-card">
-      <dt className="truncate text-[11px] font-semibold uppercase tracking-wide text-white/60">{tile.label}</dt>
-      <dd className={cn("mt-1 truncate text-xl font-semibold tracking-tight tabular-nums", lead && "text-[var(--brand-yellow)]")}>{tile.value}</dd>
-      <dd className="mt-0.5 truncate text-xs text-white/55" title={tile.sub}>{tile.sub}</dd>
+    <div className="min-w-0 bg-[#0a0f2c] px-4 py-3.5 dark:bg-card">
+      <dt className="sr-only">{tile.label}</dt>
+      <dd className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+        <span className={cn("shrink-0 font-semibold tracking-tight tabular-nums", lead ? "text-3xl text-[var(--brand-yellow)]" : "text-2xl")}>{tile.value}</span>
+        <span className="text-sm font-medium text-white/85">{tile.label}</span>
+      </dd>
+      <dd className="mt-1 text-xs text-white/55 lg:truncate" title={tile.sub}>{tile.sub}</dd>
     </div>
   );
 }
@@ -578,8 +583,7 @@ export function PublicProfileCard({
           aria-label="Profile header"
           className="rounded-2xl bg-[#0a0f2c] px-5 py-5 text-white dark:border dark:bg-card sm:px-6"
         >
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 items-center gap-4">
               <div className="grid size-16 shrink-0 place-items-center rounded-full bg-white/10 ring-2 ring-white/20">
                 <CosmeticDot visual={profile.cosmetic} size={64} />
               </div>
@@ -597,17 +601,6 @@ export function PublicProfileCard({
                   ) : null}
                 </div>
               </div>
-            </div>
-            {canShare ? (
-              <ShareProfileButton shareUrl={publicShareUrl} className="w-full shrink-0 sm:w-auto" />
-            ) : (
-              <Link
-                href="/settings/profile"
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full shrink-0 border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white sm:w-auto")}
-              >
-                Make profile public
-              </Link>
-            )}
           </div>
 
           {ranks.length > 0 ? (

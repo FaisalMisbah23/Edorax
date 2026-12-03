@@ -4,6 +4,7 @@ import { serverApiFetch } from "@/lib/api-server";
 import type { OwnerProfileView } from "@/shared/api/public-profile";
 import { PublicProfileCard } from "@/components/profile/public-profile-card";
 import { buttonVariants } from "@/components/ui/button";
+import { ShareProfileButton } from "@/components/profile/share-profile-button";
 
 export const metadata: Metadata = { title: "Profile" };
 
@@ -21,9 +22,13 @@ export default async function ProfilePage() {
             Who you are becoming, the milestones behind you, and where your learning goes next. Your shared profile page shows the same card, without your quiz average.
           </p>
         </div>
-        <Link href="/settings/profile" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Edit in settings
-        </Link>
+        {/* Page actions live here, not in the profile card: the card is what others see. */}
+        <div className="flex shrink-0 items-center gap-2">
+          <Link href="/settings/profile" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            {owner.profilePublic ? "Edit in settings" : "Make profile public"}
+          </Link>
+          {owner.profilePublic ? <ShareProfileButton shareUrl={`/u/${owner.slug}`} /> : null}
+        </div>
       </header>
       <PublicProfileCard profile={owner} variant="owner" />
     </div>

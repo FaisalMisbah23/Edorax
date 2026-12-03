@@ -92,37 +92,54 @@ export function achievementProgressCopy(a: AchievementView): string {
 export type StandingTile = { key: string; value: string; label: string; sub: string };
 
 /**
- * A rank as people say it: "Top 4%" on a board big enough for a percent to mean something,
- * otherwise "#2 of 6". Never better than "Top 1%".
+ * A rank as people like to hear it. "Top 8%" when the learner is in the top half of a board big
+ * enough for a percent to mean something. Otherwise the plain place ("#30"), never "Top 73%":
+ * a big percent reads as a failure, and the header is there to show what the learner has earned.
  */
 export function rankPhrase(rank: number, total: number): string {
-  if (total >= 20) return `Top ${Math.max(1, Math.ceil((rank / total) * 100))}%`;
-  return `#${rank} of ${total}`;
+  const percent = Math.max(1, Math.ceil((rank / total) * 100));
+  return total >= 20 && percent <= 50 ? `Top ${percent}%` : `#${rank}`;
+}
+
+/** How close the next league is: a near goal pulls harder than a far one. */
+export function promotionLine(league: NonNullable<ProfileStanding["league"]>): string {
+  if (!league.nextTier) return "Top league";
+  if (league.promotionZone > 0 && league.rank <= league.promotionZone) return `In the promotion zone`;
+  if (league.promotionZone <= 0) return "Keep earning XP this week";
+  const gap = league.rank - league.promotionZone;
+  return `${gap} ${gap === 1 ? "spot" : "spots"} from ${LEAGUE_TIER_LABELS[league.nextTier]}`;
 }
 
 /**
- * The profile header's tiles: how the learner stands against other learners, best first, at
- * most four. Empty when there is no rank to show (hidden, not on the boards, nothing yet).
+ * The profile header's strip: what the learner has earned against other learners, proudest
+ * first, at most four. Each reads as a sentence, number first ("Top 8%" "of all learners").
+ * Empty when there is no rank to show (hidden, not on the boards, nothing yet).
  */
 export function standingTiles(standing: ProfileStanding | null, records: ProfileRecords | null): StandingTile[] {
   const tiles: StandingTile[] = [];
   if (standing?.allTime) {
     const { rank, total } = standing.allTime;
-    tiles.push({ key: "all-time", value: rankPhrase(rank, total), label: "Of all learners", sub: `#${rank} of ${total} by XP` });
+    const phrase = rankPhrase(rank, total);
+    tiles.push(phrase.startsWith("Top")
+      ? { key: "all-time", value: phrase, label: "of all learners", sub: `#${rank} of ${total} by XP` }
+      : { key: "all-time", value: phrase, label: `of ${total} learners`, sub: "By lifetime XP" });
   }
   if (standing?.league) {
-    const { tier, rank, groupSize } = standing.league;
-    tiles.push({ key: "league", value: `#${rank}`, label: `${LEAGUE_TIER_LABELS[tier]} league`, sub: `This week, of ${groupSize}` });
+    const { tier, rank } = standing.league;
+    tiles.push({ key: "league", value: `#${rank}`, label: `in ${LEAGUE_TIER_LABELS[tier]} league`, sub: promotionLine(standing.league) });
   }
   const best = records?.bestLeagueFinish;
   if (standing && best) {
-    tiles.push({ key: "best", value: `#${best.rank}`, label: "Best finish", sub: `${LEAGUE_TIER_LABELS[best.tier]}, ${shortDate(best.weekKey)}` });
+    tiles.push(best.rank === 1
+      ? { key: "best", value: "1st", label: "league win", sub: `${LEAGUE_TIER_LABELS[best.tier]}, week of ${shortDate(best.weekKey)}` }
+      : { key: "best", value: `#${best.rank}`, label: "best league finish", sub: `${LEAGUE_TIER_LABELS[best.tier]}, week of ${shortDate(best.weekKey)}` });
   }
   if (standing && standing.topThreeFinishes > 0) {
-    tiles.push({ key: "top3", value: `${standing.topThreeFinishes}×`, label: "Top 3 finishes", sub: "Course boards" });
+    const n = standing.topThreeFinishes;
+    tiles.push({ key: "top3", value: String(n), label: n === 1 ? "podium finish" : "podium finishes", sub: "Top 3 on a course board" });
   }
   if (standing && !best && records?.highestLeagueTier) {
-    tiles.push({ key: "highest", value: LEAGUE_TIER_LABELS[records.highestLeagueTier], label: "Highest league", sub: "Reached so far" });
+    tiles.push({ key: "highest", value: LEAGUE_TIER_LABELS[records.highestLeagueTier], label: "highest league", sub: "Reached so far" });
   }
   return tiles.slice(0, 4);
 }

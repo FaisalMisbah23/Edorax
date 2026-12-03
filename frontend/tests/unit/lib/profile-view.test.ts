@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AchievementView } from "../../../src/shared/api/public-profile";
-import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, rankPhrase, standingTiles } from "../../../src/lib/profile-view";
+import { achievementProgressCopy, careerNodeState, careerRequirementLine, featuredAchievements, monthYear, nextStepCopy, promotionLine, rankPhrase, standingTiles } from "../../../src/lib/profile-view";
 
 function achievement(id: string, progress: number, tier: number, nextTarget: number | null): AchievementView {
   return {
@@ -114,17 +114,28 @@ describe("profile header standing", () => {
     longestSessionMinutes: 0, perfectQuizzes: 0, activeDays: 4,
   };
 
-  it("says Top N% on a big board and #rank of total on a small one", () => {
+  it("says Top N% only in the top half of a big board", () => {
     expect(rankPhrase(3, 41)).toBe("Top 8%");
     expect(rankPhrase(1, 5000)).toBe("Top 1%");
-    expect(rankPhrase(2, 6)).toBe("#2 of 6");
+    expect(rankPhrase(30, 41)).toBe("#30");
+    expect(rankPhrase(2, 6)).toBe("#2");
   });
 
-  it("puts the all-time rank first and keeps at most four tiles", () => {
-    const tiles = standingTiles({ allTime: { rank: 3, total: 41 }, league: { tier: "SILVER", rank: 2, groupSize: 27 }, topThreeFinishes: 3 }, records);
-    expect(tiles.map((t) => t.key)).toEqual(["all-time", "league", "best", "top3"]);
-    expect(tiles[0]!.value).toBe("Top 8%");
-    expect(tiles[2]!.sub).toBe("Bronze, Nov 23");
+  it("tells how close the next league is", () => {
+    const league = { tier: "SILVER" as const, rank: 7, groupSize: 27, promotionZone: 5, nextTier: "GOLD" as const };
+    expect(promotionLine(league)).toBe("2 spots from Gold");
+    expect(promotionLine({ ...league, rank: 6 })).toBe("1 spot from Gold");
+    expect(promotionLine({ ...league, rank: 2 })).toBe("In the promotion zone");
+    expect(promotionLine({ ...league, nextTier: null })).toBe("Top league");
+  });
+
+  it("reads each cell as a sentence, proudest first, at most four", () => {
+    const tiles = standingTiles(
+      { allTime: { rank: 3, total: 41 }, league: { tier: "SILVER", rank: 2, groupSize: 27, promotionZone: 5, nextTier: "GOLD" }, topThreeFinishes: 3 },
+      records,
+    );
+    expect(tiles.map((t) => `${t.value} ${t.label}`)).toEqual(["Top 8% of all learners", "#2 in Silver league", "1st league win", "3 podium finishes"]);
+    expect(tiles[2]!.sub).toBe("Bronze, week of Nov 23");
   });
 
   it("shows no rank for a learner who is not on the leaderboards", () => {
