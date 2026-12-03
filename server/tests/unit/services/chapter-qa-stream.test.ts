@@ -99,19 +99,27 @@ describe("streamed chapter answers", () => {
     expect(params.messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
   });
 
-  it("releases the question and writes the failure after a late error, without the provider's text", async () => {
+  it("keeps the question counted and writes the failure after a late error, without the provider's text", async () => {
+    // Text already streamed, so the provider was billing this answer: a late failure must not refund it.
     const { client } = fakeClient(["Half"], new Error("upstream said: secret detail"));
     const { text } = await collect(client);
     expect(text.startsWith("Half" + STREAM_ERROR_MARK)).toBe(true);
     expect(text).not.toContain("secret detail");
-    expect(release).toHaveBeenCalledWith("row1");
+    expect(release).not.toHaveBeenCalled();
   });
 
-  it("releases the question when the model returns no text", async () => {
-    const { client } = fakeClient([], {});
+  it("releases the question when the provider fails before any text", async () => {
+    const { client } = fakeClient([], new Error("connection reset"));
     const { text } = await collect(client);
     expect(text.startsWith(STREAM_ERROR_MARK)).toBe(true);
     expect(release).toHaveBeenCalledWith("row1");
+  });
+
+  it("keeps the question counted when the model answers with no text", async () => {
+    const { client } = fakeClient([], {});
+    const { text } = await collect(client);
+    expect(text.startsWith(STREAM_ERROR_MARK)).toBe(true);
+    expect(release).not.toHaveBeenCalled();
   });
 
   it("answers a refusal with the friendly decline and keeps the question counted", async () => {

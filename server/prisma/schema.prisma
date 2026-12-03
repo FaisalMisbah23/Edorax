@@ -345,6 +345,7 @@ model User {
   aiCredential                  AiCredential?
   aiInterviewSessions           AiInterviewSession[]
   learnerQuestions              LearnerQuestion[]
+  platformAiCalls               PlatformAiCall[]
   personalizedPrompts           PersonalizedPrompt[]
   capstoneChecks                CapstoneCheck[]
   shellLabProgress              ShellLabProgress[]
@@ -1876,6 +1877,22 @@ model LearnerQuestion {
 
   @@index([createdAt])
   @@index([userId, createdAt])
+}
+
+/// One model call paid for with the platform's own AI key (short-answer grading without a
+/// learner key, suggested help replies). Reserved before the call so daily caps hold across
+/// replicas; released only when the provider did not bill the call.
+model PlatformAiCall {
+  id           String   @id @default(cuid())
+  feature      String
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([feature, createdAt])
+  @@index([userId, feature, createdAt])
 }
 
 /// A learner's own wording of an open question that opted into `personalize`, written by
