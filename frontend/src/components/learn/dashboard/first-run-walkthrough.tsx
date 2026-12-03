@@ -138,7 +138,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         event.preventDefault();
         if (!leaving) skipAll();
       }}
-      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl border border-border bg-background p-5 text-foreground shadow-2xl backdrop:bg-foreground/50 backdrop:backdrop-blur-sm sm:p-8 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-5xl overflow-y-auto rounded-[28px] border-0 bg-background p-6 text-foreground shadow-[0_30px_120px_-20px_rgba(0,0,0,0.6)] backdrop:bg-[#070b1f]/90 backdrop:backdrop-blur-xl sm:p-10 lg:min-h-[min(680px,calc(100dvh-4rem))] lg:p-14 lg:open:flex lg:open:flex-col motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-hidden={step === "taste" || step === "plan"}>
@@ -146,13 +146,13 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
             <span
               key={item}
               className={cn(
-                "h-2 rounded-full transition-all duration-300 motion-reduce:transition-none",
-                index < questionIndex || questionIndex === -1 ? "w-6 bg-primary" : index === questionIndex ? "w-10 bg-primary" : "w-6 bg-muted"
+                "h-2.5 rounded-full transition-all duration-300 motion-reduce:transition-none",
+                index < questionIndex || questionIndex === -1 ? "w-8 bg-primary" : index === questionIndex ? "w-14 bg-primary" : "w-8 bg-muted-foreground/20"
               )}
             />
           ))}
           {questionIndex >= 0 ? (
-            <span className="ml-2 text-xs font-medium tabular-nums text-muted-foreground">
+            <span className="ml-3 text-sm font-medium tabular-nums text-muted-foreground">
               {questionIndex + 1} of {questionSteps.length}
             </span>
           ) : null}
@@ -180,15 +180,15 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         </div>
       </div>
 
-      <div key={step} className="mt-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
-        <div className="flex items-start gap-4">
+      <div key={step} className="mt-8 sm:mt-10 lg:my-auto lg:py-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
+        <div className="flex items-start gap-6">
           <div className="hidden shrink-0 sm:block">
-            <Dot mood={mood} size={56} />
+            <Dot mood={mood} size={84} />
           </div>
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
               <>
-                <p className="text-sm font-medium text-primary">Hi {firstName}. 3 quick taps and your plan is ready.</p>
+                <p className="text-sm font-semibold text-primary sm:text-base">Hi {firstName}. 3 quick taps and your plan is ready.</p>
                 <Heading refEl={headingRef}>What brings you here?</Heading>
                 <CardGrid>
                   {GOAL_OPTIONS.map((option) => (
@@ -274,16 +274,33 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
   );
 }
 
-function Heading({ children, refEl }: { children: React.ReactNode; refEl: React.RefObject<HTMLHeadingElement | null> }) {
+function Heading({
+  children,
+  refEl,
+  size = "lg",
+}: {
+  children: React.ReactNode;
+  refEl: React.RefObject<HTMLHeadingElement | null>;
+  /** lg for short questions; md for longer ones, so they stay on one or two lines. */
+  size?: "lg" | "md";
+}) {
   return (
-    <h1 id="first-run-heading" ref={refEl} tabIndex={-1} className="mt-1 text-2xl font-semibold tracking-tight outline-none sm:text-3xl">
+    <h1
+      id="first-run-heading"
+      ref={refEl}
+      tabIndex={-1}
+      className={cn(
+        "mt-2 font-semibold leading-tight tracking-tight outline-none",
+        size === "lg" ? "text-3xl sm:text-4xl lg:text-5xl" : "text-2xl sm:text-3xl lg:text-4xl"
+      )}
+    >
       {children}
     </h1>
   );
 }
 
 function CardGrid({ children }: { children: React.ReactNode }) {
-  return <div className="mt-6 grid gap-3 sm:grid-cols-2">{children}</div>;
+  return <div className="mt-8 grid gap-4 sm:mt-10 sm:grid-cols-2">{children}</div>;
 }
 
 function ChoiceCard({
@@ -305,22 +322,22 @@ function ChoiceCard({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "group flex min-h-20 w-full items-center gap-4 rounded-2xl border bg-card p-4 text-left outline-none transition-all duration-150 motion-reduce:transition-none",
+        "group flex min-h-24 w-full items-center gap-5 rounded-2xl border-2 bg-card p-5 text-left outline-none sm:min-h-28 sm:p-6 transition-all duration-150 motion-reduce:transition-none",
         "hover:-translate-y-0.5 hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0",
-        selected && "border-primary bg-primary/5 ring-2 ring-primary"
+        selected && "border-primary bg-primary/5"
       )}
     >
       <span
         className={cn(
-          "grid size-11 shrink-0 place-items-center rounded-xl bg-muted text-primary transition-colors",
+          "grid size-12 shrink-0 sm:size-14 place-items-center rounded-xl bg-muted text-primary transition-colors",
           selected && "bg-primary text-primary-foreground"
         )}
       >
-        {selected ? <Check className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
+        {selected ? <Check className="size-6" aria-hidden /> : <Icon className="size-6" aria-hidden />}
       </span>
       <span className="min-w-0">
-        <span className="block text-base font-semibold leading-snug">{label}</span>
-        <span className="mt-0.5 block text-sm text-muted-foreground">{hint}</span>
+        <span className="block text-lg font-semibold leading-snug">{label}</span>
+        <span className="mt-1 block text-sm text-muted-foreground sm:text-base">{hint}</span>
       </span>
     </button>
   );
@@ -343,9 +360,9 @@ function TasteStep({
   const right = answer === question.correct;
   return (
     <>
-      <p className="text-sm font-medium text-primary">One quick question while we build your plan</p>
-      <Heading refEl={headingRef}>{question.question}</Heading>
-      <div className="mt-6 grid gap-3">
+      <p className="text-sm font-semibold text-primary sm:text-base">One quick question while we build your plan</p>
+      <Heading refEl={headingRef} size="md">{question.question}</Heading>
+      <div className="mt-8 grid gap-4">
         {question.options.map((option) => {
           const isAnswer = option.id === question.correct;
           const chosen = answer === option.id;
@@ -356,7 +373,7 @@ function TasteStep({
               disabled={answer !== null}
               onClick={() => onAnswer(option.id)}
               className={cn(
-                "flex min-h-14 w-full items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-left text-base font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-h-16 w-full items-center gap-3 rounded-2xl border-2 bg-card px-5 py-4 text-left text-lg font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 answer === null && "hover:border-primary/60",
                 answer !== null && isAnswer && "border-primary bg-primary/5 ring-2 ring-primary",
                 answer !== null && chosen && !isAnswer && "border-border opacity-70",
@@ -371,9 +388,9 @@ function TasteStep({
       </div>
       <div aria-live="polite">
         {answer !== null ? (
-          <div className="mt-5 rounded-2xl border bg-muted/30 p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
-            <p className="text-sm font-semibold">{right ? "Exactly right." : "Good guess. Here is the answer."}</p>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">{question.reveal}</p>
+          <div className="mt-6 rounded-2xl border bg-muted/40 p-5 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
+            <p className="text-base font-semibold">{right ? "Exactly right." : "Good guess. Here is the answer."}</p>
+            <p className="mt-1.5 text-base leading-7 text-muted-foreground">{question.reveal}</p>
             <button type="button" onClick={onDone} className={cn(buttonVariants({ size: "lg" }), "mt-4 min-h-11")}>
               See my plan
               <ArrowRight className="size-4" aria-hidden />
@@ -440,21 +457,21 @@ function PlanStep({
 
   return (
     <>
-      <p className="text-sm font-medium text-primary">Your plan is ready</p>
-      <Heading refEl={headingRef}>Start here, {isFree ? "lesson 1 is waiting" : "your best first course"}</Heading>
-      <p className="mt-2 text-base text-muted-foreground">{reason}</p>
+      <p className="text-sm font-semibold text-primary sm:text-base">Your plan is ready</p>
+      <Heading refEl={headingRef}>{isFree ? "Lesson 1 is waiting" : "Your best first course"}</Heading>
+      <p className="mt-3 text-lg text-muted-foreground">{reason}</p>
       {goal === "ASSIGNED" ? (
         <p className="mt-2 text-sm text-muted-foreground">
           If your mentor or team sent you an invite link, open it to join their course. Until then, this is a good start.
         </p>
       ) : null}
 
-      <article className="mt-6 overflow-hidden rounded-2xl border border-primary/40 bg-card">
-        <div className="grid sm:grid-cols-[10rem_minmax(0,1fr)]">
+      <article className="mt-8 overflow-hidden rounded-2xl border-2 border-primary/40 bg-card">
+        <div className="grid md:grid-cols-[16rem_minmax(0,1fr)]">
           <div className="relative min-w-0 overflow-hidden">
-            <CourseCover coverUrl={main.coverUrl} title={main.title} aspect="video" className="rounded-none sm:absolute sm:inset-0 sm:aspect-auto sm:h-full sm:min-h-0 sm:w-full" />
+            <CourseCover coverUrl={main.coverUrl} title={main.title} aspect="video" className="aspect-[3/1] min-h-0 rounded-none md:absolute md:inset-0 md:aspect-auto md:h-full md:w-full" />
           </div>
-          <div className="p-5">
+          <div className="p-6 sm:p-7">
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <BookOpen className="size-4" aria-hidden />
               <span>{meta}</span>
@@ -462,13 +479,13 @@ function PlanStep({
                 {isFree ? "Free" : formatPriceCents(main.priceCents, main.currency)}
               </span>
             </div>
-            <h2 className="mt-2 text-xl font-semibold leading-snug tracking-tight">{main.title}</h2>
+            <h2 className="mt-2 text-2xl font-semibold leading-snug tracking-tight">{main.title}</h2>
             {main.description ? <p className="mt-1.5 line-clamp-2 text-sm leading-6 text-muted-foreground">{main.description}</p> : null}
             <button
               type="button"
               disabled={leaving}
               onClick={() => onStart(startHref(main))}
-              className={cn(buttonVariants({ size: "lg" }), "mt-5 min-h-12 w-full justify-center text-base sm:w-auto")}
+              className={cn(buttonVariants({ size: "lg" }), "mt-6 min-h-14 w-full justify-center px-8 text-lg sm:w-auto")}
             >
               {leaving ? "Opening..." : isFree ? "Start lesson 1" : "See the course"}
               <ArrowRight className="size-4" aria-hidden />
@@ -477,7 +494,7 @@ function PlanStep({
         </div>
       </article>
 
-      <ol className="mt-6 space-y-3">
+      <ol className="mt-8 space-y-4">
         <PlanItem done label="Tell us about you" />
         <PlanItem label={isFree ? `Finish lesson 1 of ${main.title}` : `Look at ${main.title}`} />
         <li className="flex flex-wrap items-center gap-3">
