@@ -3,6 +3,8 @@ import { prisma } from "../../db/prisma.js";
 import { dateToDayKey, localDayKey, shiftDayKey, dayKeyToDate } from "../../shared/lib/local-date.js";
 import { loadGamificationSummary } from "../gamification/summary.js";
 import { loadLeaderboardHub } from "../gamification/leaderboard-categories.js";
+import { loadAchievements, pendingAchievementClaims } from "../gamification/achievements.js";
+import { gamificationFeatures } from "../gamification/flags.js";
 import { loadLearnerHabit } from "../progress/learner-habit.js";
 import { releaseForEnrollment, releaseModulesWithBlocks } from "../courses/releases.js";
 import { buildMenteeDashboardViewModel } from "./dashboard-model.js";
@@ -201,6 +203,23 @@ export async function loadMenteeDashboard(args: {
     loadLeaderboardCard(args.learnerId),
   ]);
 
+  let unclaimedAchievements: { count: number; totalCredits: number; ids: string[] } | null = null;
+  if (gamificationFeatures().credits && !gamification.hidden) {
+    try {
+      const achievements = await loadAchievements(args.learnerId);
+      const claims = await pendingAchievementClaims(args.learnerId, achievements);
+      if (claims.length > 0) {
+        unclaimedAchievements = {
+          count: claims.length,
+          totalCredits: claims.reduce((sum, claim) => sum + claim.credits, 0),
+          ids: claims.map((claim) => `${claim.id}:${claim.tiers.join("-")}`).sort(),
+        };
+      }
+    } catch {
+      /* Discovery banner is best-effort; never fail dashboard load. */
+    }
+  }
+
   const byDay = new Map<string, number>();
   for (const row of dailyRows) {
     const key = dateToDayKey(row.date);
@@ -260,5 +279,6 @@ export async function loadMenteeDashboard(args: {
     habit,
     gamification,
     leaderboard,
+    unclaimedAchievements,
   });
 }

@@ -110,6 +110,7 @@ export type MenteeDashboardViewModel = {
   habit: LearnerHabit;
   gamification: GamificationSummary;
   leaderboard: LeaderboardHubView | null;
+  unclaimedAchievements?: { count: number; totalCredits: number; ids: string[] } | null;
 };
 
 export type LearnerProgressModule = {

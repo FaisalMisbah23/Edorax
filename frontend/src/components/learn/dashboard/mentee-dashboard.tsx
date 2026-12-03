@@ -18,7 +18,9 @@ import { formatStudyAmount } from "@/lib/format-study-duration";
 import { CourseCertificateLink } from "@/components/learn/course-certificate-link";
 import { WeeklyGoalEditor } from "@/components/learn/dashboard/weekly-goal-editor";
 import { WeeklyQuests } from "@/components/learn/dashboard/weekly-quests";
+import { UnclaimedAchievementsBanner } from "@/components/learn/dashboard/unclaimed-achievements-banner";
 import { LeagueGoalCard } from "@/components/learn/dashboard/league-goal-card";
+import { WeeklyLeagueCelebration } from "@/components/learn/leaderboard/weekly-league-celebration";
 import { CourseStageLine, LearningMomentum } from "@/components/learn/dashboard/gamification";
 import { StarterOnboarding } from "@/components/learn/dashboard/starter-onboarding";
 import { QuickGoalNudge } from "@/components/learn/dashboard/quick-goal-nudge";
@@ -533,6 +535,9 @@ export function MenteeDashboard({
           {visibility.showQuickGoalNudge && !hasGoal && model.overview.chaptersCompleted > 0 ? (
             <QuickGoalNudge />
           ) : null}
+          {showsGameElements(model.gamification) ? (
+            <UnclaimedAchievementsBanner unclaimed={model.unclaimedAchievements} />
+          ) : null}
           {visibility.showWeeklyQuests || visibility.showLeagueGoal ? (
             <div className="space-y-4">
               {visibility.showWeeklyQuests ? <WeeklyQuests /> : null}
@@ -552,6 +557,7 @@ export function MenteeDashboard({
           ) : null}
         </div>
       )}
+      <WeeklyLeagueCelebration view={model.leaderboard} />
     </div>
   );
 }

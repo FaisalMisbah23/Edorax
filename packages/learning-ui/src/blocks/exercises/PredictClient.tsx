@@ -5,6 +5,7 @@ import { CheckCircle2, Route, XCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { QuizOptions } from "../../components/learn/quiz-options";
 import { LearnPanelShell } from "../../components/learn/content-blocks/learn-panel-shell";
+import { fireMiniConfetti } from "../../components/learn/mini-confetti";
 import type { SanitizedPredictConfig } from "../../shared/blocks/predict/schema";
 
 type RespondResult = {
@@ -116,6 +117,7 @@ export function PredictClient({
     setResult(outcome);
     if (outcome.isCorrect === true) {
       setWrongSelection([]);
+      if (rootRef.current) fireMiniConfetti(rootRef.current);
       onFeedback?.("success");
     } else if (outcome.isCorrect === false) {
       setWrongSelection([optionId]);

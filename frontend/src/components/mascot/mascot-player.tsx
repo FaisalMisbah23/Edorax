@@ -3,11 +3,16 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowRight, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import { fireMiniConfetti } from "@buildment/learning-ui/components/learn/mini-confetti";
 import type { MascotReaction } from "@/shared/engagement/engine";
 import { playDotVoice, useDotVoice } from "@/lib/engagement/dot-voice";
+import { subscribeToEngagementEvents } from "@/lib/engagement/client";
 import { useMascotReactions } from "@/lib/engagement/use-mascot";
 import { requestAskHelp } from "@/lib/engagement/ask-help";
+import { playFeedback } from "@/lib/sound-feedback";
+import { toast } from "@/components/ui/app-toast";
+import { RewardCelebrationDialog, type RewardCelebration } from "@/components/rewards/reward-celebration-dialog";
 import { Dot } from "@/components/brand/dot";
 import { dotMoodForState } from "@/components/mascot/dot-mood";
 import { cn } from "@/lib/utils";
@@ -100,11 +105,17 @@ const ACTION_BUTTON =
 const BUBBLE_BUTTON =
   "grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** One reaction: the character and its speech bubble. Mounted fresh (keyed) for every reaction. */
+/** Celebratory mascot states that deserve confetti / audio cue even without a modal or voice clip. */
+const CELEBRATORY_STATES = new Set(["celebrate", "proud", "perfect", "level_up", "goal", "graduation", "message_good"]);
+/** Rules that celebrate even though their mascot state is also used for non-celebratory moments. */
+const CELEBRATORY_RULE_IDS = new Set(["enrolled"]);
+
+/** One reaction: the character and its speech bubble. Mounted fresh (key) for every reaction. */
 function ReactionBubble({
   reaction,
   animate,
   voiceOn,
+  bubbleRef,
   onToggleVoice,
   onPause,
   onDismiss,
@@ -112,6 +123,7 @@ function ReactionBubble({
   reaction: MascotReaction;
   animate: boolean;
   voiceOn: boolean;
+  bubbleRef?: React.RefObject<HTMLDivElement | null>;
   onToggleVoice: () => void;
   onPause: (paused: boolean) => void;
   onDismiss: () => void;
@@ -141,6 +153,7 @@ function ReactionBubble({
         <Dot mood={dotMoodForState(reaction.state)} size={72} />
       </div>
       <div
+        ref={bubbleRef}
         className={cn(
           "relative mb-2 border border-border bg-card py-2.5 pl-3.5 pr-24 text-base font-medium text-card-foreground"
         )}
@@ -206,10 +219,14 @@ export function MascotPlayer() {
   const [paused, setPaused] = useState(false);
   const [modalHost, setModalHost] = useState<HTMLDialogElement | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
   const [voiceOn, setVoiceOn] = useDotVoice();
   const [speaking, setSpeaking] = useState(false);
   const [held, setHeld] = useState<{ reaction: MascotReaction; seq: number } | null>(null);
+  const [queuedLevelReward, setQueuedLevelReward] = useState<RewardCelebration | null>(null);
+  const [activeLevelReward, setActiveLevelReward] = useState<RewardCelebration | null>(null);
+  const [queuedGoalToasts, setQueuedGoalToasts] = useState<string[]>([]);
 
   useMascotReactions((reaction, seq) => {
     // Dot stays out of a quiz: its reaction (and voice) waits until the quiz closes. Only the
@@ -221,6 +238,87 @@ export function MascotPlayer() {
     setPaused(false);
     setShown({ reaction, seq });
   });
+
+  // Catch lower-priority milestones (XP level-ups, daily/weekly goals) even when a higher-priority
+  // reaction like course-graduation or quiz-perfect won Dot's single speech bubble.
+  useEffect(() => {
+    return subscribeToEngagementEvents((events, _rewards, shownRuleId) => {
+      for (const event of events) {
+        if (event.type === "level_up") {
+          setQueuedLevelReward({
+            size: "large",
+            icon: Sparkles,
+            kicker: "Level up",
+            title: `You reached Level ${event.payload.level}`,
+            description: "Every lesson and exercise moves you forward.",
+            action: { label: "View your profile", href: "/profile" },
+          });
+        } else if (
+          event.type === "weekly_goal_met" &&
+          shownRuleId !== "weekly-goal-met-with-freeze" &&
+          shownRuleId !== "weekly-goal-met"
+        ) {
+          const line = event.payload.freezeEarned
+            ? "Weekly goal met! You earned a Streak Freeze."
+            : "Weekly goal met!";
+          setQueuedGoalToasts((prev) => (prev.includes(line) ? prev : [...prev, line]));
+        } else if (event.type === "daily_goal_met" && shownRuleId !== "daily-goal-met") {
+          setQueuedGoalToasts((prev) => (prev.includes("Daily goal done!") ? prev : [...prev, "Daily goal done!"]));
+        }
+      }
+    });
+  }, []);
+
+  // Present queued level-up celebration dialog and swallowed goal toasts once quizzes/modals clear.
+  useEffect(() => {
+    if (!queuedLevelReward && queuedGoalToasts.length === 0) return;
+    let active = true;
+    const flush = () => {
+      if (!active || quizOpen() || modalOpen()) return;
+      if (queuedLevelReward) {
+        const next = queuedLevelReward;
+        setQueuedLevelReward(null);
+        setActiveLevelReward(next);
+        return;
+      }
+      if (queuedGoalToasts.length > 0) {
+        const messages = queuedGoalToasts;
+        setQueuedGoalToasts([]);
+        playFeedback("celebration");
+        for (const msg of messages) toast(msg, "success");
+      }
+    };
+    const timer = window.setTimeout(flush, 350);
+    const observer = new MutationObserver(() => {
+      window.setTimeout(flush, 250);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [queuedLevelReward, queuedGoalToasts]);
+
+  // Celebratory mascot bubbles get subtle confetti and a chime when they don't already have a voice clip
+  // or modal party popper.
+  useEffect(() => {
+    if (!shown) return;
+    const { state, voice, ruleId } = shown.reaction;
+    if ((!CELEBRATORY_STATES.has(state) && !CELEBRATORY_RULE_IDS.has(ruleId)) || ruleId === "level-up") return;
+    if (!voice) {
+      try {
+        playFeedback("celebration");
+      } catch {
+        /* Sound feedback is best effort */
+      }
+    }
+    if (ruleId === "course-graduation" || reducedMotion) return;
+    const timer = window.setTimeout(() => {
+      if (bubbleRef.current) fireMiniConfetti(bubbleRef.current);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [shown, reducedMotion]);
 
   useEffect(() => {
     if (!held) return;
@@ -306,6 +404,7 @@ export function MascotPlayer() {
           reaction={shown.reaction}
           animate={!reducedMotion}
           voiceOn={voiceOn}
+          bubbleRef={bubbleRef}
           onToggleVoice={() => setVoiceOn(!voiceOn)}
           onPause={setPaused}
           onDismiss={() => {
@@ -326,6 +425,7 @@ export function MascotPlayer() {
           : ""}
       </p>
       {shown && modalHost?.open ? createPortal(layer, modalHost) : layer}
+      <RewardCelebrationDialog reward={activeLevelReward} onClose={() => setActiveLevelReward(null)} />
     </>
   );
 }

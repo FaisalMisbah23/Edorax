@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Gift, X } from "lucide-react";
+import { CheckCircle2, Gift, Trophy, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { toast } from "@/components/ui/app-toast";
-import { playFeedback } from "@/lib/sound-feedback";
+import { celebrate } from "@/lib/celebrate";
+import { RewardCelebrationDialog, type RewardCelebration } from "@/components/rewards/reward-celebration-dialog";
 import type { WeeklyQuestsView } from "@/shared/api/quests";
 
 // Weekly quests: a compact entry at the top of the dashboard; the full mission
@@ -17,6 +18,7 @@ export function WeeklyQuests() {
   const [state, setState] = useState<WeeklyQuestsView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [allCleared, setAllCleared] = useState<RewardCelebration | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,7 +44,7 @@ export function WeeklyQuests() {
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
-  async function claim(id: string) {
+  async function claim(id: string, anchor: HTMLElement) {
     setBusy(id);
     try {
       const res = await fetch(`/api/v1/learner/quests/${id}/claim`, { method: "POST" });
@@ -51,9 +53,22 @@ export function WeeklyQuests() {
         toast(json?.message ?? "Could not claim this quest", "error");
         return;
       }
-      setState(json.data);
-      playFeedback("success");
-      toast("Quest reward claimed", "success");
+      const next = json.data as WeeklyQuestsView;
+      setState(next);
+      if (next.total > 0 && next.quests.every((quest) => quest.claimed)) {
+        setOpen(false);
+        setAllCleared({
+          size: "large",
+          icon: Trophy,
+          kicker: "Weekly quests cleared",
+          title: `All ${next.total} quests complete!`,
+          description: "You cleared every quest for this week. Fresh quests arrive Monday.",
+          action: { label: "Spend in rewards", href: "/rewards" },
+        });
+      } else {
+        celebrate("small", anchor);
+        toast("Quest reward claimed", "success");
+      }
       router.refresh();
     } catch {
       toast("Could not claim this quest", "error");
@@ -157,7 +172,7 @@ export function WeeklyQuests() {
                         disabled={busy === quest.id}
                         loading={busy === quest.id}
                         loadingLabel="Claiming…"
-                        onClick={() => void claim(quest.id)}
+                        onClick={(event) => void claim(quest.id, event.currentTarget)}
                       >
                         Claim
                       </Button>
@@ -179,6 +194,7 @@ export function WeeklyQuests() {
           })}
         </ul>
       </dialog>
+      <RewardCelebrationDialog reward={allCleared} onClose={() => setAllCleared(null)} />
     </>
   );
 }

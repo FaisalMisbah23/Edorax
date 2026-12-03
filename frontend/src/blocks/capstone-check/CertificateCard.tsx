@@ -6,13 +6,15 @@ import { Award } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
-import type { CertificateView, MyCertificateState } from "@/shared/lib/certificates";
+import type { MyCertificateState } from "@/shared/lib/certificates";
+import { RewardCelebrationDialog, type RewardCelebration } from "@/components/rewards/reward-celebration-dialog";
 
 // Shown at the end of a finished course (and under a capstone check). Certificates are issued
 // automatically, so this gives the learner the verify link and Add to LinkedIn at any time.
 
 export function CertificateCard({ courseSlug }: { courseSlug: string }) {
   const [state, setState] = useState<MyCertificateState | null>(null);
+  const [celebration, setCelebration] = useState<RewardCelebration | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -29,12 +31,29 @@ export function CertificateCard({ courseSlug }: { courseSlug: string }) {
 
   useEffect(() => {
     if (!state?.eligibility.eligible || state.certificate) return;
+    let live = true;
     const timer = window.setInterval(() => {
       apiFetch<MyCertificateState>(`/api/v1/courses/${encodeURIComponent(courseSlug)}/certificate`)
-        .then(setState)
+        .then((result) => {
+          if (!live) return;
+          setState(result);
+          if (result.certificate) {
+            setCelebration({
+              size: "large",
+              icon: Award,
+              kicker: "Certificate issued",
+              title: result.certificate.title,
+              description: `Issued to ${result.certificate.recipientName}. Anyone can check it with code ${result.certificate.code}.`,
+              action: { label: "View certificate", href: `/verify/${result.certificate.code}` },
+            });
+          }
+        })
         .catch(() => undefined);
     }, 5000);
-    return () => window.clearInterval(timer);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
   }, [courseSlug, state?.certificate, state?.eligibility.eligible]);
 
   if (!state || !state.eligibility.offered) return null;
@@ -68,6 +87,7 @@ export function CertificateCard({ courseSlug }: { courseSlug: string }) {
           {state.eligibility.missing.map((item) => <li key={item}>{item}</li>)}
         </ul>
       )}
+      <RewardCelebrationDialog reward={celebration} onClose={() => setCelebration(null)} />
     </section>
   );
 }

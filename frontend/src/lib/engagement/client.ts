@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api-client";
-import type { TrackEventResult } from "@/shared/api/engagement";
+import type { RecordedEngagementEvent, TrackEventResult } from "@/shared/api/engagement";
 import {
   createEngagementEngine,
   type EngagementEngine,
@@ -23,11 +23,17 @@ import { onNotificationToast } from "@/lib/notifications/notification-store";
 // Components call trackEngagement() after their own action succeeded and never wait on it.
 
 type Listener = (reaction: MascotReaction) => void;
+type EventBatchListener = (
+  events: readonly RecordedEngagementEvent[],
+  rewards?: TrackEventResult["rewards"],
+  shownRuleId?: string | null
+) => void;
 
 const SESSION_KEY = "buildment:engagement:session";
 /** The learning log autosaves while the learner types; one note event a minute per chapter is plenty. */
 const NOTES_THROTTLE_MS = 60_000;
 const listeners = new Set<Listener>();
+const eventListeners = new Set<EventBatchListener>();
 const lastNotesSent = new Map<string, number>();
 let engine: EngagementEngine | null = null;
 /** How many mascot players are announcing live messages (the learn layout mounts one). */
@@ -57,6 +63,9 @@ function getEngine(): EngagementEngine {
     present: (reaction) => {
       for (const listener of listeners) listener(reaction);
     },
+    onEvents: (events, rewards, shownRuleId) => {
+      for (const listener of eventListeners) listener(events, rewards, shownRuleId);
+    },
     storage: browserStore,
     isReading: () => isReadingPath(window.location.pathname),
     area: () => pageAreaFor(window.location.pathname),
@@ -85,6 +94,11 @@ export function trackEngagement(input: EngagementTrackInput): void {
 export function subscribeToMascotReactions(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+export function subscribeToEngagementEvents(listener: EventBatchListener): () => void {
+  eventListeners.add(listener);
+  return () => eventListeners.delete(listener);
 }
 
 /**

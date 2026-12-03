@@ -4,6 +4,7 @@ import { serverApiFetch } from "@/lib/api-server";
 import type { OwnerProfileView } from "@/shared/api/public-profile";
 import { PublicProfileCard } from "@/components/profile/public-profile-card";
 import { buttonVariants } from "@/components/ui/button";
+import { ShareProfileButton } from "@/components/profile/share-profile-button";
 
 export const metadata: Metadata = { title: "Profile" };
 
@@ -15,14 +16,19 @@ export default async function ProfilePage() {
     <div className="w-full">
       <header className="flex flex-col gap-6 border-b px-4 pb-7 pt-6 sm:flex-row sm:items-end sm:justify-between sm:px-6 lg:px-8">
         <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-primary">Your learning identity</p>
           <h1 className="text-[32px] leading-tight tracking-[-0.035em] sm:text-[40px]">Profile</h1>
           <p className="mt-2 max-w-xl text-lg text-muted-foreground">
-            This is what the public sees on your shared profile page.
+            Who you are becoming, the milestones behind you, and where your learning goes next. Your shared profile page shows the same card, without your quiz average.
           </p>
         </div>
-        <Link href="/settings/profile" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Edit in settings
-        </Link>
+        {/* Page actions live here, not in the profile card: the card is what others see. */}
+        <div className="flex shrink-0 items-center gap-2">
+          <Link href="/settings/profile" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            {owner.profilePublic ? "Edit in settings" : "Make profile public"}
+          </Link>
+          {owner.profilePublic ? <ShareProfileButton shareUrl={`/u/${owner.slug}`} /> : null}
+        </div>
       </header>
       <PublicProfileCard profile={owner} variant="owner" />
     </div>

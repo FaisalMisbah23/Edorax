@@ -41,6 +41,8 @@ export type MascotReaction = {
   voice?: string;
   /** XP the moment earned, shown beside the line; absent when XP is off or hidden. */
   xp?: number;
+  /** New XP level reached when `ruleId === "level-up"`. */
+  level?: number;
   /** A next step the learner may take from the bubble. */
   action?: MascotAction;
 };
@@ -55,6 +57,8 @@ export type EngagementEngineOptions = {
   platform: EngagementPlatform;
   transport: (request: TrackEventRequest) => Promise<TrackEventResult>;
   present: (reaction: MascotReaction) => void;
+  /** Receives all newly recorded events in a batch, including lower-priority ones that did not win the mascot bubble. */
+  onEvents?: (events: readonly RecordedEngagementEvent[], rewards?: TrackEventResult["rewards"], shownRuleId?: string | null) => void;
   storage?: EngagementStore;
   now?: () => number;
   /** Picks among a rule's lines; injectable so tests are deterministic. */
@@ -119,8 +123,16 @@ export function createEngagementEngine(options: EngagementEngineOptions): Engage
 
   /** Picks, casts and presents the reaction to a batch of events, or returns null for none. */
   function respond(events: readonly RecordedEngagementEvent[], rewards?: TrackEventResult["rewards"]): MascotReaction | null {
+    const fresh = events.filter((candidate) => candidate.isNew);
     const rules = options.rules ?? ENGAGEMENT_RULES;
     const rule = pickRule(matchingRules(events, rules));
+    if (fresh.length > 0) {
+      try {
+        options.onEvents?.(fresh, rewards, rule?.id ?? null);
+      } catch {
+        // Side-listeners must never block the primary mascot reaction.
+      }
+    }
     if (!rule) return null;
     if (rule.cooldownMs) storage.set(COOLDOWN_PREFIX + rule.id, String(now()));
 
@@ -147,6 +159,7 @@ export function createEngagementEngine(options: EngagementEngineOptions): Engage
       message: rule.messages[line]!,
       ...(rule.clip ? { voice: dotClipUrl(rule.clip) } : {}),
       ...(rewards?.xp ? { xp: rewards.xp } : {}),
+      ...(event?.type === "level_up" ? { level: event.payload.level } : {}),
       ...(action ? { action } : {}),
     };
     options.present(reaction);

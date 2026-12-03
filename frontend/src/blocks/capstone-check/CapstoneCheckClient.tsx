@@ -7,6 +7,7 @@ import { ApiError, apiFetch } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { celebrate } from "@/lib/celebrate";
 import type { SanitizedCapstoneCheckConfig } from "@/shared/blocks/capstone-check/schema";
 import type { AutomatedCheckResult, CapstoneCheckState, CapstoneCheckView } from "@/shared/blocks/capstone-check/report";
 import { CertificateCard } from "./CertificateCard";
@@ -162,6 +163,10 @@ export function CapstoneCheckClient({
   const [busy, setBusy] = useState<"check" | "send" | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const celebratedCheckIdRef = useRef<string | null>(
+    initialState?.checks[0]?.report?.completed ? initialState.checks[0].id : null
+  );
 
   const running = latest?.status === "QUEUED" || latest?.status === "RUNNING";
 
@@ -169,6 +174,11 @@ export function CapstoneCheckClient({
     try {
       const result = await apiFetch<{ state: CapstoneCheckState }>(`/api/v1/blocks/${encodeURIComponent(id)}/capstone`);
       setState(result.state);
+      const newest = result.state.checks[0];
+      if (newest?.report?.completed && newest.id !== celebratedCheckIdRef.current) {
+        celebratedCheckIdRef.current = newest.id;
+        celebrate("medium", cardRef.current);
+      }
     } catch {
       // A failed poll is retried on the next tick.
     }
@@ -214,6 +224,7 @@ export function CapstoneCheckClient({
     setBusy("send");
     try {
       await apiFetch(`/api/v1/blocks/${encodeURIComponent(id)}/capstone/send`, { method: "POST", json: { checkId: latest.id } });
+      celebrate("small", cardRef.current);
       await refresh();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not send it. Try again.");
@@ -226,7 +237,7 @@ export function CapstoneCheckClient({
   const outOfChecks = state.remainingToday <= 0;
 
   return (
-    <section className="not-prose my-6 border bg-card text-card-foreground" aria-labelledby={`capstone-${id}`}>
+    <section ref={cardRef} className="not-prose my-6 border bg-card text-card-foreground" aria-labelledby={`capstone-${id}`}>
       <header className="space-y-2 border-b px-4 py-4 sm:px-6">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Capstone check</p>
         <h3 id={`capstone-${id}`} className="font-heading text-lg font-bold leading-snug tracking-tight">{config.title}</h3>
