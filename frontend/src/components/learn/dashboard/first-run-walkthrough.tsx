@@ -14,6 +14,7 @@ import {
   Sparkles,
   Sprout,
   Users,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
@@ -70,6 +71,16 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
   const [pace, setPace] = useState<5 | 10 | 20 | null>(null);
   const [leaving, startLeaving] = useTransition();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  // A real modal: the home page stays dimmed behind it and keyboard focus stays inside.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
@@ -119,7 +130,16 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
   const mood: DotMood = step === "plan" ? "cheer" : step === "taste" ? "think" : "wave";
 
   return (
-    <section aria-labelledby="first-run-heading" className="mx-auto max-w-3xl">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="first-run-heading"
+      onCancel={(event) => {
+        // Escape closes it the same way as the close button: skipped, never shown again.
+        event.preventDefault();
+        if (!leaving) skipAll();
+      }}
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl border border-border bg-background p-5 text-foreground shadow-2xl backdrop:bg-foreground/50 backdrop:backdrop-blur-sm sm:p-8 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
+    >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-hidden={step === "taste" || step === "plan"}>
           {questionSteps.map((item, index) => (
@@ -148,13 +168,22 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
               Skip
             </button>
           ) : null}
+          <button
+            type="button"
+            onClick={() => (step === "plan" ? finish(null) : skipAll())}
+            disabled={leaving}
+            aria-label="Close"
+            className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
         </div>
       </div>
 
       <div key={step} className="mt-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
         <div className="flex items-start gap-4">
           <div className="hidden shrink-0 sm:block">
-            <Dot mood={mood} size={64} />
+            <Dot mood={mood} size={56} />
           </div>
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
@@ -241,7 +270,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
           </div>
         </div>
       </div>
-    </section>
+    </dialog>
   );
 }
 
@@ -421,7 +450,7 @@ function PlanStep({
       ) : null}
 
       <article className="mt-6 overflow-hidden rounded-2xl border border-primary/40 bg-card">
-        <div className="grid sm:grid-cols-[14rem_minmax(0,1fr)]">
+        <div className="grid sm:grid-cols-[10rem_minmax(0,1fr)]">
           <div className="relative min-w-0 overflow-hidden">
             <CourseCover coverUrl={main.coverUrl} title={main.title} aspect="video" className="rounded-none sm:absolute sm:inset-0 sm:aspect-auto sm:h-full sm:min-h-0 sm:w-full" />
           </div>

@@ -524,17 +524,12 @@ export function MenteeDashboard({
   const hasGoal = Boolean(model.habit.goal ?? model.habit.weeklyGoal);
   const showGoalEditor = visibility.showGoalEditorInHeader || hasGoal;
 
-  // A brand-new learner gets three taps and a plan instead of an empty dashboard.
-  if (model.firstRun?.show && starterCourses.length > 0) {
-    return (
-      <div className="px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
-        <FirstRunWalkthrough name={model.learner.name} courses={starterCourses} />
-      </div>
-    );
-  }
+  // A brand-new learner gets three taps and a plan in a pop-up over the home page.
+  const showFirstRun = Boolean(model.firstRun?.show) && starterCourses.length > 0;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8">
+      {showFirstRun ? <FirstRunWalkthrough name={model.learner.name} courses={starterCourses} /> : null}
       <DashboardHeader model={model} stage={stage} showGoalEditor={showGoalEditor} />
 
       {stage === "choose_course" ? (
