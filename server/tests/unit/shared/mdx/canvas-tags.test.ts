@@ -25,6 +25,19 @@ describe("collectCanvasProblems", () => {
     expect(problems).toEqual([expect.stringMatching(/takes no children/)]);
   });
 
+  it("accepts the general-purpose renderers in a canvas fence", () => {
+    const names = ["chart", "scale-picker", "guess-reveal", "log-explorer", "command-explainer", "role-play", "self-check-cards", "architecture"];
+    for (const name of names) {
+      const fence = "```canvas\nrenderer: " + name + "\ntitle: Example\nlimits: A small example.\n```\n";
+      expect(collectCanvasProblems(fence), name).toEqual([]);
+    }
+  });
+
+  it("rejects a general-purpose renderer fence with no limits", () => {
+    const problems = collectCanvasProblems("```canvas\nrenderer: architecture\ntitle: Example\n```\n");
+    expect(problems).toEqual([expect.stringMatching(/limits/)]);
+  });
+
   it("ignores chapters without canvases", () => {
     expect(collectCanvasProblems("<Callout type=\"tip\">Hi</Callout>")).toEqual([]);
   });

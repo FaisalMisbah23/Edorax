@@ -28,6 +28,14 @@ export const PORTABLE_CANVAS_RENDERER_NAMES = [
   "phrase-fixer",
   "budget-stack",
   "slot-card",
+  "chart",
+  "scale-picker",
+  "guess-reveal",
+  "log-explorer",
+  "command-explainer",
+  "role-play",
+  "self-check-cards",
+  "architecture",
 ] as const;
 
 export function isPortableCanvasRendererName(value: unknown): boolean {
