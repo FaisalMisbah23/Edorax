@@ -80,13 +80,13 @@ function HeroStat({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** One standing tile in the header: the rank big, what it ranks, and its context. */
+/** One cell of the header's standing strip: the rank, what it ranks, and its context. */
 function RankTile({ tile, lead }: { tile: StandingTile; lead: boolean }) {
   return (
-    <div className={cn("min-w-0 rounded-xl border-2 border-b-4 px-3.5 py-3", lead ? "border-[var(--brand-yellow)]/50 bg-[var(--brand-yellow)]/10" : "border-white/10 bg-white/[0.06]")}>
-      <p className={cn("truncate text-2xl font-semibold tracking-tight tabular-nums", lead && "text-[var(--brand-yellow)]")}>{tile.value}</p>
-      <p className="mt-0.5 truncate text-xs font-semibold uppercase tracking-wide text-white/80">{tile.label}</p>
-      <p className="mt-0.5 truncate text-xs text-white/55" title={tile.sub}>{tile.sub}</p>
+    <div className="min-w-0 bg-[#0a0f2c] px-4 py-3 dark:bg-card">
+      <dt className="truncate text-[11px] font-semibold uppercase tracking-wide text-white/60">{tile.label}</dt>
+      <dd className={cn("mt-1 truncate text-xl font-semibold tracking-tight tabular-nums", lead && "text-[var(--brand-yellow)]")}>{tile.value}</dd>
+      <dd className="mt-0.5 truncate text-xs text-white/55" title={tile.sub}>{tile.sub}</dd>
     </div>
   );
 }
@@ -573,20 +573,20 @@ export function PublicProfileCard({
   return (
     <Wrapper className={cn("w-full", isOwner ? "" : "mx-auto max-w-[1240px] px-4 py-10 sm:px-6")}>
       <div className={cn("space-y-8", isOwner && "px-4 py-6 sm:px-6 lg:px-8")}>
-        {/* Hero */}
+        {/* Hero: who the learner is on one line, where they stand on the next. */}
         <section
           aria-label="Profile header"
-          className="rounded-2xl bg-[#0a0f2c] px-5 py-6 text-white dark:border dark:bg-card sm:px-8 sm:py-7"
+          className="rounded-2xl bg-[#0a0f2c] px-5 py-5 text-white dark:border dark:bg-card sm:px-6"
         >
-          <div className="relative grid gap-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
-            <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="grid size-24 shrink-0 place-items-center rounded-full bg-white/10 ring-2 ring-white/20 sm:size-28">
-                <CosmeticDot visual={profile.cosmetic} size={112} />
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="grid size-16 shrink-0 place-items-center rounded-full bg-white/10 ring-2 ring-white/20">
+                <CosmeticDot visual={profile.cosmetic} size={64} />
               </div>
               <div className="min-w-0">
-                <NameHeading className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">{profile.name}</NameHeading>
-                {headline ? <p className="mt-2 text-sm text-white/70">{headline}</p> : null}
-                <div className="mt-3.5 flex flex-wrap gap-2">
+                <NameHeading className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{profile.name}</NameHeading>
+                {headline ? <p className="mt-0.5 text-sm text-white/70">{headline}</p> : null}
+                <div className="mt-2 flex flex-wrap gap-2">
                   <HeroTag highlight>
                     <Award className="size-3.5" aria-hidden /> {CAREER_TIER_LABELS[profile.careerTier]}
                   </HeroTag>
@@ -598,40 +598,45 @@ export function PublicProfileCard({
                 </div>
               </div>
             </div>
-            <div className="flex flex-col gap-3">
-              {ranks.length > 0 ? (
-                <div className={cn("grid gap-2.5 xl:min-w-[26rem]", ranks.length === 1 ? "grid-cols-1" : "grid-cols-2")} aria-label="Where you stand">
-                  {ranks.map((tile, index) => (
-                    <RankTile key={tile.key} tile={tile} lead={index === 0} />
-                  ))}
-                </div>
-              ) : (
-                <>
-                  <div className={cn("grid gap-2.5 xl:min-w-80", stats.length === 3 ? "grid-cols-3" : stats.length === 2 ? "grid-cols-2" : "grid-cols-1")} aria-label="Profile stats">
-                    {stats.map((stat) => (
-                      <HeroStat key={stat.label} value={stat.value} label={stat.label} />
-                    ))}
-                  </div>
-                  {isOwner && !profile.hidden ? (
-                    <Link href="/leaderboard" className="flex items-center gap-2 rounded-xl border-2 border-dashed border-white/20 px-3.5 py-2.5 text-sm text-white/80 hover:bg-white/[0.06]">
-                      <Medal className="size-4 shrink-0 text-[var(--brand-yellow)]" aria-hidden />
-                      <span>Join the leaderboard to see where you rank.</span>
-                    </Link>
-                  ) : null}
-                </>
-              )}
-              {canShare ? (
-                <ShareProfileButton shareUrl={publicShareUrl} className="w-full sm:w-auto sm:self-start xl:self-end" />
-              ) : (
-                <Link
-                  href="/settings/profile"
-                  className={cn(buttonVariants({ variant: "secondary", size: "sm" }), "w-full sm:w-auto sm:self-start xl:self-end")}
-                >
-                  Make profile public to share
-                </Link>
-              )}
-            </div>
+            {canShare ? (
+              <ShareProfileButton shareUrl={publicShareUrl} className="w-full shrink-0 sm:w-auto" />
+            ) : (
+              <Link
+                href="/settings/profile"
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full shrink-0 border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white sm:w-auto")}
+              >
+                Make profile public
+              </Link>
+            )}
           </div>
+
+          {ranks.length > 0 ? (
+            <dl
+              className={cn(
+                "mt-5 grid gap-px overflow-hidden rounded-xl border border-white/10 bg-white/10",
+                ranks.length === 1 ? "grid-cols-1" : ranks.length === 3 ? "grid-cols-3" : "grid-cols-2 lg:grid-cols-4",
+              )}
+              aria-label="Where you stand"
+            >
+              {ranks.map((tile, index) => (
+                <RankTile key={tile.key} tile={tile} lead={index === 0} />
+              ))}
+            </dl>
+          ) : (
+            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-stretch">
+              <div className={cn("grid flex-1 gap-2.5", stats.length === 3 ? "grid-cols-3" : stats.length === 2 ? "grid-cols-2" : "grid-cols-1")} aria-label="Profile stats">
+                {stats.map((stat) => (
+                  <HeroStat key={stat.label} value={stat.value} label={stat.label} />
+                ))}
+              </div>
+              {isOwner && !profile.hidden ? (
+                <Link href="/leaderboard" className="flex items-center gap-2 rounded-xl border border-dashed border-white/25 px-3.5 py-2.5 text-sm text-white/80 hover:bg-white/[0.06] sm:max-w-64">
+                  <Medal className="size-4 shrink-0 text-[var(--brand-yellow)]" aria-hidden />
+                  <span>Join the leaderboard to see where you rank.</span>
+                </Link>
+              ) : null}
+            </div>
+          )}
         </section>
 
         {isOwner && claimTotal > 0 ? (
