@@ -303,6 +303,27 @@ function CardGrid({ children }: { children: React.ReactNode }) {
   return <div className="mt-7 grid gap-3 sm:grid-cols-2">{children}</div>;
 }
 
+/** Moves the card's glow to the mouse. Only a CSS variable changes, so React does not re-render. */
+function followPointer(event: React.PointerEvent<HTMLElement>) {
+  const box = event.currentTarget.getBoundingClientRect();
+  event.currentTarget.style.setProperty("--mx", `${event.clientX - box.left}px`);
+  event.currentTarget.style.setProperty("--my", `${event.clientY - box.top}px`);
+}
+
+/** A soft blue light under the mouse. Hidden for touch, and for people who ask for less motion. */
+function Glow() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-200 group-hover:opacity-100 motion-reduce:hidden"
+      style={{
+        background:
+          "radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--primary) 16%, transparent), transparent 70%)",
+      }}
+    />
+  );
+}
+
 function ChoiceCard({
   icon: Icon,
   label,
@@ -320,16 +341,18 @@ function ChoiceCard({
     <button
       type="button"
       onClick={onClick}
+      onPointerMove={followPointer}
       aria-pressed={selected}
       className={cn(
-        "group flex min-h-20 w-full items-center gap-4 rounded-2xl border-2 bg-card p-4 text-left outline-none sm:p-5 transition-all duration-150 motion-reduce:transition-none",
-        "hover:-translate-y-0.5 hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0",
+        "group relative isolate flex min-h-20 overflow-hidden w-full items-center gap-4 rounded-2xl border-2 bg-card p-4 text-left outline-none sm:p-5 transition-all duration-150 motion-reduce:transition-none",
+        "hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-[0_12px_30px_-14px_color-mix(in_oklab,var(--primary)_55%,transparent)] focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0",
         selected && "border-primary bg-primary/5"
       )}
     >
+      <Glow />
       <span
         className={cn(
-          "grid size-11 shrink-0 sm:size-12 place-items-center rounded-xl bg-muted text-primary transition-colors",
+          "grid size-11 shrink-0 sm:size-12 place-items-center rounded-xl bg-muted text-primary transition-all duration-200 group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground motion-reduce:transition-none motion-reduce:group-hover:scale-100",
           selected && "bg-primary text-primary-foreground"
         )}
       >
@@ -372,14 +395,16 @@ function TasteStep({
               type="button"
               disabled={answer !== null}
               onClick={() => onAnswer(option.id)}
+              onPointerMove={followPointer}
               className={cn(
-                "flex min-h-16 w-full items-center gap-3 rounded-2xl border-2 bg-card px-5 py-4 text-left text-lg font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "group relative isolate flex min-h-16 overflow-hidden w-full items-center gap-3 rounded-2xl border-2 bg-card px-5 py-4 text-left text-lg font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 answer === null && "hover:border-primary/60",
                 answer !== null && isAnswer && "border-primary bg-primary/5 ring-2 ring-primary",
                 answer !== null && chosen && !isAnswer && "border-border opacity-70",
                 answer !== null && !chosen && !isAnswer && "opacity-50"
               )}
             >
+              {answer === null ? <Glow /> : null}
               <span className="flex-1">{option.label}</span>
               {answer !== null && isAnswer ? <Check className="size-5 shrink-0 text-primary" aria-hidden /> : null}
             </button>
