@@ -34,6 +34,7 @@ import { formatPriceCents } from "@/lib/format-price";
 import { saveFirstRun } from "@/server/actions/first-run";
 import { CourseCover } from "@/components/learn/course-cover";
 import { Dot, type DotMood } from "@/components/brand/dot";
+import { Wordmark } from "@/components/brand/wordmark";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -138,18 +139,18 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         event.preventDefault();
         if (!leaving) skipAll();
       }}
-      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto rounded-3xl sm:overflow-hidden border-0 bg-background p-0 text-foreground shadow-[0_24px_80px_-16px_rgba(0,0,0,0.45)] backdrop:bg-[#0b1030]/60 backdrop:backdrop-blur-[3px] sm:open:grid sm:grid-cols-[15rem_minmax(0,1fr)] sm:min-h-[min(600px,calc(100dvh-3rem))] lg:grid-cols-[17rem_minmax(0,1fr)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto rounded-lg border border-border bg-background p-0 text-foreground backdrop:bg-[#0A0F2C]/55 sm:open:grid sm:overflow-hidden sm:grid-cols-[15rem_minmax(0,1fr)] sm:min-h-[min(600px,calc(100dvh-3rem))] lg:grid-cols-[16rem_minmax(0,1fr)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
     >
-      <SidePanel step={step} mood={mood} />
+      <SidePanel step={step} mood={mood} firstName={firstName} />
       <div className="flex min-w-0 flex-col p-6 sm:max-h-[calc(100dvh-1.5rem)] sm:overflow-y-auto sm:p-9">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5" aria-hidden={step === "taste" || step === "plan"}>
+        <div className="flex items-center gap-1" aria-hidden={step === "taste" || step === "plan"}>
           {questionSteps.map((item, index) => (
             <span
               key={item}
               className={cn(
-                "h-2.5 rounded-full transition-all duration-300 motion-reduce:transition-none",
-                index < questionIndex || questionIndex === -1 ? "w-8 bg-primary" : index === questionIndex ? "w-14 bg-primary" : "w-8 bg-muted-foreground/20"
+                "h-1.5 w-10 transition-colors duration-300 motion-reduce:transition-none",
+                index <= questionIndex || questionIndex === -1 ? "bg-primary" : "bg-border"
               )}
             />
           ))}
@@ -175,19 +176,19 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
             onClick={() => (step === "plan" ? finish(null) : skipAll())}
             disabled={leaving}
             aria-label="Close"
-            className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
           >
             <X className="size-4" aria-hidden />
           </button>
         </div>
       </div>
 
-      <div key={step} className="mt-7 sm:my-auto sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
+      <div key={step} className="mt-7 sm:my-auto sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 motion-safe:duration-300 motion-safe:ease-out">
         <div className="flex items-start gap-5">
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
               <>
-                <p className="text-sm font-semibold text-primary">Hi {firstName}. 3 quick taps and your plan is ready.</p>
+                <p className="text-sm font-medium text-muted-foreground sm:hidden">Hi {firstName}. 3 taps, then your plan.</p>
                 <Heading refEl={headingRef}>What brings you here?</Heading>
                 <CardGrid>
                   {GOAL_OPTIONS.map((option) => (
@@ -305,77 +306,33 @@ function CardGrid({ children }: { children: React.ReactNode }) {
   return <div className={cn("mt-7 grid gap-3", columns)}>{children}</div>;
 }
 
-const JOURNEY: ReadonlyArray<{ label: string; steps: readonly Step[] }> = [
-  { label: "Tell us about you", steps: ["goal", "domain", "level"] },
-  { label: "Try one quick question", steps: ["taste"] },
-  { label: "Get your plan", steps: ["plan"] },
-  { label: "Start lesson 1", steps: [] },
-];
+/** Dot's one short line per step (brand rule: one short line, the screen carries the detail). */
+function dotLine(step: Step, firstName: string): string {
+  switch (step) {
+    case "goal":
+      return `Hi ${firstName}! I'm Dot.`;
+    case "domain":
+      return "Nice! Now pick an area.";
+    case "level":
+      return "Last one!";
+    case "taste":
+      return "Quick guess?";
+    case "plan":
+      return "Your plan is ready!";
+  }
+}
 
-const PANEL_TEXT: Record<Step, { title: string; body: string }> = {
-  goal: { title: "Let's find your first course", body: "Tap what fits. No typing, and you can change it later." },
-  domain: { title: "Pick your area", body: "We only show courses you can start today." },
-  level: { title: "Almost there", body: "We match the course to where you are, so it is not too easy or too hard." },
-  taste: { title: "A quick warm-up", body: "Guess first. A wrong guess is fine, it helps you remember." },
-  plan: { title: "Your plan is ready", body: "One course, one first lesson. Most people finish it in a few minutes." },
-};
-
-/** The blue side of the pop-up: the mascot, what this step is for, and where the learner is. */
-function SidePanel({ step, mood }: { step: Step; mood: DotMood }) {
-  const current = JOURNEY.findIndex((item) => item.steps.includes(step));
-  const text = PANEL_TEXT[step];
+/** The Tint side of the pop-up: Dot, Dot's line, and the wordmark. Flat, like the rest of the app. */
+function SidePanel({ step, mood, firstName }: { step: Step; mood: DotMood; firstName: string }) {
   return (
-    <aside className="relative hidden flex-col overflow-hidden bg-primary p-8 text-primary-foreground sm:flex">
-      <span aria-hidden className="pointer-events-none absolute -bottom-16 -right-16 size-56 rounded-full bg-white/10" />
-      <span aria-hidden className="pointer-events-none absolute -left-10 top-1/3 size-24 rounded-full bg-white/5" />
-      <div key={step} className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
-        <Dot mood={mood} size={88} />
-        <p className="mt-6 text-xl font-semibold leading-snug">{text.title}</p>
-        <p className="mt-2 text-sm leading-6 text-primary-foreground/80">{text.body}</p>
+    <aside className="hidden flex-col border-r border-border bg-secondary p-7 sm:flex">
+      <div key={step} className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 motion-safe:duration-300 motion-safe:ease-out">
+        <Dot mood={mood} size={80} />
+        <p className="mt-5 border border-border bg-card px-4 py-3 text-[15px] font-semibold leading-snug">{dotLine(step, firstName)}</p>
+        {step === "goal" ? <p className="mt-3 text-sm leading-6 text-muted-foreground">3 taps, no typing. Then I pick your first lesson.</p> : null}
       </div>
-      <ol className="relative mt-auto space-y-3 pt-8 text-sm">
-        {JOURNEY.map((item, index) => {
-          const done = index < current;
-          const now = index === current;
-          return (
-            <li key={item.label} className={cn("flex items-center gap-3", !done && !now && "text-primary-foreground/60")}>
-              <span
-                className={cn(
-                  "grid size-6 shrink-0 place-items-center rounded-full border text-xs font-semibold",
-                  done && "border-white bg-white text-primary",
-                  now && "border-white bg-white/15",
-                  !done && !now && "border-white/40"
-                )}
-              >
-                {done ? <Check className="size-3.5" aria-hidden /> : index + 1}
-              </span>
-              <span className={cn(now && "font-semibold")}>{item.label}</span>
-            </li>
-          );
-        })}
-      </ol>
+      <Wordmark tone="light" height={20} className="mt-auto" />
     </aside>
-  );
-}
-
-/** Moves the card's glow to the mouse. Only a CSS variable changes, so React does not re-render. */
-function followPointer(event: React.PointerEvent<HTMLElement>) {
-  const box = event.currentTarget.getBoundingClientRect();
-  event.currentTarget.style.setProperty("--mx", `${event.clientX - box.left}px`);
-  event.currentTarget.style.setProperty("--my", `${event.clientY - box.top}px`);
-}
-
-/** A soft blue light under the mouse. Hidden for touch, and for people who ask for less motion. */
-function Glow() {
-  return (
-    <span
-      aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-200 group-hover:opacity-100 motion-reduce:hidden"
-      style={{
-        background:
-          "radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--primary) 16%, transparent), transparent 70%)",
-      }}
-    />
   );
 }
 
@@ -396,27 +353,29 @@ function ChoiceCard({
     <button
       type="button"
       onClick={onClick}
-      onPointerMove={followPointer}
       aria-pressed={selected}
       className={cn(
-        "group relative isolate flex min-h-[4.5rem] overflow-hidden w-full items-center gap-3.5 rounded-2xl border-2 bg-card p-4 text-left outline-none transition-all duration-150 motion-reduce:transition-none",
-        "hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-[0_12px_30px_-14px_color-mix(in_oklab,var(--primary)_55%,transparent)] focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0",
-        selected && "border-primary bg-primary/5"
+        "group flex min-h-[4.5rem] w-full items-center gap-3.5 rounded-lg border border-border bg-card p-4 text-left outline-none transition-colors duration-150 motion-reduce:transition-none",
+        "hover:border-primary focus-visible:ring-2 focus-visible:ring-ring",
+        selected && "border-primary bg-secondary"
       )}
     >
-      <Glow />
       <span
         className={cn(
-          "grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-primary transition-all duration-200 group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground motion-reduce:transition-none motion-reduce:group-hover:scale-100",
+          "grid size-10 shrink-0 place-items-center rounded-lg bg-secondary text-primary transition-colors duration-150 group-hover:bg-primary group-hover:text-primary-foreground motion-reduce:transition-none",
           selected && "bg-primary text-primary-foreground"
         )}
       >
         {selected ? <Check className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-semibold leading-snug">{label}</span>
         <span className="mt-0.5 block text-sm text-muted-foreground">{hint}</span>
       </span>
+      <ArrowRight
+        className="size-4 shrink-0 -translate-x-1 text-primary opacity-0 transition duration-150 group-hover:translate-x-0 group-hover:opacity-100 motion-reduce:transition-none"
+        aria-hidden
+      />
     </button>
   );
 }
@@ -438,7 +397,7 @@ function TasteStep({
   const right = answer === question.correct;
   return (
     <>
-      <p className="text-sm font-semibold text-primary">One quick question while we build your plan</p>
+      <p className="text-sm font-medium text-muted-foreground">One quick question while I build your plan</p>
       <Heading refEl={headingRef} size="md">{question.question}</Heading>
       <div className="mt-7 grid gap-3">
         {question.options.map((option) => {
@@ -450,16 +409,14 @@ function TasteStep({
               type="button"
               disabled={answer !== null}
               onClick={() => onAnswer(option.id)}
-              onPointerMove={followPointer}
               className={cn(
-                "group relative isolate flex min-h-14 overflow-hidden w-full items-center gap-3 rounded-2xl border-2 bg-card px-4 py-3 text-left text-[15px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                answer === null && "hover:border-primary/60",
-                answer !== null && isAnswer && "border-primary bg-primary/5 ring-2 ring-primary",
+                "flex min-h-14 w-full items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-left text-[15px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                answer === null && "hover:border-primary",
+                answer !== null && isAnswer && "border-primary bg-secondary",
                 answer !== null && chosen && !isAnswer && "border-border opacity-70",
                 answer !== null && !chosen && !isAnswer && "opacity-50"
               )}
             >
-              {answer === null ? <Glow /> : null}
               <span className="flex-1">{option.label}</span>
               {answer !== null && isAnswer ? <Check className="size-5 shrink-0 text-primary" aria-hidden /> : null}
             </button>
@@ -468,7 +425,7 @@ function TasteStep({
       </div>
       <div aria-live="polite">
         {answer !== null ? (
-          <div className="mt-6 rounded-2xl border bg-muted/40 p-5 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
+          <div className="mt-5 rounded-lg border border-border bg-secondary p-5 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 motion-safe:duration-300">
             <p className="text-sm font-semibold">{right ? "Exactly right." : "Good guess. Here is the answer."}</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{question.reveal}</p>
             <button type="button" onClick={onDone} className={cn(buttonVariants({ size: "lg" }), "mt-4 min-h-11")}>
@@ -537,8 +494,7 @@ function PlanStep({
 
   return (
     <>
-      <p className="text-sm font-semibold text-primary">Your plan is ready</p>
-      <Heading refEl={headingRef}>{isFree ? "Lesson 1 is waiting" : "Your best first course"}</Heading>
+            <Heading refEl={headingRef}>{isFree ? "Lesson 1 is waiting" : "Your best first course"}</Heading>
       <p className="mt-2 text-base text-muted-foreground">{reason}</p>
       {goal === "ASSIGNED" ? (
         <p className="mt-2 text-sm text-muted-foreground">
@@ -546,7 +502,7 @@ function PlanStep({
         </p>
       ) : null}
 
-      <article className="mt-7 overflow-hidden rounded-2xl border-2 border-primary/40 bg-card">
+      <article className="mt-6 overflow-hidden rounded-lg border border-border bg-card">
         <div className="grid md:grid-cols-[12rem_minmax(0,1fr)]">
           <div className="relative min-w-0 overflow-hidden">
             <CourseCover coverUrl={main.coverUrl} title={main.title} aspect="video" className="aspect-[3/1] min-h-0 rounded-none md:absolute md:inset-0 md:aspect-auto md:h-full md:w-full" />
@@ -555,7 +511,7 @@ function PlanStep({
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <BookOpen className="size-4" aria-hidden />
               <span>{meta}</span>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
+              <span className="rounded-sm bg-secondary px-2 py-0.5 text-xs font-semibold text-foreground">
                 {isFree ? "Free" : formatPriceCents(main.priceCents, main.currency)}
               </span>
             </div>
@@ -588,8 +544,8 @@ function PlanStep({
                 aria-pressed={pace === option.minutes}
                 onClick={() => onPace(pace === option.minutes ? null : option.minutes)}
                 className={cn(
-                  "min-h-9 rounded-full border px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  pace === option.minutes ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:border-primary/60"
+                  "min-h-9 rounded-lg border border-border px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  pace === option.minutes ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:border-primary"
                 )}
               >
                 {option.label}
@@ -624,8 +580,8 @@ function PlanMark({ done = false }: { done?: boolean }) {
   return (
     <span
       className={cn(
-        "grid size-6 shrink-0 place-items-center rounded-full border-2",
-        done ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/30"
+        "grid size-6 shrink-0 place-items-center rounded-full border",
+        done ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"
       )}
       aria-hidden
     >
