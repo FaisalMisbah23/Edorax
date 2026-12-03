@@ -77,20 +77,11 @@ export type DashboardEvent = {
 };
 
 /** First-run walkthrough answers. Every value is a tap on a card; nothing is typed. */
-export const FIRST_RUN_GOALS = ["CAREER", "JOB", "CURIOUS", "ASSIGNED"] as const;
-export const FIRST_RUN_LEVELS = ["NEW", "SOME", "WORK"] as const;
-export type FirstRunGoal = (typeof FIRST_RUN_GOALS)[number];
-export type FirstRunLevel = (typeof FIRST_RUN_LEVELS)[number];
-export type FirstRunAnswers = {
-  goal: FirstRunGoal;
-  /** A course category value, e.g. TECH. */
-  domain: string;
-  level: FirstRunLevel;
-  /** Daily study minutes picked on the plan screen, if any. */
-  dailyMinutes?: number | null;
-};
-/** PUT /api/v1/learner/first-run */
-export type FirstRunInput = FirstRunAnswers | { skipped: true };
+/**
+ * What the first-run screen saves: the course the learner tapped (and whether they let us pick
+ * it), or that they closed it.
+ */
+export type FirstRunInput = { course: string; pickedForMe: boolean } | { skipped: true };
 
 export type MenteeDashboardViewModel = {
   learner: { name: string };

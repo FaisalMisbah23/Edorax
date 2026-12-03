@@ -6,10 +6,8 @@ export const firstRunBody = z.union([
   z.object({ skipped: z.literal(true) }).strict(),
   z
     .object({
-      goal: z.enum(["CAREER", "JOB", "CURIOUS", "ASSIGNED"]),
-      domain: z.enum(["TECH", "SOFT_SKILLS", "CLOUD_DEVOPS"]),
-      level: z.enum(["NEW", "SOME", "WORK"]),
-      dailyMinutes: z.union([z.literal(5), z.literal(10), z.literal(20)]).nullable().optional(),
+      course: z.string().trim().min(1).max(200),
+      pickedForMe: z.boolean(),
     })
     .strict(),
 ]);

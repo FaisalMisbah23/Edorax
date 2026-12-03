@@ -265,9 +265,9 @@ enum CareerTier {
 
 model User {
   id            String       @id @default(cuid())
-  /// Answers from the first-run walkthrough (goal, domain, level), or { skipped: true }.
+  /// What the first-run screen saved: { course, pickedForMe } or { skipped: true }.
   firstRun      Json?
-  /// When the learner finished or skipped the first-run walkthrough; null means not yet.
+  /// When the learner picked a course on the first-run screen or closed it; null means not yet.
   firstRunAt    DateTime?
   email         String       @unique
   emailVerified DateTime?
