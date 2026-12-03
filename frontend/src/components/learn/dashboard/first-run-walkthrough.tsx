@@ -33,8 +33,6 @@ import {
 import { formatPriceCents } from "@/lib/format-price";
 import { saveFirstRun } from "@/server/actions/first-run";
 import { CourseCover } from "@/components/learn/course-cover";
-import { Dot, type DotMood } from "@/components/brand/dot";
-import { Wordmark } from "@/components/brand/wordmark";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -128,8 +126,6 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
     });
   }
 
-  const mood: DotMood = step === "plan" ? "cheer" : step === "taste" ? "think" : "wave";
-
   return (
     <dialog
       ref={dialogRef}
@@ -139,10 +135,9 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         event.preventDefault();
         if (!leaving) skipAll();
       }}
-      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto rounded-lg border border-border bg-background p-0 text-foreground backdrop:bg-[#0A0F2C]/55 sm:open:grid sm:overflow-hidden sm:grid-cols-[15rem_minmax(0,1fr)] sm:min-h-[min(600px,calc(100dvh-3rem))] lg:grid-cols-[16rem_minmax(0,1fr)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-lg border border-border bg-background p-0 text-foreground backdrop:bg-[#0A0F2C]/55 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
     >
-      <SidePanel step={step} mood={mood} firstName={firstName} />
-      <div className="flex min-w-0 flex-col p-6 sm:max-h-[calc(100dvh-1.5rem)] sm:overflow-y-auto sm:p-9">
+      <div className="flex min-w-0 flex-col p-6 sm:p-10">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1" aria-hidden={step === "taste" || step === "plan"}>
           {questionSteps.map((item, index) => (
@@ -183,12 +178,12 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         </div>
       </div>
 
-      <div key={step} className="mt-7 sm:my-auto sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 motion-safe:duration-300 motion-safe:ease-out">
+      <div key={step} className="mt-8 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 motion-safe:duration-300 motion-safe:ease-out">
         <div className="flex items-start gap-5">
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
               <>
-                <p className="text-sm font-medium text-muted-foreground sm:hidden">Hi {firstName}. 3 taps, then your plan.</p>
+                <p className="text-sm font-medium text-muted-foreground">Hi {firstName}. 3 taps, then your plan.</p>
                 <Heading refEl={headingRef}>What brings you here?</Heading>
                 <CardGrid>
                   {GOAL_OPTIONS.map((option) => (
@@ -304,36 +299,6 @@ function CardGrid({ children }: { children: React.ReactNode }) {
   // An odd number of answers stacks in one column, so the grid never shows an empty slot.
   const columns = Children.count(children) % 2 === 0 ? "sm:grid-cols-2" : "";
   return <div className={cn("mt-7 grid gap-3", columns)}>{children}</div>;
-}
-
-/** Dot's one short line per step (brand rule: one short line, the screen carries the detail). */
-function dotLine(step: Step, firstName: string): string {
-  switch (step) {
-    case "goal":
-      return `Hi ${firstName}! I'm Dot.`;
-    case "domain":
-      return "Nice! Now pick an area.";
-    case "level":
-      return "Last one!";
-    case "taste":
-      return "Quick guess?";
-    case "plan":
-      return "Your plan is ready!";
-  }
-}
-
-/** The Tint side of the pop-up: Dot, Dot's line, and the wordmark. Flat, like the rest of the app. */
-function SidePanel({ step, mood, firstName }: { step: Step; mood: DotMood; firstName: string }) {
-  return (
-    <aside className="hidden flex-col border-r border-border bg-secondary p-7 sm:flex">
-      <div key={step} className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1.5 motion-safe:duration-300 motion-safe:ease-out">
-        <Dot mood={mood} size={80} />
-        <p className="mt-5 border border-border bg-card px-4 py-3 text-[15px] font-semibold leading-snug">{dotLine(step, firstName)}</p>
-        {step === "goal" ? <p className="mt-3 text-sm leading-6 text-muted-foreground">3 taps, no typing. Then I pick your first lesson.</p> : null}
-      </div>
-      <Wordmark tone="light" height={20} className="mt-auto" />
-    </aside>
-  );
 }
 
 function ChoiceCard({
