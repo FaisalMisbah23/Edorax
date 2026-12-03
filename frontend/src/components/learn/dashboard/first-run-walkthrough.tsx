@@ -138,7 +138,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         event.preventDefault();
         if (!leaving) skipAll();
       }}
-      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-3xl border-0 bg-background p-6 text-foreground shadow-[0_24px_80px_-16px_rgba(0,0,0,0.45)] backdrop:bg-[#0b1030]/60 backdrop:backdrop-blur-[3px] sm:p-9 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-3xl border-0 bg-background p-6 text-foreground shadow-[0_24px_80px_-16px_rgba(0,0,0,0.45)] backdrop:bg-[#0b1030]/60 backdrop:backdrop-blur-[3px] sm:p-9 sm:open:flex sm:open:flex-col sm:min-h-[min(640px,calc(100dvh-3rem))] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-hidden={step === "taste" || step === "plan"}>
@@ -180,15 +180,15 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         </div>
       </div>
 
-      <div key={step} className="mt-7 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
+      <div key={step} className="mt-7 sm:my-auto sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
         <div className="flex items-start gap-5">
           <div className="hidden shrink-0 sm:block">
-            <Dot mood={mood} size={68} />
+            <Dot mood={mood} size={56} />
           </div>
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
               <>
-                <p className="text-sm font-semibold text-primary sm:text-base">Hi {firstName}. 3 quick taps and your plan is ready.</p>
+                <p className="text-sm font-semibold text-primary">Hi {firstName}. 3 quick taps and your plan is ready.</p>
                 <Heading refEl={headingRef}>What brings you here?</Heading>
                 <CardGrid>
                   {GOAL_OPTIONS.map((option) => (
@@ -291,7 +291,7 @@ function Heading({
       tabIndex={-1}
       className={cn(
         "mt-2 font-semibold leading-tight tracking-tight outline-none",
-        size === "lg" ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl"
+        size === "lg" ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"
       )}
     >
       {children}
@@ -344,7 +344,7 @@ function ChoiceCard({
       onPointerMove={followPointer}
       aria-pressed={selected}
       className={cn(
-        "group relative isolate flex min-h-20 overflow-hidden w-full items-center gap-4 rounded-2xl border-2 bg-card p-4 text-left outline-none sm:p-5 transition-all duration-150 motion-reduce:transition-none",
+        "group relative isolate flex min-h-[4.5rem] overflow-hidden w-full items-center gap-3.5 rounded-2xl border-2 bg-card p-4 text-left outline-none transition-all duration-150 motion-reduce:transition-none",
         "hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-[0_12px_30px_-14px_color-mix(in_oklab,var(--primary)_55%,transparent)] focus-visible:ring-2 focus-visible:ring-ring active:translate-y-0",
         selected && "border-primary bg-primary/5"
       )}
@@ -352,15 +352,15 @@ function ChoiceCard({
       <Glow />
       <span
         className={cn(
-          "grid size-11 shrink-0 sm:size-12 place-items-center rounded-xl bg-muted text-primary transition-all duration-200 group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground motion-reduce:transition-none motion-reduce:group-hover:scale-100",
+          "grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-primary transition-all duration-200 group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground motion-reduce:transition-none motion-reduce:group-hover:scale-100",
           selected && "bg-primary text-primary-foreground"
         )}
       >
-        {selected ? <Check className="size-6" aria-hidden /> : <Icon className="size-6" aria-hidden />}
+        {selected ? <Check className="size-5" aria-hidden /> : <Icon className="size-5" aria-hidden />}
       </span>
       <span className="min-w-0">
-        <span className="block text-base font-semibold leading-snug sm:text-lg">{label}</span>
-        <span className="mt-1 block text-sm text-muted-foreground sm:text-base">{hint}</span>
+        <span className="block text-[15px] font-semibold leading-snug">{label}</span>
+        <span className="mt-0.5 block text-sm text-muted-foreground">{hint}</span>
       </span>
     </button>
   );
@@ -383,7 +383,7 @@ function TasteStep({
   const right = answer === question.correct;
   return (
     <>
-      <p className="text-sm font-semibold text-primary sm:text-base">One quick question while we build your plan</p>
+      <p className="text-sm font-semibold text-primary">One quick question while we build your plan</p>
       <Heading refEl={headingRef} size="md">{question.question}</Heading>
       <div className="mt-7 grid gap-3">
         {question.options.map((option) => {
@@ -397,7 +397,7 @@ function TasteStep({
               onClick={() => onAnswer(option.id)}
               onPointerMove={followPointer}
               className={cn(
-                "group relative isolate flex min-h-16 overflow-hidden w-full items-center gap-3 rounded-2xl border-2 bg-card px-5 py-4 text-left text-lg font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                "group relative isolate flex min-h-14 overflow-hidden w-full items-center gap-3 rounded-2xl border-2 bg-card px-4 py-3 text-left text-[15px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 answer === null && "hover:border-primary/60",
                 answer !== null && isAnswer && "border-primary bg-primary/5 ring-2 ring-primary",
                 answer !== null && chosen && !isAnswer && "border-border opacity-70",
@@ -414,8 +414,8 @@ function TasteStep({
       <div aria-live="polite">
         {answer !== null ? (
           <div className="mt-6 rounded-2xl border bg-muted/40 p-5 sm:p-6 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
-            <p className="text-base font-semibold">{right ? "Exactly right." : "Good guess. Here is the answer."}</p>
-            <p className="mt-1.5 text-base leading-7 text-muted-foreground">{question.reveal}</p>
+            <p className="text-sm font-semibold">{right ? "Exactly right." : "Good guess. Here is the answer."}</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{question.reveal}</p>
             <button type="button" onClick={onDone} className={cn(buttonVariants({ size: "lg" }), "mt-4 min-h-11")}>
               See my plan
               <ArrowRight className="size-4" aria-hidden />
@@ -482,9 +482,9 @@ function PlanStep({
 
   return (
     <>
-      <p className="text-sm font-semibold text-primary sm:text-base">Your plan is ready</p>
+      <p className="text-sm font-semibold text-primary">Your plan is ready</p>
       <Heading refEl={headingRef}>{isFree ? "Lesson 1 is waiting" : "Your best first course"}</Heading>
-      <p className="mt-3 text-lg text-muted-foreground">{reason}</p>
+      <p className="mt-2 text-base text-muted-foreground">{reason}</p>
       {goal === "ASSIGNED" ? (
         <p className="mt-2 text-sm text-muted-foreground">
           If your mentor or team sent you an invite link, open it to join their course. Until then, this is a good start.
@@ -504,7 +504,7 @@ function PlanStep({
                 {isFree ? "Free" : formatPriceCents(main.priceCents, main.currency)}
               </span>
             </div>
-            <h2 className="mt-2 text-2xl font-semibold leading-snug tracking-tight">{main.title}</h2>
+            <h2 className="mt-2 text-xl font-semibold leading-snug tracking-tight">{main.title}</h2>
             {main.description ? <p className="mt-1.5 line-clamp-2 text-sm leading-6 text-muted-foreground">{main.description}</p> : null}
             <button
               type="button"
