@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
-import { lookingForOrder, recommendCourses, recommendationReason, startHref, type FirstRunPick } from "@/lib/first-run";
+import { lookingForOrder, parseWelcome, recommendCourses, recommendationReason, startHref, welcomeHref, type FirstRunPick } from "@/lib/first-run";
 
 function course(overrides: Partial<CatalogCourseSummary>): CatalogCourseSummary {
   return {
@@ -79,5 +79,21 @@ describe("first-run recommendation", () => {
   it("opens lesson 1 for free courses and the course page for paid ones", () => {
     expect(startHref(catalog[0]!)).toBe("/enroll/html");
     expect(startHref(catalog[4]!)).toBe("/catalog/paid");
+  });
+
+  it("sends the answers to the courses page and reads them back", () => {
+    const href = welcomeHref({ ...base, occupation: "STUDENT" }, "tech");
+    expect(href).toBe("/catalog?welcome=1&occupation=STUDENT&field=SOFTWARE&level=NEW&category=tech");
+    const params = Object.fromEntries(new URL(href, "http://x").searchParams);
+    expect(parseWelcome(params, "TECH")).toEqual({ ...base, occupation: "STUDENT" });
+  });
+
+  it("falls back to safe defaults when the link is edited by hand", () => {
+    expect(parseWelcome({ occupation: "HACKER", level: "<script>" }, null)).toEqual({
+      occupation: "WORKING",
+      field: "OTHER",
+      level: "NEW",
+      lookingFor: null,
+    });
   });
 });

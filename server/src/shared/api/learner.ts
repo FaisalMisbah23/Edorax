@@ -91,9 +91,8 @@ export type FirstRunAnswers = {
   /** A course category value such as TECH, or null for "not sure yet". */
   lookingFor: string | null;
   level: FirstRunLevel;
-  dailyMinutes: 5 | 10 | 20;
-  /** Slug of the course opened from the result screen, or null for "go to my home". */
-  course: string | null;
+  /** Daily study minutes, if the learner set one. */
+  dailyMinutes?: 5 | 10 | 20 | null;
 };
 
 export type FirstRunInput = FirstRunAnswers | { skipped: true };

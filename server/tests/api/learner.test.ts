@@ -52,7 +52,7 @@ describe("/api/v1/learner", () => {
     const before = await request(app).get("/api/v1/learner/dashboard").set(auth());
     expect(before.body.data.firstRun).toEqual({ show: true });
 
-    const answers = { occupation: "STUDENT", field: "SOFTWARE", lookingFor: "TECH", level: "NEW", dailyMinutes: 10, course: fx.course.slug };
+    const answers = { occupation: "STUDENT", field: "SOFTWARE", lookingFor: "TECH", level: "NEW", dailyMinutes: 10 };
     const bad = await request(app).put("/api/v1/learner/first-run").set(auth()).send({ ...answers, note: "typed text" });
     expect(bad.status).toBe(400);
 

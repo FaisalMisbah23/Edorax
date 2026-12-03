@@ -1,5 +1,5 @@
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
-import type { FirstRunField, FirstRunLevel, FirstRunOccupation } from "@/shared/api/learner";
+import { FIRST_RUN_FIELDS, FIRST_RUN_LEVELS, FIRST_RUN_OCCUPATIONS, type FirstRunField, type FirstRunLevel, type FirstRunOccupation } from "@/shared/api/learner";
 import type { CourseCategory } from "@/shared/domain/enums";
 import { difficultyRank } from "@/lib/learner-onboarding";
 
@@ -33,12 +33,6 @@ export const LEVEL_OPTIONS: ReadonlyArray<{ value: FirstRunLevel; label: string;
   { value: "NEW", label: "I am new to it", hint: "Start from the first step" },
   { value: "SOME", label: "I know a little", hint: "I have tried the basics" },
   { value: "WORK", label: "I use it already", hint: "Skip what I know" },
-];
-
-export const PACE_OPTIONS: ReadonlyArray<{ minutes: 5 | 10 | 20; label: string }> = [
-  { minutes: 5, label: "5 min a day" },
-  { minutes: 10, label: "10 min a day" },
-  { minutes: 20, label: "20 min a day" },
 ];
 
 /** The area that suits a field, if we have courses in it. */
@@ -76,7 +70,7 @@ export type FirstRunPick = {
 export function recommendCourses(
   courses: readonly CatalogCourseSummary[],
   answers: FirstRunPick
-): { main: CatalogCourseSummary | null; others: CatalogCourseSummary[]; area: CourseCategory | null } {
+): { main: CatalogCourseSummary | null; others: CatalogCourseSummary[]; ranked: CatalogCourseSummary[]; area: CourseCategory | null } {
   const unique = courses.filter((course, index) => courses.findIndex((other) => other.title === course.title) === index);
   const areas = [...new Set(unique.map((course) => course.category))];
   const area = answers.lookingFor ?? suggestedArea(answers.field, areas);
@@ -101,7 +95,7 @@ export function recommendCourses(
     if (size) return size;
     return a.title.localeCompare(b.title);
   });
-  return { main: sorted[0] ?? null, others: sorted.slice(1, 3), area: inArea.length ? area : null };
+  return { main: sorted[0] ?? null, others: sorted.slice(1, 3), ranked: sorted, area: inArea.length ? area : null };
 }
 
 const OCCUPATION_REASON: Record<FirstRunOccupation, string> = {
@@ -124,6 +118,31 @@ export function recommendationReason(answers: FirstRunPick, areaLabel: string | 
   const project = endsInProject && (answers.occupation === "STUDENT" || answers.occupation === "JOB_SEEKING") ? " It ends with a project you can show." : "";
   if (!areaLabel) return `Because ${who} and you are ${level}, this is a good place to start.${project}`;
   return `Because ${who}, you picked ${areaLabel} and you are ${level}.${project}`;
+}
+
+/**
+ * The courses page link the questions end on. `welcome=1` turns on the clean first-visit view;
+ * the answers ride along so that page can rank courses the same way. Nothing personal is in it.
+ */
+export function welcomeHref(answers: FirstRunPick, areaParam: string | null): string {
+  const params = new URLSearchParams({ welcome: "1", occupation: answers.occupation, field: answers.field, level: answers.level });
+  if (areaParam) params.set("category", areaParam);
+  return `/catalog?${params.toString()}`;
+}
+
+/** Read the answers back from the courses page link. Unknown values fall back to safe defaults. */
+export function parseWelcome(
+  params: { occupation?: string; field?: string; level?: string },
+  lookingFor: CourseCategory | null
+): FirstRunPick {
+  const pick = <T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T =>
+    allowed.includes(value as T) ? (value as T) : fallback;
+  return {
+    occupation: pick(params.occupation, FIRST_RUN_OCCUPATIONS, "WORKING"),
+    field: pick(params.field, FIRST_RUN_FIELDS, "OTHER"),
+    level: pick(params.level, FIRST_RUN_LEVELS, "NEW"),
+    lookingFor,
+  };
 }
 
 /** Where the start button goes: free courses enroll and open lesson 1; paid ones show the course. */

@@ -4,7 +4,6 @@ import { Children, useEffect, useMemo, useRef, useState, useTransition } from "r
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  BookOpen,
   Briefcase,
   Check,
   Cloud,
@@ -33,17 +32,11 @@ import {
   LEVEL_OPTIONS,
   LOOKING_FOR_TEXT,
   OCCUPATION_OPTIONS,
-  PACE_OPTIONS,
   lookingForOrder,
-  recommendCourses,
-  recommendationReason,
-  startHref,
   suggestedArea,
+  welcomeHref,
 } from "@/lib/first-run";
-import { formatPriceCents } from "@/lib/format-price";
 import { saveFirstRun } from "@/server/actions/first-run";
-import { CourseCover } from "@/components/learn/course-cover";
-import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const OCCUPATION_ICONS: Record<FirstRunOccupation, LucideIcon> = {
@@ -63,22 +56,20 @@ const FIELD_ICONS: Record<FirstRunField, LucideIcon> = {
 const AREA_ICONS: Record<CourseCategory, LucideIcon> = { TECH: Code2, CLOUD_DEVOPS: Cloud, SOFT_SKILLS: Users };
 const LEVEL_ICONS: Record<FirstRunLevel, LucideIcon> = { NEW: Sprout, SOME: Compass, WORK: Briefcase };
 
-type Step = "occupation" | "field" | "lookingFor" | "level" | "result";
+type Step = "occupation" | "field" | "lookingFor" | "level";
 
 /** How long a tapped card stays highlighted before the next question comes in. */
 const ADVANCE_MS = 220;
 
 /**
- * First visit: four tap-only questions about the learner, then one course chosen from the answers
- * and a "Start lesson 1" button. Each answer changes the result, and the result says why.
+ * First visit: four tap-only questions about the learner. The last tap saves the answers and
+ * opens the courses page in its clean first-visit view, ranked from those answers.
  */
 export function FirstRunWalkthrough({ name, courses }: { name: string; courses: CatalogCourseSummary[] }) {
   const router = useRouter();
   const [occupation, setOccupation] = useState<FirstRunOccupation | null>(null);
   const [field, setField] = useState<FirstRunField | null>(null);
   const [lookingFor, setLookingFor] = useState<CourseCategory | null | undefined>(undefined);
-  const [level, setLevel] = useState<FirstRunLevel | null>(null);
-  const [pace, setPace] = useState<5 | 10 | 20>(10);
   const [step, setStep] = useState<Step>("occupation");
   const [picked, setPicked] = useState<string | null>(null);
   const [leaving, startLeaving] = useTransition();
@@ -88,9 +79,8 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
 
   const areas = useMemo(() => lookingForOrder(courses, field), [courses, field]);
   // With one area there is nothing to choose, so that question is skipped.
-  const steps: Step[] = areas.length > 1 ? ["occupation", "field", "lookingFor", "level", "result"] : ["occupation", "field", "level", "result"];
-  const questions: Step[] = steps.filter((item) => item !== "result");
-  const questionIndex = questions.indexOf(step);
+  const steps: Step[] = areas.length > 1 ? ["occupation", "field", "lookingFor", "level"] : ["occupation", "field", "level"];
+  const questionIndex = steps.indexOf(step);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -126,19 +116,17 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
     });
   }
 
-  function finish(course: CatalogCourseSummary | null) {
-    if (!occupation || !field || !level || leaving) return;
+  /** The last answer: save everything and open the courses page picked from the answers. */
+  function finish(chosenLevel: FirstRunLevel) {
+    if (!occupation || !field || leaving) return;
+    setPicked(chosenLevel);
+    const chosenArea = lookingFor ?? (areas.length === 1 ? areas[0]! : null);
+    const answers = { occupation, field, lookingFor: chosenArea, level: chosenLevel };
+    const area = chosenArea ?? suggestedArea(field, areas);
+    const areaParam = COURSE_CATEGORY_INFO.find((info) => info.value === area)?.param ?? null;
     startLeaving(async () => {
-      await saveFirstRun({
-        occupation,
-        field,
-        lookingFor: lookingFor ?? (areas.length === 1 ? areas[0]! : null),
-        level,
-        dailyMinutes: pace,
-        course: course?.slug ?? null,
-      });
-      if (course) router.push(startHref(course));
-      else router.refresh();
+      await saveFirstRun(answers);
+      router.push(welcomeHref(answers, areaParam));
     });
   }
 
@@ -157,15 +145,15 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1" aria-hidden>
-          {questions.map((item, index) => (
+          {steps.map((item, index) => (
             <span
               key={item}
-              className={cn("h-1.5 w-10 transition-colors duration-300", index <= questionIndex || step === "result" ? "bg-primary" : "bg-border")}
+              className={cn("h-1.5 w-10 transition-colors duration-300", index <= questionIndex ? "bg-primary" : "bg-border")}
             />
           ))}
           {questionIndex >= 0 ? (
             <span className="ml-3 text-sm font-medium tabular-nums text-muted-foreground">
-              {questionIndex + 1} of {questions.length}
+              {questionIndex + 1} of {steps.length}
             </span>
           ) : null}
         </div>
@@ -177,7 +165,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
           ) : null}
           <button
             type="button"
-            onClick={() => (step === "result" ? finish(null) : close())}
+            onClick={close}
             disabled={leaving}
             aria-label="Close"
             className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -193,7 +181,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
       >
         {step === "occupation" ? (
           <>
-            <p className="text-sm font-medium text-muted-foreground">Hi {firstName}. 4 quick taps and I will pick your first course.</p>
+            <p className="text-sm font-medium text-muted-foreground">Hi {firstName}. {steps.length} quick taps and I will show the courses for you.</p>
             <Heading refEl={headingRef}>What do you do?</Heading>
             <Choices>
               {OCCUPATION_OPTIONS.map((option) => (
@@ -256,6 +244,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         {step === "level" ? (
           <>
             <Heading refEl={headingRef}>How much do you know already?</Heading>
+            {leaving ? <p className="sr-only" role="status">Opening your courses</p> : null}
             <Choices>
               {LEVEL_OPTIONS.map((option) => (
                 <ChoiceCard
@@ -264,24 +253,13 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
                   label={option.label}
                   hint={option.hint}
                   selected={picked === option.value}
-                  onClick={() => tap(option.value, option.value, setLevel)}
+                  onClick={() => finish(option.value)}
                 />
               ))}
             </Choices>
           </>
         ) : null}
 
-        {step === "result" && occupation && field && level ? (
-          <Result
-            courses={courses}
-            answers={{ occupation, field, lookingFor: lookingFor ?? null, level }}
-            pace={pace}
-            onPace={setPace}
-            leaving={leaving}
-            onStart={finish}
-            headingRef={headingRef}
-          />
-        ) : null}
       </div>
     </dialog>
   );
@@ -345,119 +323,5 @@ function ChoiceCard({
         aria-hidden
       />
     </button>
-  );
-}
-
-function Result({
-  courses,
-  answers,
-  pace,
-  onPace,
-  leaving,
-  onStart,
-  headingRef,
-}: {
-  courses: CatalogCourseSummary[];
-  answers: { occupation: FirstRunOccupation; field: FirstRunField; lookingFor: CourseCategory | null; level: FirstRunLevel };
-  pace: 5 | 10 | 20;
-  onPace: (minutes: 5 | 10 | 20) => void;
-  leaving: boolean;
-  onStart: (course: CatalogCourseSummary | null) => void;
-  headingRef: React.RefObject<HTMLHeadingElement | null>;
-}) {
-  const { main, others, area } = recommendCourses(courses, answers);
-  const areaLabel = area ? (COURSE_CATEGORY_INFO.find((info) => info.value === area)?.label ?? null) : null;
-
-  if (!main) {
-    return (
-      <>
-        <Heading refEl={headingRef}>You are all set</Heading>
-        <p className="mt-2 text-base text-muted-foreground">New courses are on the way. Open the catalog any time.</p>
-        <button type="button" onClick={() => onStart(null)} className={cn(buttonVariants({ size: "lg" }), "mt-6 min-h-11")}>
-          Go to my home
-        </button>
-      </>
-    );
-  }
-
-  const free = main.pricingType === "FREE";
-  const meta = [
-    main.difficulty,
-    main.estimatedHours ? `${main.estimatedHours} ${main.estimatedHours === 1 ? "hour" : "hours"}` : null,
-    `${main.chapterCount} ${main.chapterCount === 1 ? "lesson" : "lessons"}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  return (
-    <>
-      <p className="text-sm font-medium text-muted-foreground">Picked for you</p>
-      <Heading refEl={headingRef}>{free ? "Start with this course" : "Your best first course"}</Heading>
-      <p className="mt-2 text-[15px] text-muted-foreground">{recommendationReason(answers, areaLabel, Boolean(main.projectGoal))}</p>
-
-      <article className="mt-6 overflow-hidden rounded-lg border border-primary bg-card">
-        <div className="grid sm:grid-cols-[11rem_minmax(0,1fr)]">
-          <div className="relative min-w-0 overflow-hidden">
-            <CourseCover
-              coverUrl={main.coverUrl}
-              title={main.title}
-              aspect="video"
-              className="aspect-[3/1] min-h-0 rounded-none sm:absolute sm:inset-0 sm:aspect-auto sm:h-full sm:w-full"
-            />
-          </div>
-          <div className="p-5">
-            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <BookOpen className="size-4" aria-hidden />
-              <span>{meta}</span>
-              <span className="rounded-sm bg-secondary px-1.5 py-0.5 text-xs font-semibold text-foreground">
-                {free ? "Free" : formatPriceCents(main.priceCents, main.currency)}
-              </span>
-            </div>
-            <h2 className="mt-2 text-lg font-semibold leading-snug tracking-tight">{main.title}</h2>
-            {main.description ? <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">{main.description}</p> : null}
-            <button
-              type="button"
-              disabled={leaving}
-              onClick={() => onStart(main)}
-              className={cn(buttonVariants({ size: "lg" }), "mt-4 min-h-11 w-full justify-center sm:w-auto")}
-            >
-              {leaving ? "Opening..." : free ? "Start lesson 1" : "See the course"}
-              <ArrowRight className="size-4" aria-hidden />
-            </button>
-          </div>
-        </div>
-      </article>
-
-      <div className="mt-5 flex flex-wrap items-center gap-2 text-sm">
-        <span className="mr-1 font-medium">Daily goal:</span>
-        {PACE_OPTIONS.map((option) => (
-          <button
-            key={option.minutes}
-            type="button"
-            aria-pressed={pace === option.minutes}
-            onClick={() => onPace(option.minutes)}
-            className={cn(
-              "min-h-9 rounded-lg border px-3 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              pace === option.minutes ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:border-primary"
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
-        <span className="text-muted-foreground">Change it any time.</span>
-      </div>
-
-      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-5 text-sm">
-        {others.length ? <span className="text-muted-foreground">Or start with:</span> : null}
-        {others.map((course) => (
-          <button key={course.id} type="button" disabled={leaving} onClick={() => onStart(course)} className="font-medium text-primary hover:underline">
-            {course.title}
-          </button>
-        ))}
-        <button type="button" disabled={leaving} onClick={() => onStart(null)} className="ml-auto font-medium text-muted-foreground hover:text-foreground">
-          Go to my home
-        </button>
-      </div>
-    </>
   );
 }
