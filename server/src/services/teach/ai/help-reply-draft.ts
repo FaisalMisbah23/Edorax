@@ -5,6 +5,7 @@ import { NotFoundError, UnprocessableError } from "../../../utils/errors.js";
 import type { SessionUser } from "../../../types/auth.js";
 import { AiError, createChatCompletion, forPlatformKey } from "../../ai/openrouter.js";
 import { costMicroUsd } from "../../capstone/grade.js";
+import { providerDidNotBill, recordPlatformTokens, releasePlatformCall, reservePlatformCall } from "../../ai/platform-usage.js";
 import { requireCourseById } from "../access.js";
 
 // A suggested mentor reply to a learner's question, written by Claude from the chapter
@@ -119,6 +120,18 @@ ${conversation}
 
 Write the mentor's next reply to the learner's latest message, and classify the message.`;
 
+  // Counted before the call, per mentor and platform-wide: this runs on the platform's key.
+  const reservation = await reservePlatformCall({
+    userId: user.id,
+    feature: "help-reply",
+    limits: {
+      perUserDaily: env.HELP_REPLY_DRAFT_DAILY_LIMIT,
+      globalDaily: env.HELP_REPLY_DRAFT_GLOBAL_DAILY_LIMIT,
+      perMinute: 6,
+      userMessage: `You have used today's ${env.HELP_REPLY_DRAFT_DAILY_LIMIT} suggested replies. They reset at midnight UTC.`,
+      globalMessage: "Suggested replies are paused for today. They reset at midnight UTC.",
+    },
+  });
   let usage = { inputTokens: 0, outputTokens: 0 };
   let content: string;
   try {
@@ -138,11 +151,14 @@ Write the mentor's next reply to the learner's latest message, and classify the 
       },
     });
   } catch (error) {
+    if (providerDidNotBill(error)) await releasePlatformCall(reservation).catch(() => undefined);
     throw new UnprocessableError(
       error instanceof AiError ? `Claude could not write a reply: ${forPlatformKey(error.message)}` : "Claude could not write a reply. Try again in a moment.",
       "AI_DRAFT_UNAVAILABLE"
     );
   }
+
+  if (usage.inputTokens || usage.outputTokens) await recordPlatformTokens(reservation, usage);
 
   let parsed: { reply?: unknown; feedbackScope?: unknown; feedbackNote?: unknown };
   try {

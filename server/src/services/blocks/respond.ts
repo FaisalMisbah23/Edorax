@@ -44,6 +44,9 @@ export type BlockResponseResult = {
 
 type Graded = GradeResult & Omit<BlockResponseResult, keyof GradeResult>;
 
+/** Longest open answer accepted. About 4,000 words: far past any real answer, small for a model bill. */
+export const OPEN_ANSWER_MAX_CHARS = 20_000;
+
 /** Parse the payload with the block's own schema and grade it — pure, no I/O. */
 function gradeBlock(type: string, config: unknown, payload: unknown): Graded {
   switch (type) {
@@ -149,6 +152,11 @@ export async function submitBlockResponse(input: {
       throw new BadRequestError("Use Check my capstone to submit this block.", "USE_CAPSTONE_CHECK");
     }
   });
+
+  // Open answers go to AI grading and AI review drafts, so a huge paste would be a huge bill.
+  if (block.type === "OPEN_QUESTION" && typeof payload.text === "string" && payload.text.length > OPEN_ANSWER_MAX_CHARS) {
+    throw new BadRequestError(`Keep your answer under ${OPEN_ANSWER_MAX_CHARS.toLocaleString("en-US")} characters.`, "ANSWER_TOO_LONG");
+  }
 
   const previousAttempts = await prisma.response.count({ where: { blockId, userId: learner.id } });
   const attempt = previousAttempts + 1;

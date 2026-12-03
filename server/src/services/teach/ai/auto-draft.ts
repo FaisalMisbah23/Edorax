@@ -56,7 +56,8 @@ export async function loadReviewDraftContext(responseId: string): Promise<Review
     take: 3,
     select: { review: { select: { feedback: true } } },
   });
-  const answerParts = [payload.data.text.trim()];
+  // Capped like a new submission (blocks/respond.ts), so an older or imported huge answer stays cheap.
+  const answerParts = [payload.data.text.trim().slice(0, 20_000)];
   if (payload.data.url?.trim()) answerParts.push(`Submitted URL (not fetched): ${payload.data.url.trim()}`);
 
   return {
@@ -72,7 +73,12 @@ export async function loadReviewDraftContext(responseId: string): Promise<Review
 }
 
 async function underDailyCap(now = new Date()): Promise<boolean> {
-  const used = await prisma.response.count({ where: { aiDraftAt: { gte: startOfUtcDay(now) } } });
+  // Failed tries count too: most of them reached the model and were billed, and "Try again"
+  // must not become a way around the cap.
+  const dayStart = startOfUtcDay(now);
+  const used = await prisma.response.count({
+    where: { OR: [{ aiDraftAt: { gte: dayStart } }, { aiDraftFailedAt: { gte: dayStart } }] },
+  });
   return used < env.AI_REVIEW_DAILY_LIMIT;
 }
 
