@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Children, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -138,8 +138,10 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
         event.preventDefault();
         if (!leaving) skipAll();
       }}
-      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-3xl overflow-y-auto rounded-3xl border-0 bg-background p-6 text-foreground shadow-[0_24px_80px_-16px_rgba(0,0,0,0.45)] backdrop:bg-[#0b1030]/60 backdrop:backdrop-blur-[3px] sm:p-9 sm:open:flex sm:open:flex-col sm:min-h-[min(640px,calc(100dvh-3rem))] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
+      className="fixed inset-0 z-50 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-4xl overflow-y-auto rounded-3xl sm:overflow-hidden border-0 bg-background p-0 text-foreground shadow-[0_24px_80px_-16px_rgba(0,0,0,0.45)] backdrop:bg-[#0b1030]/60 backdrop:backdrop-blur-[3px] sm:open:grid sm:grid-cols-[15rem_minmax(0,1fr)] sm:min-h-[min(600px,calc(100dvh-3rem))] lg:grid-cols-[17rem_minmax(0,1fr)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-300"
     >
+      <SidePanel step={step} mood={mood} />
+      <div className="flex min-w-0 flex-col p-6 sm:max-h-[calc(100dvh-1.5rem)] sm:overflow-y-auto sm:p-9">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5" aria-hidden={step === "taste" || step === "plan"}>
           {questionSteps.map((item, index) => (
@@ -182,9 +184,6 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
 
       <div key={step} className="mt-7 sm:my-auto sm:py-6 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-4 motion-safe:duration-300">
         <div className="flex items-start gap-5">
-          <div className="hidden shrink-0 sm:block">
-            <Dot mood={mood} size={56} />
-          </div>
           <div className="min-w-0 flex-1">
             {step === "goal" ? (
               <>
@@ -270,6 +269,7 @@ export function FirstRunWalkthrough({ name, courses }: { name: string; courses: 
           </div>
         </div>
       </div>
+      </div>
     </dialog>
   );
 }
@@ -300,7 +300,62 @@ function Heading({
 }
 
 function CardGrid({ children }: { children: React.ReactNode }) {
-  return <div className="mt-7 grid gap-3 sm:grid-cols-2">{children}</div>;
+  // An odd number of answers stacks in one column, so the grid never shows an empty slot.
+  const columns = Children.count(children) % 2 === 0 ? "sm:grid-cols-2" : "";
+  return <div className={cn("mt-7 grid gap-3", columns)}>{children}</div>;
+}
+
+const JOURNEY: ReadonlyArray<{ label: string; steps: readonly Step[] }> = [
+  { label: "Tell us about you", steps: ["goal", "domain", "level"] },
+  { label: "Try one quick question", steps: ["taste"] },
+  { label: "Get your plan", steps: ["plan"] },
+  { label: "Start lesson 1", steps: [] },
+];
+
+const PANEL_TEXT: Record<Step, { title: string; body: string }> = {
+  goal: { title: "Let's find your first course", body: "Tap what fits. No typing, and you can change it later." },
+  domain: { title: "Pick your area", body: "We only show courses you can start today." },
+  level: { title: "Almost there", body: "We match the course to where you are, so it is not too easy or too hard." },
+  taste: { title: "A quick warm-up", body: "Guess first. A wrong guess is fine, it helps you remember." },
+  plan: { title: "Your plan is ready", body: "One course, one first lesson. Most people finish it in a few minutes." },
+};
+
+/** The blue side of the pop-up: the mascot, what this step is for, and where the learner is. */
+function SidePanel({ step, mood }: { step: Step; mood: DotMood }) {
+  const current = JOURNEY.findIndex((item) => item.steps.includes(step));
+  const text = PANEL_TEXT[step];
+  return (
+    <aside className="relative hidden flex-col overflow-hidden bg-primary p-8 text-primary-foreground sm:flex">
+      <span aria-hidden className="pointer-events-none absolute -bottom-16 -right-16 size-56 rounded-full bg-white/10" />
+      <span aria-hidden className="pointer-events-none absolute -left-10 top-1/3 size-24 rounded-full bg-white/5" />
+      <div key={step} className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300">
+        <Dot mood={mood} size={88} />
+        <p className="mt-6 text-xl font-semibold leading-snug">{text.title}</p>
+        <p className="mt-2 text-sm leading-6 text-primary-foreground/80">{text.body}</p>
+      </div>
+      <ol className="relative mt-auto space-y-3 pt-8 text-sm">
+        {JOURNEY.map((item, index) => {
+          const done = index < current;
+          const now = index === current;
+          return (
+            <li key={item.label} className={cn("flex items-center gap-3", !done && !now && "text-primary-foreground/60")}>
+              <span
+                className={cn(
+                  "grid size-6 shrink-0 place-items-center rounded-full border text-xs font-semibold",
+                  done && "border-white bg-white text-primary",
+                  now && "border-white bg-white/15",
+                  !done && !now && "border-white/40"
+                )}
+              >
+                {done ? <Check className="size-3.5" aria-hidden /> : index + 1}
+              </span>
+              <span className={cn(now && "font-semibold")}>{item.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </aside>
+  );
 }
 
 /** Moves the card's glow to the mouse. Only a CSS variable changes, so React does not re-render. */

@@ -10,7 +10,7 @@ export const GOAL_OPTIONS: ReadonlyArray<{ value: FirstRunGoal; label: string; h
   { value: "JOB", label: "Get better at my job", hint: "Skills I can use this week" },
   { value: "CAREER", label: "Change my career", hint: "Build skills for a new role" },
   { value: "CURIOUS", label: "Learn something new", hint: "Just for me" },
-  { value: "ASSIGNED", label: "My team sent me", hint: "A manager or mentor asked me" },
+  { value: "ASSIGNED", label: "My team sent me", hint: "A manager or mentor" },
 ];
 
 export const LEVEL_OPTIONS: ReadonlyArray<{ value: FirstRunLevel; label: string; hint: string }> = [
