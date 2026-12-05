@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextHourlyRunAt, nextJobRunAt, nextRunAt } from "../../../src/jobs/scheduler.js";
+import { defaultJobs, nextHourlyRunAt, nextJobRunAt, nextRunAt } from "../../../src/jobs/scheduler.js";
 
 describe("nextRunAt", () => {
   it("picks today's slot when it is still ahead", () => {
@@ -28,5 +28,13 @@ describe("hourly jobs", () => {
     const from = new Date("2026-10-13T06:30:00Z");
     expect(nextJobRunAt({ minute: 5 }, from).toISOString()).toBe("2026-10-13T07:05:00.000Z");
     expect(nextJobRunAt({ hourUtc: 0 }, from).toISOString()).toBe("2026-10-14T00:00:00.000Z");
+  });
+
+  it("registers the daily leaderboard-reset job shortly after midnight UTC", () => {
+    const job = defaultJobs().find((entry) => entry.name === "leaderboard-reset");
+    expect(job).toBeDefined();
+    expect(job?.hourUtc).toBe(0);
+    expect(job?.minute).toBe(5);
+    expect(nextJobRunAt(job!, new Date("2026-10-18T23:30:00Z")).toISOString()).toBe("2026-10-19T00:05:00.000Z");
   });
 });
