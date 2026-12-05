@@ -5,6 +5,8 @@ import { runStudyReminders } from "../services/notifications/reminders.js";
 import { pruneNotifications } from "../services/notifications/cleanup.js";
 import { runWeeklyGoalReminders } from "../services/jobs/weekly-goal-reminders.js";
 import { runIntegrityRetention } from "../services/jobs/integrity-retention.js";
+import { gamificationFeatures } from "../services/gamification/flags.js";
+import { previousLeagueWeek, resetLeaguesForWeek } from "../services/gamification/league.js";
 
 // Background jobs run inside the API process on a fixed schedule, so a
 // deployment needs no external cron. The /api/v1/jobs endpoints stay for
@@ -31,6 +33,12 @@ const CLEANUP_HOUR_UTC = 0;
  * services/notifications/reminders.ts). A few minutes past the hour keeps clear of the cleanup run.
  */
 const STUDY_REMINDER_MINUTE = 5;
+/**
+ * Runs shortly after midnight UTC. Settlement is idempotent per closed week, so running daily
+ * settles Monday 00:05 UTC automatically and catches up on the next day if a restart missed it.
+ */
+const LEADERBOARD_RESET_HOUR_UTC = 0;
+const LEADERBOARD_RESET_MINUTE = 5;
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -68,6 +76,15 @@ export function defaultJobs(): ScheduledJob[] {
     },
     { name: "weekly-goal-reminders", hourUtc: env.WEEKLY_GOAL_REMINDER_HOUR_UTC, run: runWeeklyGoalReminders },
     { name: "integrity-retention", hourUtc: env.INTEGRITY_RETENTION_HOUR_UTC, run: () => runIntegrityRetention() },
+    {
+      name: "leaderboard-reset",
+      hourUtc: LEADERBOARD_RESET_HOUR_UTC,
+      minute: LEADERBOARD_RESET_MINUTE,
+      run: () =>
+        gamificationFeatures().leaderboards
+          ? resetLeaguesForWeek(previousLeagueWeek())
+          : Promise.resolve({ skipped: "disabled" }),
+    },
   ];
 }
 

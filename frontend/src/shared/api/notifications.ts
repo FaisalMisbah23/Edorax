@@ -57,6 +57,8 @@ export const NOTIFICATION_TYPES = [
   "course.announcement",
   "study.reminder",
   "course.suggestion",
+  "league.promoted",
+  "league.protected",
   "instructor.request",
   "instructor.decision",
   "instructor.granted",

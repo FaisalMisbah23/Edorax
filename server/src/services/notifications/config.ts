@@ -36,6 +36,10 @@ export const NOTIFICATION_CHANNELS: Record<NotificationType, ChannelConfig> = {
   "study.reminder": { category: "reminder", inApp: true, email: true },
   "course.suggestion": { category: "reminder", inApp: true, email: true },
 
+  // Weekly league settlement
+  "league.promoted": { category: "reminder", inApp: true, email: false },
+  "league.protected": { category: "reminder", inApp: true, email: false },
+
   // Account
   "instructor.decision": { category: "account", inApp: true, email: true },
   "instructor.granted": { category: "account", inApp: true, email: true },
