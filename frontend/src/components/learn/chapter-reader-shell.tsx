@@ -100,6 +100,7 @@ export function ChapterReaderShell({
   courseId,
   helpThread,
   narration = null,
+  heroVideo = null,
   user,
   signOutAction,
   children,
@@ -138,6 +139,8 @@ export function ChapterReaderShell({
   helpThread: HelpThreadView | null;
   /** Listen-along audio for this chapter, when its course has it. */
   narration?: ChapterNarration | null;
+  /** Lead chapter video hoisted to span the full width of the reading pane under the title. */
+  heroVideo?: React.ReactNode;
   modules: SyllabusModule[];
   /** Modules with alternative versions, for the sidebar switch and vote card. */
   moduleVersions?: ModuleVersionsItem[];
@@ -467,7 +470,7 @@ export function ChapterReaderShell({
               {/* ~70 characters per line at 18px: long chapters stay comfortable to read. */}
               <EarlierAnswersProvider chapterId={chapterId}>
               <div className="mx-auto max-w-[40rem]">
-                <header className={cn("mb-10", readerMode === "QUIZ" && "sr-only")}>
+                <header className={cn(heroVideo && readerMode !== "QUIZ" ? "mb-6" : "mb-10", readerMode === "QUIZ" && "sr-only")}>
                   <div className="flex items-center justify-between gap-3">
                     <p className="font-mono text-xs tabular-nums text-muted-foreground">{lessonLabel}</p>
                     <div className="flex items-center gap-1">
@@ -514,7 +517,15 @@ export function ChapterReaderShell({
                     </p>
                   )}
                 </header>
+              </div>
 
+              {heroVideo && readerMode !== "QUIZ" ? (
+                <div className="mx-auto mb-10 w-full max-w-5xl">
+                  {heroVideo}
+                </div>
+              ) : null}
+
+              <div className="mx-auto max-w-[40rem]">
                 {/* Outside the header so it can stay pinned to the top while the chapter scrolls. */}
                 {narration && readerMode !== "QUIZ" ? (
                   <ChapterAudio className="-mt-4 mb-8" src={narration.src} minutes={narration.minutes} bytes={narration.bytes} title={chapterTitle} />
