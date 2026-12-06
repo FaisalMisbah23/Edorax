@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -8,17 +8,22 @@ import {
   fetchVoiceTtsAudio,
   finishVoiceSession,
   getVoiceStatus,
+  requestVoiceLiveToken,
   startVoiceSession,
   streamVoiceTurn,
+  syncVoiceLiveTurns,
   transcribeVoiceAudio,
 } from "@/lib/voice-client";
 import {
   VoiceAiSession,
   type VoiceAiVariant,
+  type VoiceLiveController,
+  type VoiceStartOptions,
   type VoiceTurnCallbacks,
 } from "@buildment/learning-ui/components/voice/VoiceAiSession";
+import { useGeminiLive } from "@buildment/learning-ui/lib/use-gemini-live";
 import { VOICE_MODE_META, type VoiceMode } from "@/shared/voice/modes";
-import type { VoiceBoard } from "@/shared/voice/schema";
+import type { VoiceBoard, VoiceLiveVoiceName, VoiceTurn } from "@/shared/voice/schema";
 import type { VoiceSessionView, VoiceStatusResponse } from "@/shared/voice/api";
 import { cn } from "@/lib/utils";
 
@@ -76,11 +81,18 @@ function VoiceAiWidgetInner({
   const [status, setStatus] = useState<VoiceStatusResponse | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [session, setSession] = useState<VoiceSessionView | null>(null);
+  const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
   const [busy, setBusy] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const turnAbortRef = useRef<AbortController | null>(null);
+  const sessionRef = useRef<VoiceSessionView | null>(null);
+  const latestBoardRef = useRef<VoiceBoard | null>(null);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   const refreshStatus = useCallback(() => {
     void getVoiceStatus()
@@ -95,6 +107,53 @@ function VoiceAiWidgetInner({
         }
       });
   }, []);
+
+  const live = useGeminiLive({
+    onBoard: (board) => {
+      latestBoardRef.current = board;
+      setSession((prev) => (prev ? { ...prev, board } : prev));
+    },
+    onTurnComplete: ({ userText, assistantText }) => {
+      const current = sessionRef.current;
+      if (!current || current.status !== "ACTIVE") return;
+      const nowIso = new Date().toISOString();
+      const newTurns: VoiceTurn[] = [];
+      if (userText) {
+        newTurns.push({ role: "user", content: userText, at: nowIso, inputKind: "voice" });
+      }
+      if (assistantText) {
+        newTurns.push({
+          role: "assistant",
+          content: assistantText,
+          at: nowIso,
+          inputKind: "voice",
+          ...(latestBoardRef.current ? { board: latestBoardRef.current } : {}),
+        });
+      }
+      if (newTurns.length === 0) return;
+
+      void syncVoiceLiveTurns(current.id, newTurns, latestBoardRef.current)
+        .then((updated) => {
+          setSession(updated);
+          if (updated.limitReached) {
+            live.disconnect();
+          }
+        })
+        .catch(() => {
+          // Keep local transcript updated even if a background sync briefly retries.
+          setSession((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  transcript: [...prev.transcript, ...newTurns],
+                  turnCount: Math.min(prev.maxTurns, prev.turnCount + (userText ? 1 : 0)),
+                  canFinish: true,
+                }
+              : prev
+          );
+        });
+    },
+  });
 
   useEffect(() => {
     let active = true;
@@ -119,31 +178,45 @@ function VoiceAiWidgetInner({
     };
   }, []);
 
-  const handleStart = useCallback(async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const created = await startVoiceSession({
-        mode,
-        title: resolvedTitle,
-        topic,
-        opening,
-        courseId,
-        chapterId,
-        blockId,
-        maxTurns,
-      });
-      setSession(created);
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 401) {
-        setAuthRequired(true);
-      } else {
-        setError(friendlyError(caught));
+  const handleStart = useCallback(
+    async (options?: VoiceStartOptions) => {
+      setBusy(true);
+      setError(null);
+      latestBoardRef.current = initialBoard;
+      try {
+        const created = await startVoiceSession({
+          mode,
+          title: resolvedTitle,
+          topic,
+          opening,
+          courseId,
+          chapterId,
+          blockId,
+          maxTurns,
+        });
+        setSession(created);
+        sessionRef.current = created;
+
+        if (!options?.textOnly && status?.liveAvailable) {
+          try {
+            const liveToken = await requestVoiceLiveToken(created.id, voiceName);
+            await live.connect(liveToken);
+          } catch {
+            // Gracefully stay in cascaded HTTP mode if WebSocket live connection is blocked.
+          }
+        }
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 401) {
+          setAuthRequired(true);
+        } else {
+          setError(friendlyError(caught));
+        }
+      } finally {
+        setBusy(false);
       }
-    } finally {
-      setBusy(false);
-    }
-  }, [blockId, chapterId, courseId, maxTurns, mode, opening, resolvedTitle, topic]);
+    },
+    [blockId, chapterId, courseId, initialBoard, live, maxTurns, mode, opening, resolvedTitle, status, topic, voiceName]
+  );
 
   const handleSendTurn = useCallback(
     async (text: string, callbacks?: VoiceTurnCallbacks) => {
@@ -196,6 +269,7 @@ function VoiceAiWidgetInner({
 
   const handleFinish = useCallback(async () => {
     if (!session) return;
+    live.disconnect();
     turnAbortRef.current?.abort();
     setBusy(true);
     setError(null);
@@ -208,18 +282,55 @@ function VoiceAiWidgetInner({
     } finally {
       setBusy(false);
     }
-  }, [onComplete, session]);
+  }, [live, onComplete, session]);
 
   const handleRestart = useCallback(() => {
+    live.disconnect();
     turnAbortRef.current?.abort();
     if (session && session.status === "ACTIVE") {
       void abandonVoiceSession(session.id).catch(() => {});
     }
     setSession(null);
+    sessionRef.current = null;
+    latestBoardRef.current = null;
     setStreamingText("");
     setError(null);
     refreshStatus();
-  }, [refreshStatus, session]);
+  }, [live, refreshStatus, session]);
+
+  // Pass topic + last tutor question as contextHint for cascaded STT accuracy.
+  const transcribeWithContext = useCallback(
+    async (blob: Blob): Promise<string> => {
+      const lastAssistant = sessionRef.current?.transcript
+        .filter((t) => t.role === "assistant")
+        .at(-1)?.content;
+      const hint = [topic ? `Topic: ${topic}` : null, lastAssistant ? `Last tutor prompt: ${lastAssistant}` : null]
+        .filter(Boolean)
+        .join(". ");
+      return transcribeVoiceAudio(blob, hint || undefined);
+    },
+    [topic]
+  );
+
+  const liveController: VoiceLiveController | null = useMemo(() => {
+    if (!live.connected && !live.connecting) return null;
+    return {
+      connected: live.connected,
+      connecting: live.connecting,
+      micActive: live.micActive,
+      speaking: live.speaking,
+      muted: live.muted,
+      audioLevel: live.audioLevel,
+      liveUserText: live.liveUserText,
+      liveAssistantText: live.liveAssistantText,
+      error: live.error,
+      onStartMic: live.startMic,
+      onStopMic: live.stopMic,
+      onSendText: live.sendText,
+      onSetMuted: live.setMuted,
+      onInterrupt: live.interrupt,
+    };
+  }, [live]);
 
   if (authRequired) {
     return (
@@ -258,7 +369,10 @@ function VoiceAiWidgetInner({
       onFinish={handleFinish}
       onRestart={handleRestart}
       fetchTtsAudio={status?.ttsAvailable ? fetchVoiceTtsAudio : undefined}
-      transcribeAudio={status?.sttAvailable ? transcribeVoiceAudio : undefined}
+      transcribeAudio={status?.sttAvailable ? transcribeWithContext : undefined}
+      live={liveController}
+      voiceName={voiceName}
+      onVoiceNameChange={setVoiceName}
       initialBoard={initialBoard}
       settingsHref="/settings"
       className={className}

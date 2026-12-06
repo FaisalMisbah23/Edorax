@@ -18,7 +18,12 @@ import {
 import { Dot } from "../brand/dot";
 import { Button } from "../ui/button";
 import { VOICE_MODE_META, type VoiceMode } from "../../shared/voice/modes";
-import { VOICE_LIMITS, type VoiceBoard as VoiceBoardData } from "../../shared/voice/schema";
+import {
+  VOICE_LIMITS,
+  VOICE_LIVE_VOICES,
+  type VoiceBoard as VoiceBoardData,
+  type VoiceLiveVoiceName,
+} from "../../shared/voice/schema";
 import type { VoiceSessionView, VoiceStatusResponse } from "../../shared/voice/api";
 import { useVoiceInput, type VoiceAudioTranscriber } from "../../lib/use-voice-input";
 import { useVoiceSpeaker, type VoiceTtsFetcher } from "../../lib/use-voice-speaker";
@@ -32,6 +37,27 @@ export type VoiceTurnCallbacks = {
   onSentence?: (sentence: string) => void;
 };
 
+export type VoiceStartOptions = {
+  textOnly?: boolean;
+};
+
+export type VoiceLiveController = {
+  connected: boolean;
+  connecting: boolean;
+  micActive: boolean;
+  speaking: boolean;
+  muted: boolean;
+  audioLevel: number;
+  liveUserText: string;
+  liveAssistantText: string;
+  error: string | null;
+  onStartMic: (deviceId?: string) => Promise<boolean>;
+  onStopMic: (notifyStreamEnd?: boolean) => void;
+  onSendText: (text: string) => void;
+  onSetMuted: (muted: boolean) => void;
+  onInterrupt: () => void;
+};
+
 export type VoiceAiSessionProps = {
   mode: VoiceMode;
   variant?: VoiceAiVariant;
@@ -43,13 +69,16 @@ export type VoiceAiSessionProps = {
   busy: boolean;
   streamingText?: string;
   error?: string | null;
-  onStart: () => void | Promise<void>;
+  onStart: (options?: VoiceStartOptions) => void | Promise<void>;
   onSendTurn: (text: string, callbacks?: VoiceTurnCallbacks) => void | Promise<void>;
   onCancelTurn?: () => void;
   onFinish: () => void | Promise<void>;
   onRestart: () => void;
   fetchTtsAudio?: VoiceTtsFetcher;
   transcribeAudio?: VoiceAudioTranscriber;
+  live?: VoiceLiveController | null;
+  voiceName?: VoiceLiveVoiceName;
+  onVoiceNameChange?: (voice: VoiceLiveVoiceName) => void;
   initialBoard?: VoiceBoardData | null;
   settingsHref?: string;
   className?: string;
@@ -80,6 +109,9 @@ export function VoiceAiSession({
   onRestart,
   fetchTtsAudio,
   transcribeAudio,
+  live = null,
+  voiceName = "Kore",
+  onVoiceNameChange,
   initialBoard = null,
   settingsHref = "/settings",
   className,
@@ -87,6 +119,7 @@ export function VoiceAiSession({
   const meta = VOICE_MODE_META[mode];
   const compact = variant === "drawer" || variant === "inline";
   const isSplit = variant === "split";
+  const isLive = Boolean(live?.connected);
 
   const [handsFree, setHandsFree] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -105,23 +138,35 @@ export function VoiceAiSession({
   const submitMessage = useCallback(
     async (rawText: string) => {
       const cleaned = rawText.trim();
-      if (!cleaned || busy || !session || session.status !== "ACTIVE" || session.limitReached) return;
+      if (!cleaned || !session || session.status !== "ACTIVE" || session.limitReached) return;
+      if (live?.connected) {
+        setDraft("");
+        live.onSendText(cleaned);
+        return;
+      }
+      if (busy) return;
       speaker.stop();
       streamedCurrentTurnRef.current = false;
       setPendingUserText(cleaned);
       setDraft("");
       try {
-        await onSendTurn(cleaned, {
-          onSentence: (sentence) => {
-            streamedCurrentTurnRef.current = true;
-            speaker.enqueue(sentence);
-          },
-        });
+        await onSendTurn(
+          cleaned,
+          // Keep server TTS to one single call per full reply so voice identity never drifts between sentences.
+          fetchTtsAudio
+            ? undefined
+            : {
+                onSentence: (sentence) => {
+                  streamedCurrentTurnRef.current = true;
+                  speaker.enqueue(sentence);
+                },
+              }
+        );
       } finally {
         setPendingUserText(null);
       }
     },
-    [busy, onSendTurn, session, speaker]
+    [busy, fetchTtsAudio, live, onSendTurn, session, speaker]
   );
 
   const voiceInput = useVoiceInput({
@@ -132,11 +177,12 @@ export function VoiceAiSession({
     },
   });
 
-  // Automatically open text composer when browser lacks speech recognition.
-  const showComposer = composerOpen || !voiceInput.supported;
+  // Automatically open text composer when browser lacks speech/mic support in cascaded mode.
+  const showComposer = composerOpen || (!isLive && !voiceInput.supported);
 
-  // Speak new assistant messages when they arrive without streaming sentences.
+  // Speak new assistant messages in cascaded mode (skipped when Gemini Live streams its own audio).
   useEffect(() => {
+    if (isLive || live?.connecting) return;
     if (!session || session.status !== "ACTIVE") {
       lastSpokenKeyRef.current = null;
       return;
@@ -158,7 +204,7 @@ export function VoiceAiSession({
     if (!speaker.muted) {
       speaker.speakNow(lastTurn.content);
     }
-  }, [session, speaker]);
+  }, [isLive, live?.connecting, session, speaker]);
 
   // Stop audio and mic when session ends or unmounts.
   useEffect(() => {
@@ -192,10 +238,32 @@ export function VoiceAiSession({
     return null;
   }, [session]);
 
-  const captionText = streamingText?.trim() || latestAssistant || meta.openingFallback;
+  const captionText =
+    (isLive ? live?.liveAssistantText.trim() : "") ||
+    streamingText?.trim() ||
+    latestAssistant ||
+    meta.openingFallback;
+
+  const isListening = isLive ? Boolean(live?.micActive) : voiceInput.listening;
+  const isSpeaking = isLive ? Boolean(live?.speaking) : speaker.speaking;
+  const isMuted = isLive ? Boolean(live?.muted) : speaker.muted;
+  const currentAudioLevel = isLive ? (live?.audioLevel ?? 0) : voiceInput.audioLevel;
+  const liveUserCaption = isLive ? live?.liveUserText : voiceInput.liveTranscript || pendingUserText;
 
   const handleMicToggle = async () => {
-    if (!session || session.status !== "ACTIVE" || session.limitReached || voiceInput.transcribing) return;
+    if (!session || session.status !== "ACTIVE" || session.limitReached) return;
+    if (isLive && live) {
+      if (live.micActive) {
+        setHandsFree(false);
+        live.onStopMic(true);
+      } else {
+        if (live.speaking) live.onInterrupt();
+        await live.onStartMic(voiceInput.selectedDeviceId || undefined);
+      }
+      return;
+    }
+
+    if (voiceInput.transcribing) return;
     if (voiceInput.listening) {
       const spoken = await voiceInput.stop();
       voiceInput.clear();
@@ -216,7 +284,33 @@ export function VoiceAiSession({
     await voiceInput.start();
   };
 
+  const handleHandsFreeToggle = async () => {
+    if (isLive && live) {
+      const next = !handsFree;
+      setHandsFree(next);
+      if (next && !live.micActive) {
+        await live.onStartMic(voiceInput.selectedDeviceId || undefined);
+      } else if (!next && live.micActive) {
+        live.onStopMic(true);
+      }
+      return;
+    }
+    setHandsFree((prev) => !prev);
+  };
+
+  const handleMuteToggle = () => {
+    if (isLive && live) {
+      live.onSetMuted(!live.muted);
+      return;
+    }
+    speaker.setMuted(!speaker.muted);
+  };
+
   const handleInterrupt = () => {
+    if (isLive && live) {
+      live.onInterrupt();
+      return;
+    }
     speaker.stop();
     if (busy) {
       onCancelTurn?.();
@@ -226,13 +320,14 @@ export function VoiceAiSession({
   const handleStartWithText = () => {
     setComposerOpen(true);
     speaker.setMuted(true);
-    void onStart();
+    void onStart({ textOnly: true });
   };
 
   const handleRestart = () => {
     speaker.stop();
     voiceInput.cancel();
     voiceInput.clear();
+    setHandsFree(false);
     setDraft("");
     setTranscriptOpen(false);
     onRestart();
@@ -298,6 +393,11 @@ export function VoiceAiSession({
               <span className="bg-secondary px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-secondary-foreground">
                 {meta.label}
               </span>
+              {status?.liveAvailable ? (
+                <span className="bg-primary px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-primary-foreground">
+                  Live voice
+                </span>
+              ) : null}
               {status?.source === "platform" && status.remainingTurns !== null ? (
                 <span className="border border-border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                   {status.remainingTurns} turns left today
@@ -340,28 +440,49 @@ export function VoiceAiSession({
             </a>
           </div>
         ) : (
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <Button
-              type="button"
-              onClick={() => void onStart()}
-              disabled={busy}
-              size={compact ? "sm" : "default"}
-              className="min-h-11"
-            >
-              {busy ? <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden /> : <Mic className="size-4" aria-hidden />}
-              {busy ? "Starting..." : meta.startCta}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleStartWithText}
-              disabled={busy}
-              size={compact ? "sm" : "default"}
-              className="min-h-11"
-            >
-              <Keyboard className="size-4" aria-hidden />
-              Type instead
-            </Button>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                type="button"
+                onClick={() => void onStart()}
+                disabled={busy}
+                size={compact ? "sm" : "default"}
+                className="min-h-11"
+              >
+                {busy ? <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden /> : <Mic className="size-4" aria-hidden />}
+                {busy ? "Connecting..." : meta.startCta}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleStartWithText}
+                disabled={busy}
+                size={compact ? "sm" : "default"}
+                className="min-h-11"
+              >
+                <Keyboard className="size-4" aria-hidden />
+                Type instead
+              </Button>
+            </div>
+
+            {onVoiceNameChange && status?.liveAvailable ? (
+              <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                <span>Voice</span>
+                <select
+                  aria-label="Tutor voice"
+                  value={voiceName}
+                  onChange={(e) => onVoiceNameChange(e.target.value as VoiceLiveVoiceName)}
+                  disabled={busy}
+                  className="min-h-10 border border-border bg-background px-2.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  {VOICE_LIVE_VOICES.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
         )}
       </div>
@@ -369,21 +490,26 @@ export function VoiceAiSession({
   }
 
   // 3. Active session UI.
-  const orbActive = voiceInput.listening || speaker.speaking;
-  const working = busy || voiceInput.transcribing;
-  const statusLabel = voiceInput.listening
-    ? "Listening..."
-    : voiceInput.transcribing
-      ? "Transcribing..."
-      : busy
-        ? "Thinking..."
-        : speaker.speaking
-          ? "Speaking..."
-          : session.limitReached
-            ? "Turn limit reached"
-            : "Your turn";
+  const orbActive = isListening || isSpeaking;
+  const working = busy || voiceInput.transcribing || Boolean(live?.connecting);
+  const statusLabel = live?.connecting
+    ? "Connecting live..."
+    : isListening
+      ? handsFree && isLive
+        ? "Live mic open..."
+        : "Listening..."
+      : voiceInput.transcribing
+        ? "Transcribing..."
+        : busy
+          ? "Thinking..."
+          : isSpeaking
+            ? "Speaking..."
+            : session.limitReached
+              ? "Turn limit reached"
+              : "Your turn";
 
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
+  const activeError = error ?? live?.error ?? voiceInput.error;
 
   return (
     <div
@@ -401,6 +527,11 @@ export function VoiceAiSession({
             <span className="bg-primary px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-primary-foreground">
               {meta.shortLabel}
             </span>
+            {isLive ? (
+              <span className="border border-primary bg-secondary px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                Live
+              </span>
+            ) : null}
             <span className="truncate text-sm font-semibold text-foreground">{session.title}</span>
           </div>
           <div className="flex items-center gap-3 text-xs font-semibold text-muted-foreground tabular-nums">
@@ -435,9 +566,9 @@ export function VoiceAiSession({
             >
               {working ? (
                 <Loader2 className={cn("motion-safe:animate-spin", compact ? "size-7" : "size-8")} />
-              ) : voiceInput.listening ? (
+              ) : isListening ? (
                 <Mic className={compact ? "size-7" : "size-8"} />
-              ) : speaker.speaking ? (
+              ) : isSpeaking ? (
                 <Volume2 className={compact ? "size-7" : "size-8"} />
               ) : (
                 <Radio className={compact ? "size-7" : "size-8"} />
@@ -446,7 +577,7 @@ export function VoiceAiSession({
             <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground" aria-live="polite">
               {statusLabel}
             </span>
-            {voiceInput.listening && voiceInput.usingRecorder ? (
+            {isListening && (isLive || voiceInput.usingRecorder) ? (
               <div className="flex flex-col items-center gap-1">
                 <div
                   className="h-2 w-40 overflow-hidden border border-border bg-secondary"
@@ -454,11 +585,13 @@ export function VoiceAiSession({
                 >
                   <div
                     className="h-full bg-primary transition-[width] duration-75"
-                    style={{ width: `${Math.max(8, Math.round(voiceInput.audioLevel * 100))}%` }}
+                    style={{ width: `${Math.max(8, Math.round(currentAudioLevel * 100))}%` }}
                   />
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  {handsFree ? "Speak clearly; pause to send automatically" : "Speak clearly, then tap mic again to send"}
+                  {handsFree
+                    ? "Speak naturally; pause and the tutor replies right away"
+                    : "Speak clearly, then tap mic again to send"}
                 </span>
               </div>
             ) : null}
@@ -472,10 +605,10 @@ export function VoiceAiSession({
             {captionText}
           </div>
 
-          {voiceInput.liveTranscript || pendingUserText ? (
+          {liveUserCaption ? (
             <div className="w-full max-w-xl border border-primary bg-secondary px-3.5 py-2 text-left text-sm text-secondary-foreground">
               <span className="text-xs font-bold uppercase tracking-wider text-primary">You: </span>
-              {voiceInput.liveTranscript || pendingUserText}
+              {liveUserCaption}
             </div>
           ) : null}
 
@@ -485,12 +618,12 @@ export function VoiceAiSession({
             </div>
           ) : null}
 
-          {error || voiceInput.error ? (
+          {activeError ? (
             <p
               role="alert"
               className="w-full max-w-xl border border-destructive bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
             >
-              {error ?? voiceInput.error}
+              {activeError}
             </p>
           ) : null}
         </div>
@@ -501,22 +634,22 @@ export function VoiceAiSession({
             <Button
               type="button"
               onClick={() => void handleMicToggle()}
-              disabled={session.limitReached || voiceInput.transcribing || (busy && !voiceInput.listening)}
-              variant={voiceInput.listening ? "destructive" : "default"}
+              disabled={session.limitReached || voiceInput.transcribing || Boolean(live?.connecting) || (!isLive && busy && !isListening)}
+              variant={isListening ? "destructive" : "default"}
               size="icon"
-              aria-label={voiceInput.listening ? "Stop and send voice answer" : "Start speaking"}
-              title={voiceInput.listening ? "Stop and send" : "Speak"}
+              aria-label={isListening ? "Stop and send voice answer" : "Start speaking"}
+              title={isListening ? "Stop and send" : "Speak"}
               className="size-12 rounded-full"
             >
-              {voiceInput.listening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+              {isListening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
             </Button>
 
-            {voiceInput.supported ? (
+            {isLive || voiceInput.supported ? (
               <Button
                 type="button"
                 variant={handsFree ? "secondary" : "outline"}
                 size="sm"
-                onClick={() => setHandsFree((prev) => !prev)}
+                onClick={() => void handleHandsFreeToggle()}
                 aria-pressed={handsFree}
                 className="min-h-11 text-xs"
               >
@@ -528,16 +661,16 @@ export function VoiceAiSession({
               type="button"
               variant="outline"
               size="icon"
-              onClick={() => speaker.setMuted(!speaker.muted)}
-              aria-label={speaker.muted ? "Unmute AI voice" : "Mute AI voice"}
-              aria-pressed={speaker.muted}
-              title={speaker.muted ? "Unmute" : "Mute"}
+              onClick={handleMuteToggle}
+              aria-label={isMuted ? "Unmute AI voice" : "Mute AI voice"}
+              aria-pressed={isMuted}
+              title={isMuted ? "Unmute" : "Mute"}
               className="size-12 rounded-full"
             >
-              {speaker.muted ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
+              {isMuted ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
             </Button>
 
-            {speaker.speaking || busy ? (
+            {isSpeaking || (!isLive && busy) ? (
               <Button
                 type="button"
                 variant="outline"
@@ -577,14 +710,14 @@ export function VoiceAiSession({
               <MessageSquareText className="size-5" aria-hidden />
             </Button>
 
-            {voiceInput.usingRecorder && voiceInput.devices.length > 1 ? (
+            {(isLive || voiceInput.usingRecorder) && voiceInput.devices.length > 1 ? (
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="sr-only">Select microphone</span>
                 <select
                   aria-label="Microphone device"
                   value={voiceInput.selectedDeviceId}
                   onChange={(e) => voiceInput.setSelectedDeviceId(e.target.value)}
-                  disabled={voiceInput.listening || working}
+                  disabled={isListening || working}
                   className="min-h-11 max-w-44 truncate border border-border bg-card px-2.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <option value="">Default mic</option>
@@ -637,17 +770,17 @@ export function VoiceAiSession({
               rows={2}
               maxLength={VOICE_LIMITS.turnTextMax}
               placeholder={
-                voiceInput.supported
+                isLive || voiceInput.supported
                   ? "Or type your response here (Enter to send)..."
                   : "Speech recognition is not available in this browser. Type your response..."
               }
-              disabled={busy}
+              disabled={!isLive && busy}
               className="min-h-11 flex-1 resize-none border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
             />
             <Button
               type="submit"
               size="sm"
-              disabled={busy || !draft.trim()}
+              disabled={(!isLive && busy) || !draft.trim()}
               aria-label="Send response"
               className="min-h-11 shrink-0"
             >

@@ -163,11 +163,11 @@ export function useVoiceSpeaker(options: { fetchAudio?: VoiceTtsFetcher } = {}) 
             spokenViaServer = true;
           }
         } catch {
-          // Fall back silently to browser SpeechSynthesis.
+          // Do not mix robotic browser speech mid-session when server TTS is configured.
         }
       }
 
-      if (!spokenViaServer && !item.controller.signal.aborted && !mutedRef.current) {
+      if (!item.audioPromise && !spokenViaServer && !item.controller.signal.aborted && !mutedRef.current) {
         await speakWithBrowser(item.sentence);
       }
     }

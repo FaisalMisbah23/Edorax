@@ -7,7 +7,9 @@ import { validate, validateBody, validateParams, validateQuery } from "../../mid
 import {
   listVoiceSessionsQuery,
   startVoiceSessionBody,
+  voiceLiveTokenBody,
   voiceSessionParams,
+  voiceSyncTurnsBody,
   voiceTranscribeBody,
   voiceTtsBody,
   voiceTurnBody,
@@ -53,6 +55,28 @@ router.post(
   voice.finishSession
 );
 router.post("/sessions/:sessionId/abandon", ...learner, validateParams(voiceSessionParams), voice.abandonSession);
+router.post(
+  "/sessions/:sessionId/live-token",
+  ...learner,
+  validate({ params: voiceSessionParams, body: voiceLiveTokenBody }),
+  userRateLimit({
+    scope: "voice-live-token",
+    max: 12,
+    message: "Too many live voice sessions started. Please wait a minute.",
+  }),
+  voice.issueLiveToken
+);
+router.post(
+  "/sessions/:sessionId/sync",
+  ...learner,
+  validate({ params: voiceSessionParams, body: voiceSyncTurnsBody }),
+  userRateLimit({
+    scope: "voice-sync",
+    max: 60,
+    message: "Too many transcript sync requests. Please wait a moment.",
+  }),
+  voice.syncLiveTurns
+);
 router.post(
   "/tts",
   ...learner,

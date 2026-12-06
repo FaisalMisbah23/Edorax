@@ -8,6 +8,7 @@ export type VoiceStatusResponse = {
   source: "byok" | "platform" | "none";
   ttsAvailable: boolean;
   sttAvailable?: boolean;
+  liveAvailable?: boolean;
   remainingTurns: number | null;
   dailyLimit: number | null;
   maxMinutes: number;
@@ -15,6 +16,15 @@ export type VoiceStatusResponse = {
 
 export type VoiceTranscribeResponse = {
   text: string;
+};
+
+export type VoiceLiveTokenResponse = {
+  token: string;
+  model: string;
+  wsUrl: string;
+  voiceName: string;
+  expiresAt: string;
+  openingPrompt: string;
 };
 
 export type VoiceSessionView = {

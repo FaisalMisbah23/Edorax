@@ -202,6 +202,11 @@ const schema = z.object({
   VOICE_AI_DAILY_TURNS_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
   VOICE_AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(2_000),
   VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(10),
+  VOICE_LIVE_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  GEMINI_LIVE_MODEL: z.string().trim().min(1).default("gemini-3.8-live"),
   VOICE_TTS_PROVIDER: z.enum(["none", "gemini", "openai", "elevenlabs"]).default("none"),
   GEMINI_TTS_MODEL: z.string().trim().min(1).default("gemini-3.8-flash-lite-tts"),
   GEMINI_TTS_VOICE: z.string().trim().min(1).default("Kore"),

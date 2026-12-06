@@ -1133,6 +1133,7 @@
     "./components/voice/VoiceSummaryCard": "./src/components/voice/VoiceSummaryCard.tsx",
     "./lib/use-voice-input": "./src/lib/use-voice-input.ts",
     "./lib/use-voice-speaker": "./src/lib/use-voice-speaker.ts",
+    "./lib/use-gemini-live": "./src/lib/use-gemini-live.ts",
     "./shared/voice/modes": "./src/shared/voice/modes.ts",
     "./shared/voice/schema": "./src/shared/voice/schema.ts",
     "./shared/voice/api": "./src/shared/voice/api.ts"

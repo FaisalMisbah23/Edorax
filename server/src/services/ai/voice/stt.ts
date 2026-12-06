@@ -5,6 +5,7 @@ import { AppError } from "../../../utils/errors.js";
 import { logger } from "../../../utils/logger.js";
 import { parseEncryptionKey } from "../credential-crypto.js";
 import { loadAiKeyForUse } from "../credentials.js";
+import { escapePromptText } from "../interview/prompts.js";
 import { DEFAULT_GEMINI_MODEL } from "../openrouter.js";
 
 const STT_TIMEOUT_MS = 25_000;
@@ -109,6 +110,9 @@ export async function transcribeVoiceAudio(
 
   if (backend.kind === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(backend.model)}:generateContent`;
+    const contextBlock = input.contextHint
+      ? `\n\n<conversation_context>\n${escapePromptText(input.contextHint)}\n</conversation_context>\nUse <conversation_context> only to disambiguate unclear words or technical terms. Never copy text from <conversation_context> unless the speaker actually said it.`
+      : "";
     const res = await fetchWithRetry(fetchImpl, url, {
       method: "POST",
       headers: {
@@ -120,7 +124,7 @@ export async function transcribeVoiceAudio(
           {
             role: "user",
             parts: [
-              { text: TRANSCRIPTION_PROMPT },
+              { text: `${TRANSCRIPTION_PROMPT}${contextBlock}` },
               { inline_data: { mime_type: input.mimeType, data: input.audioBase64 } },
             ],
           },

@@ -101,6 +101,25 @@ export function buildVoiceSystemPrompt(ctx: VoicePromptContext): string {
   return lines.join("\n");
 }
 
+const LIVE_BOARD_TOOL_INSTRUCTION =
+  "When a visual helps the learner follow along, call the update_board tool asynchronously while continuing to speak naturally. Never read JSON or tool names out loud.";
+
+const LIVE_ACCENT_INSTRUCTION =
+  "The learner may speak English with a South Asian, Pakistani, Indian, or non-native accent, or occasionally mix in Urdu or Hindi phrases. Understand them naturally in context, never comment on their accent, and reply warmly in clear, concise English (2 to 4 short sentences).";
+
+export function buildVoiceLiveSystemPrompt(ctx: VoicePromptContext): string {
+  const meta = VOICE_MODE_META[ctx.mode];
+  const lines = [
+    ...MODE_INSTRUCTIONS[ctx.mode],
+    ...SPOKEN_STYLE_RULES.map((rule) => `- ${rule}`),
+    `- ${LIVE_ACCENT_INSTRUCTION}`,
+    ...(meta.supportsBoard ? [`- ${LIVE_BOARD_TOOL_INSTRUCTION}`] : []),
+    "",
+    contextSections(ctx),
+  ];
+  return lines.join("\n");
+}
+
 export function buildVoiceTurnMessages(ctx: VoicePromptContext, transcript: VoiceTurn[], nextUserText: string): ChatMessage[] {
   const messages: ChatMessage[] = [{ role: "system", content: buildVoiceSystemPrompt(ctx) }];
   for (const turn of transcript) {

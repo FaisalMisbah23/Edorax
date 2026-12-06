@@ -211,7 +211,7 @@ function extractSafeBlockPrompt(config: Record<string, unknown>): string | null 
   return parts.length > 0 ? parts.join("\n") : null;
 }
 
-async function loadTrustedContext(
+export async function loadTrustedVoiceContext(
   user: SessionUser,
   refs: { courseId?: string | null; chapterId?: string | null; blockId?: string | null }
 ): Promise<LoadedServerContext> {
@@ -251,6 +251,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
       source: "none",
       ttsAvailable: false,
       sttAvailable: false,
+      liveAvailable: false,
       remainingTurns: 0,
       dailyLimit: env.VOICE_AI_DAILY_TURNS_LIMIT,
       maxMinutes: env.VOICE_AI_MAX_MINUTES,
@@ -261,13 +262,15 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
   const ttsAvailable = isVoiceTtsConfigured();
 
   if (byokEncryptionAvailable(deps)) {
-    const cred = await prisma.aiCredential.findUnique({ where: { userId }, select: { id: true } });
+    const cred = await prisma.aiCredential.findUnique({ where: { userId }, select: { id: true, provider: true } });
     if (cred) {
+      const liveAvailable = env.VOICE_LIVE_ENABLED && (cred.provider === "GEMINI" || Boolean(env.GEMINI_API_KEY));
       return {
         available: true,
         source: "byok",
         ttsAvailable,
         sttAvailable,
+        liveAvailable,
         remainingTurns: null,
         dailyLimit: null,
         maxMinutes: env.VOICE_AI_MAX_MINUTES,
@@ -280,11 +283,13 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
       where: { userId, feature: "voice-ai", createdAt: { gte: startOfUtcDay(now) } },
     });
     const remainingTurns = Math.max(0, env.VOICE_AI_DAILY_TURNS_LIMIT - usedToday);
+    const liveAvailable = env.VOICE_LIVE_ENABLED && Boolean(env.GEMINI_API_KEY);
     return {
       available: true,
       source: "platform",
       ttsAvailable,
       sttAvailable,
+      liveAvailable,
       remainingTurns,
       dailyLimit: env.VOICE_AI_DAILY_TURNS_LIMIT,
       maxMinutes: env.VOICE_AI_MAX_MINUTES,
@@ -296,6 +301,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
     source: "none",
     ttsAvailable,
     sttAvailable,
+    liveAvailable: false,
     remainingTurns: 0,
     dailyLimit: null,
     maxMinutes: env.VOICE_AI_MAX_MINUTES,
@@ -317,7 +323,7 @@ export async function startVoiceSession(
     throw new AiError("AI_KEY_REQUIRED", "Add your AI provider key in settings to start a voice session.");
   }
 
-  const trusted = await loadTrustedContext(user, {
+  const trusted = await loadTrustedVoiceContext(user, {
     courseId: input.courseId,
     chapterId: input.chapterId,
     blockId: input.blockId,
@@ -383,7 +389,7 @@ export async function startVoiceSession(
   return toVoiceSessionView(row, now);
 }
 
-async function loadOwnedSession(sessionId: string, userId: string): Promise<VoiceSession> {
+export async function loadOwnedVoiceSession(sessionId: string, userId: string): Promise<VoiceSession> {
   const row = await prisma.voiceSession.findFirst({ where: { id: sessionId, userId } });
   if (!row) throw new NotFoundError("Voice session not found", "VOICE_SESSION_NOT_FOUND");
   return row;
@@ -394,7 +400,7 @@ export async function getVoiceSession(
   sessionId: string,
   deps: VoiceServiceDeps = {}
 ): Promise<VoiceSessionView> {
-  const row = await loadOwnedSession(sessionId, user.id);
+  const row = await loadOwnedVoiceSession(sessionId, user.id);
   return toVoiceSessionView(row, deps.now ? deps.now() : new Date());
 }
 
@@ -425,7 +431,7 @@ export async function submitVoiceTurn(
   deps: VoiceServiceDeps = {}
 ): Promise<VoiceSessionView> {
   const now = deps.now ? deps.now() : new Date();
-  const row = await loadOwnedSession(sessionId, user.id);
+  const row = await loadOwnedVoiceSession(sessionId, user.id);
   if (row.status !== "ACTIVE") {
     throw new BadRequestError("This voice session is already finished.", "VOICE_SESSION_CLOSED");
   }
@@ -440,7 +446,7 @@ export async function submitVoiceTurn(
 
   const mode = voiceModeFromPrisma(row.mode);
   const transcript = readTranscript(row.transcript);
-  const trusted = await loadTrustedContext(user, {
+  const trusted = await loadTrustedVoiceContext(user, {
     courseId: row.courseId,
     chapterId: row.chapterId,
     blockId: row.blockId,
@@ -537,7 +543,7 @@ export async function submitVoiceTurn(
     throw new ConflictError("Another reply was just saved for this voice session. Refresh and try again.", "VOICE_CONFLICT");
   }
 
-  const fresh = await loadOwnedSession(row.id, user.id);
+  const fresh = await loadOwnedVoiceSession(row.id, user.id);
   const view = toVoiceSessionView(fresh, deps.now ? deps.now() : new Date());
   onEvent?.({ type: "done", session: view });
   return view;
@@ -549,7 +555,7 @@ export async function finishVoiceSession(
   deps: VoiceServiceDeps = {}
 ): Promise<VoiceSessionView> {
   const now = deps.now ? deps.now() : new Date();
-  const row = await loadOwnedSession(sessionId, user.id);
+  const row = await loadOwnedVoiceSession(sessionId, user.id);
   if (row.status === "FINISHED") {
     return toVoiceSessionView(row, now);
   }
@@ -562,7 +568,7 @@ export async function finishVoiceSession(
 
   const mode = voiceModeFromPrisma(row.mode);
   const transcript = readTranscript(row.transcript);
-  const trusted = await loadTrustedContext(user, {
+  const trusted = await loadTrustedVoiceContext(user, {
     courseId: row.courseId,
     chapterId: row.chapterId,
     blockId: row.blockId,
@@ -625,7 +631,7 @@ export async function abandonVoiceSession(
   deps: VoiceServiceDeps = {}
 ): Promise<VoiceSessionView> {
   const now = deps.now ? deps.now() : new Date();
-  const row = await loadOwnedSession(sessionId, user.id);
+  const row = await loadOwnedVoiceSession(sessionId, user.id);
   if (row.status !== "ACTIVE") return toVoiceSessionView(row, now);
   const updated = await prisma.voiceSession.update({
     where: { id: row.id },

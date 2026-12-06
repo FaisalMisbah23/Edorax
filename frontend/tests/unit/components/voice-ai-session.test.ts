@@ -138,6 +138,42 @@ describe("VoiceAiSession", () => {
     expect(finishedHtml).toContain("Solid grasp of reverse proxy routing.");
     expect(finishedHtml).toContain("Practice again");
   });
+
+  it("renders Live voice badge, voice selector, and live WebSocket captions", () => {
+    const readyLiveHtml = renderSession({
+      status: { ...availableStatus, liveAvailable: true },
+      voiceName: "Kore",
+      onVoiceNameChange: noop,
+    });
+    expect(readyLiveHtml).toContain("Live voice");
+    expect(readyLiveHtml).toContain('aria-label="Tutor voice"');
+    expect(readyLiveHtml).toContain("Kore");
+    expect(readyLiveHtml).toContain("Puck");
+
+    const activeLiveHtml = renderSession({
+      session: makeSession(),
+      live: {
+        connected: true,
+        connecting: false,
+        micActive: true,
+        speaking: false,
+        muted: false,
+        audioLevel: 0.5,
+        liveUserText: "Can you explain reverse proxies?",
+        liveAssistantText: "Sure, a reverse proxy sits in front of your app servers.",
+        error: null,
+        onStartMic: async () => true,
+        onStopMic: noop,
+        onSendText: noop,
+        onSetMuted: noop,
+        onInterrupt: noop,
+      },
+    });
+    expect(activeLiveHtml).toContain("Live");
+    expect(activeLiveHtml).toContain("Can you explain reverse proxies?");
+    expect(activeLiveHtml).toContain("Sure, a reverse proxy sits in front of your app servers.");
+    expect(activeLiveHtml).toContain('aria-label="Microphone level"');
+  });
 });
 
 describe("VoiceBoard", () => {

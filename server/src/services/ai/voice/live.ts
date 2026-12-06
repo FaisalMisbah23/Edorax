@@ -1,0 +1,278 @@
+import { env } from "../../../config/env.js";
+import { prisma } from "../../../db/prisma.js";
+import type { Prisma } from "../../../generated/prisma/index.js";
+import type { VoiceLiveTokenResponse, VoiceSessionView } from "../../../shared/voice/api.js";
+import { VOICE_MODE_META, voiceModeFromPrisma } from "../../../shared/voice/modes.js";
+import {
+  VoiceBoardSchema,
+  VoiceTranscriptSchema,
+  type VoiceLiveTokenInput,
+  type VoiceSyncTurnsInput,
+  type VoiceTurn,
+} from "../../../shared/voice/schema.js";
+import type { SessionUser } from "../../../types/auth.js";
+import { AppError, BadRequestError } from "../../../utils/errors.js";
+import { logger } from "../../../utils/logger.js";
+import { parseEncryptionKey } from "../credential-crypto.js";
+import { loadAiKeyForUse } from "../credentials.js";
+import { releasePlatformCall, reservePlatformCall, type PlatformLimits } from "../platform-usage.js";
+import { buildVoiceLiveSystemPrompt, type VoicePromptContext } from "./prompts.js";
+import { loadOwnedVoiceSession, loadTrustedVoiceContext, toVoiceSessionView } from "./service.js";
+
+const LIVE_TOKEN_TIMEOUT_MS = 15_000;
+const LIVE_TOKEN_TTL_MS = 15 * 60 * 1000;
+const LIVE_WS_BASE_URL =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
+
+const UPDATE_BOARD_TOOL = {
+  name: "update_board",
+  description:
+    "Update the learner's visual board while you speak. Choose diagram for architecture flows, code for code snippets, terminal for commands and output, or notes for short key points.",
+  behavior: "NON_BLOCKING",
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      kind: { type: "STRING", enum: ["diagram", "code", "terminal", "notes"] },
+      title: { type: "STRING" },
+      nodes: { type: "ARRAY", items: { type: "STRING" } },
+      highlightIndex: { type: "INTEGER" },
+      caption: { type: "STRING" },
+      lines: { type: "ARRAY", items: { type: "STRING" } },
+      items: { type: "ARRAY", items: { type: "STRING" } },
+    },
+    required: ["kind", "title"],
+  },
+} as const;
+
+export type VoiceLiveDeps = {
+  fetchImpl?: typeof fetch;
+  encryptionKey?: Buffer | null;
+  now?: () => Date;
+};
+
+function voiceLivePlatformLimits(): PlatformLimits {
+  return {
+    perUserDaily: env.VOICE_AI_DAILY_TURNS_LIMIT,
+    globalDaily: env.VOICE_AI_GLOBAL_DAILY_LIMIT,
+    perMinute: 12,
+    userMessage: "You reached your daily voice AI limit. Add your own AI key in settings or try again tomorrow.",
+    globalMessage: "Voice AI is busy right now. Add your own AI key in settings or try again later.",
+  };
+}
+
+export async function isVoiceLiveAvailable(
+  userId: string,
+  encryptionKey?: Buffer | null
+): Promise<boolean> {
+  if (!env.VOICE_AI_ENABLED || !env.VOICE_LIVE_ENABLED) return false;
+  if (env.GEMINI_API_KEY) return true;
+  const key = encryptionKey !== undefined ? encryptionKey : parseEncryptionKey(env.AI_KEY_ENCRYPTION_KEY);
+  if (!key) return false;
+  const row = await prisma.aiCredential.findUnique({ where: { userId }, select: { provider: true } });
+  return row?.provider === "GEMINI";
+}
+
+async function resolveLiveGeminiKey(
+  userId: string,
+  deps: VoiceLiveDeps,
+  now: Date
+): Promise<{ apiKey: string; reservationId?: string }> {
+  const key = deps.encryptionKey !== undefined ? deps.encryptionKey : parseEncryptionKey(env.AI_KEY_ENCRYPTION_KEY);
+  if (key) {
+    const row = await prisma.aiCredential.findUnique({ where: { userId }, select: { provider: true } });
+    if (row?.provider === "GEMINI") {
+      const loaded = await loadAiKeyForUse(userId, { encryptionKey: key });
+      return { apiKey: loaded.apiKey };
+    }
+  }
+
+  if (env.GEMINI_API_KEY) {
+    const reservationId = await reservePlatformCall(
+      { userId, feature: "voice-ai", limits: voiceLivePlatformLimits() },
+      now
+    );
+    return { apiKey: env.GEMINI_API_KEY, reservationId };
+  }
+
+  throw new AppError("Live voice streaming is not configured on this server.", 501, "VOICE_LIVE_NOT_CONFIGURED");
+}
+
+async function fetchWithRetry(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(LIVE_TOKEN_TIMEOUT_MS) });
+      if (res.status >= 500 && attempt === 0) continue;
+      return res;
+    } catch {
+      if (attempt === 0) continue;
+    }
+  }
+  throw new AppError("Could not start live voice session right now. Falling back to standard mode.", 502, "VOICE_LIVE_UNAVAILABLE");
+}
+
+/**
+ * Mints a single-use, short-lived Gemini Live ephemeral token with systemInstruction,
+ * server-only rubrics, consistent voiceName, and async update_board tool locked server-side.
+ * Neither the API key nor private rubrics ever reach the browser.
+ */
+export async function mintVoiceLiveToken(
+  user: SessionUser,
+  sessionId: string,
+  input: VoiceLiveTokenInput = {},
+  deps: VoiceLiveDeps = {}
+): Promise<VoiceLiveTokenResponse> {
+  if (!env.VOICE_AI_ENABLED || !env.VOICE_LIVE_ENABLED) {
+    throw new AppError("Live voice streaming is disabled on this server.", 501, "VOICE_LIVE_NOT_CONFIGURED");
+  }
+
+  const now = deps.now ? deps.now() : new Date();
+  const row = await loadOwnedVoiceSession(sessionId, user.id);
+  if (row.status !== "ACTIVE") {
+    throw new BadRequestError("This voice session is already finished.", "VOICE_SESSION_CLOSED");
+  }
+  const view = toVoiceSessionView(row, now);
+  if (view.limitReached) {
+    throw new BadRequestError("This voice session reached its turn or time limit.", "VOICE_LIMIT_REACHED");
+  }
+
+  const mode = voiceModeFromPrisma(row.mode);
+  const meta = VOICE_MODE_META[mode];
+  const trusted = await loadTrustedVoiceContext(user, {
+    courseId: row.courseId,
+    chapterId: row.chapterId,
+    blockId: row.blockId,
+  });
+
+  const combinedContext = [row.promptContext, trusted.blockPromptContext].filter(Boolean).join("\n\n") || null;
+  const promptCtx: VoicePromptContext = {
+    mode,
+    title: row.title,
+    topic: row.topic,
+    promptContext: combinedContext,
+    chapterText: trusted.chapterText,
+    privateRubric: trusted.privateRubric,
+    focus: [],
+    turnCount: row.turnCount,
+    maxTurns: row.maxTurns,
+  };
+
+  const systemPrompt = buildVoiceLiveSystemPrompt(promptCtx);
+  const voiceName = input.voiceName ?? env.GEMINI_TTS_VOICE ?? "Kore";
+  const model = env.GEMINI_LIVE_MODEL;
+  const expiresAt = new Date(now.getTime() + LIVE_TOKEN_TTL_MS).toISOString();
+
+  const cred = await resolveLiveGeminiKey(user.id, deps, now);
+  const fetchImpl = deps.fetchImpl ?? fetch;
+
+  const setupPayload: Record<string, unknown> = {
+    model: `models/${model}`,
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName },
+        },
+      },
+    },
+    inputAudioTranscription: {},
+    outputAudioTranscription: {},
+  };
+  if (meta.supportsBoard) {
+    setupPayload.tools = [{ functionDeclarations: [UPDATE_BOARD_TOOL] }];
+  }
+
+  let res: Response;
+  try {
+    res = await fetchWithRetry(fetchImpl, "https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": cred.apiKey,
+      },
+      body: JSON.stringify({
+        uses: 1,
+        expireTime: expiresAt,
+        bidiGenerateContentSetup: setupPayload,
+      }),
+    });
+  } catch (err) {
+    if (cred.reservationId) await releasePlatformCall(cred.reservationId);
+    throw err;
+  }
+
+  if (!res.ok) {
+    if (cred.reservationId) await releasePlatformCall(cred.reservationId);
+    logger.warn({ status: res.status }, "[voice-live] failed to mint ephemeral token");
+    throw new AppError("Could not initialize live voice connection.", 502, "VOICE_LIVE_UNAVAILABLE");
+  }
+
+  const parsed = (await res.json().catch(() => null)) as { name?: string } | null;
+  const token = parsed?.name?.trim();
+  if (!token) {
+    if (cred.reservationId) await releasePlatformCall(cred.reservationId);
+    throw new AppError("Live voice token response was incomplete.", 502, "VOICE_LIVE_UNAVAILABLE");
+  }
+
+  const openingLine = view.transcript[0]?.content ?? meta.openingFallback;
+  return {
+    token,
+    model,
+    wsUrl: `${LIVE_WS_BASE_URL}?access_token=${encodeURIComponent(token)}`,
+    voiceName,
+    expiresAt,
+    openingPrompt: `Greet the learner warmly and say this opening line naturally: "${openingLine}"`,
+  };
+}
+
+/**
+ * Persists finalized text turns and board updates produced during a Gemini Live call
+ * into PostgreSQL so session history, turn caps, and end-of-session summaries stay in sync.
+ */
+export async function syncVoiceLiveTurns(
+  user: SessionUser,
+  sessionId: string,
+  input: VoiceSyncTurnsInput,
+  deps: VoiceLiveDeps = {}
+): Promise<VoiceSessionView> {
+  const now = deps.now ? deps.now() : new Date();
+  const row = await loadOwnedVoiceSession(sessionId, user.id);
+  if (row.status !== "ACTIVE") {
+    throw new BadRequestError("This voice session is already finished.", "VOICE_SESSION_CLOSED");
+  }
+
+  const parsedExisting = VoiceTranscriptSchema.safeParse(row.transcript);
+  const existing: VoiceTurn[] = parsedExisting.success ? parsedExisting.data : [];
+  const nextTranscript = [...existing];
+  let addedUserTurns = 0;
+
+  for (const turn of input.turns) {
+    const cleaned = turn.content.replace(/[\u2014\u2013]/g, ", ").trim();
+    if (!cleaned) continue;
+    const prev = nextTranscript.at(-1);
+    if (prev && prev.role === turn.role && prev.content === cleaned) {
+      continue;
+    }
+    nextTranscript.push({ ...turn, content: cleaned });
+    if (turn.role === "user") addedUserTurns += 1;
+  }
+
+  const nextBoard =
+    input.board !== undefined
+      ? input.board
+      : row.board && VoiceBoardSchema.safeParse(row.board).success
+        ? VoiceBoardSchema.parse(row.board)
+        : null;
+
+  const updated = await prisma.voiceSession.update({
+    where: { id: row.id },
+    data: {
+      transcript: nextTranscript as unknown as Prisma.InputJsonValue,
+      board: (nextBoard ?? undefined) as Prisma.InputJsonValue | undefined,
+      turnCount: Math.min(row.maxTurns, row.turnCount + addedUserTurns),
+      model: env.GEMINI_LIVE_MODEL,
+    },
+  });
+
+  return toVoiceSessionView(updated, now);
+}

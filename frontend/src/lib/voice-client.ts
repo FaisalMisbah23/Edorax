@@ -1,5 +1,6 @@
 import { ApiError, apiFetch, apiHeaders, fetchApiResponse, parseApiResponse } from "@/lib/api-client";
 import type {
+  VoiceLiveTokenResponse,
   VoiceSessionListResponse,
   VoiceSessionResult,
   VoiceSessionView,
@@ -7,7 +8,13 @@ import type {
   VoiceStreamEvent,
   VoiceTranscribeResponse,
 } from "@/shared/voice/api";
-import { VOICE_STT_MIME_TYPES, type StartVoiceSessionInput, type VoiceBoard } from "@/shared/voice/schema";
+import {
+  VOICE_STT_MIME_TYPES,
+  type StartVoiceSessionInput,
+  type VoiceBoard,
+  type VoiceLiveVoiceName,
+  type VoiceTurn,
+} from "@/shared/voice/schema";
 
 export async function getVoiceStatus(): Promise<VoiceStatusResponse> {
   return apiFetch<VoiceStatusResponse>("/api/v1/voice/status");
@@ -179,12 +186,40 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-export async function transcribeVoiceAudio(blob: Blob): Promise<string> {
+export async function transcribeVoiceAudio(blob: Blob, contextHint?: string): Promise<string> {
   const audioBase64 = await blobToBase64(blob);
   const mimeType = normalizeAudioMime(blob.type);
   const data = await apiFetch<VoiceTranscribeResponse>("/api/v1/voice/transcribe", {
     method: "POST",
-    json: { audioBase64, mimeType },
+    json: { audioBase64, mimeType, ...(contextHint ? { contextHint: contextHint.slice(0, 400) } : {}) },
   });
   return data.text;
+}
+
+export async function requestVoiceLiveToken(
+  sessionId: string,
+  voiceName?: VoiceLiveVoiceName
+): Promise<VoiceLiveTokenResponse> {
+  return apiFetch<VoiceLiveTokenResponse>(
+    `/api/v1/voice/sessions/${encodeURIComponent(sessionId)}/live-token`,
+    {
+      method: "POST",
+      json: voiceName ? { voiceName } : {},
+    }
+  );
+}
+
+export async function syncVoiceLiveTurns(
+  sessionId: string,
+  turns: VoiceTurn[],
+  board?: VoiceBoard | null
+): Promise<VoiceSessionView> {
+  const data = await apiFetch<VoiceSessionResult>(
+    `/api/v1/voice/sessions/${encodeURIComponent(sessionId)}/sync`,
+    {
+      method: "POST",
+      json: { turns, ...(board !== undefined ? { board } : {}) },
+    }
+  );
+  return data.session;
 }

@@ -97,9 +97,24 @@ export const VOICE_STT_MIME_TYPES = [
   "audio/mpeg",
 ] as const;
 
+export const VOICE_LIVE_VOICES = ["Kore", "Puck", "Zephyr", "Aoede"] as const;
+export type VoiceLiveVoiceName = (typeof VOICE_LIVE_VOICES)[number];
+
+export const VoiceLiveTokenInputSchema = z.object({
+  voiceName: z.enum(VOICE_LIVE_VOICES).optional(),
+});
+export type VoiceLiveTokenInput = z.infer<typeof VoiceLiveTokenInputSchema>;
+
+export const VoiceSyncTurnsInputSchema = z.object({
+  turns: z.array(VoiceTurnSchema).min(1).max(10),
+  board: VoiceBoardSchema.nullable().optional(),
+});
+export type VoiceSyncTurnsInput = z.infer<typeof VoiceSyncTurnsInputSchema>;
+
 export const VoiceTranscribeInputSchema = z.object({
   audioBase64: z.string().min(16).max(900_000),
   mimeType: z.enum(VOICE_STT_MIME_TYPES),
+  contextHint: z.string().trim().max(400).optional(),
 });
 export type VoiceTranscribeInput = z.infer<typeof VoiceTranscribeInputSchema>;
 

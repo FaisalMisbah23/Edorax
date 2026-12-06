@@ -266,13 +266,79 @@ describe("Voice AI API", () => {
       const sttOk = await authed(
         request(app)
           .post("/api/v1/voice/transcribe")
-          .send({ audioBase64: Buffer.from("fake-webm-audio-payload").toString("base64"), mimeType: "audio/webm" })
+          .send({
+            audioBase64: Buffer.from("fake-webm-audio-payload").toString("base64"),
+            mimeType: "audio/webm",
+            contextHint: "Topic: Load balancers",
+          })
       );
       expect(sttOk.status).toBe(200);
       expect(sttOk.body.data).toEqual({ text: "Load balancers split traffic." });
     } finally {
       (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = prevGemini;
       (env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = prevOpenAi;
+    }
+  });
+
+  it("mints a locked Gemini Live ephemeral token without leaking rubrics and syncs live turns", async () => {
+    const startRes = await authed(
+      request(app)
+        .post("/api/v1/voice/sessions")
+        .send({ mode: "exercise", title: "Rate limiter live", blockId: exerciseBlockId, maxTurns: 4 })
+    );
+    expect(startRes.status).toBe(201);
+    const liveSessionId = startRes.body.data.session.id as string;
+
+    const prevGemini = env.GEMINI_API_KEY;
+    try {
+      (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = undefined;
+      const unconfigured = await authed(
+        request(app).post(`/api/v1/voice/sessions/${liveSessionId}/live-token`).send({ voiceName: "Kore" })
+      );
+      expect(unconfigured.status).toBe(501);
+      expect(unconfigured.body.code).toBe("VOICE_LIVE_NOT_CONFIGURED");
+
+      (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = "secret-live-gemini-key-9999";
+      fetchMock.mockResolvedValueOnce(
+        jsonResp(200, { name: "auth_tokens/mock-ephemeral-token-123" })
+      );
+      const tokenRes = await authed(
+        request(app).post(`/api/v1/voice/sessions/${liveSessionId}/live-token`).send({ voiceName: "Puck" })
+      );
+      expect(tokenRes.status).toBe(200);
+      expect(tokenRes.body.data).toMatchObject({
+        token: "auth_tokens/mock-ephemeral-token-123",
+        voiceName: "Puck",
+      });
+      expect(tokenRes.body.data.wsUrl).toContain("BidiGenerateContentConstrained");
+      expect(JSON.stringify(tokenRes.body)).not.toContain("secret-live-gemini-key-9999");
+      expect(JSON.stringify(tokenRes.body)).not.toContain("SECRET-VOICE-RUBRIC-4455");
+
+      // Sync finalized live turns and board update into DB
+      const syncRes = await authed(
+        request(app)
+          .post(`/api/v1/voice/sessions/${liveSessionId}/sync`)
+          .send({
+            turns: [
+              { role: "user", content: "I would use Redis sliding window counters.", at: "2026-12-06T00:00:01.000Z", inputKind: "voice" },
+              { role: "assistant", content: "Good start. How would you handle race conditions?", at: "2026-12-06T00:00:02.000Z", inputKind: "voice" },
+            ],
+            board: {
+              kind: "notes",
+              title: "Rate limiter ideas",
+              items: ["Redis sliding window", "Atomic Lua script"],
+            },
+          })
+      );
+      expect(syncRes.status).toBe(200);
+      expect(syncRes.body.data.session.turnCount).toBe(1);
+      expect(syncRes.body.data.session.board).toMatchObject({
+        kind: "notes",
+        title: "Rate limiter ideas",
+      });
+      expect(syncRes.body.data.session.transcript.some((t: { content: string }) => t.content.includes("Redis sliding window"))).toBe(true);
+    } finally {
+      (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = prevGemini;
     }
   });
 });

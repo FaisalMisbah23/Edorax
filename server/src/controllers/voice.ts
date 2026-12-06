@@ -1,5 +1,13 @@
 import type { Request, Response } from "express";
-import type { StartVoiceSessionInput, VoiceTranscribeInput, VoiceTtsInput, VoiceTurnInput } from "../shared/voice/schema.js";
+import type {
+  StartVoiceSessionInput,
+  VoiceLiveTokenInput,
+  VoiceSyncTurnsInput,
+  VoiceTranscribeInput,
+  VoiceTtsInput,
+  VoiceTurnInput,
+} from "../shared/voice/schema.js";
+import { mintVoiceLiveToken, syncVoiceLiveTurns } from "../services/ai/voice/live.js";
 import {
   abandonVoiceSession,
   finishVoiceSession,
@@ -102,4 +110,20 @@ export async function transcribeAudio(req: Request, res: Response) {
   const body = req.body as VoiceTranscribeInput;
   const result = await transcribeVoiceAudio(req.user!.id, body);
   ok(res, result);
+}
+
+// POST /api/v1/voice/sessions/:sessionId/live-token
+export async function issueLiveToken(req: Request, res: Response) {
+  const sessionId = req.params.sessionId as string;
+  const body = (req.body ?? {}) as VoiceLiveTokenInput;
+  const token = await mintVoiceLiveToken(req.user!, sessionId, body);
+  ok(res, token);
+}
+
+// POST /api/v1/voice/sessions/:sessionId/sync
+export async function syncLiveTurns(req: Request, res: Response) {
+  const sessionId = req.params.sessionId as string;
+  const body = req.body as VoiceSyncTurnsInput;
+  const session = await syncVoiceLiveTurns(req.user!, sessionId, body);
+  ok(res, { session });
 }
