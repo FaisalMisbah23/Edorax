@@ -9,6 +9,7 @@ export async function VideoComponent({
   title,
   caption,
   transcriptUrl,
+  variant = "inline",
 }: {
   id?: string;
   src?: string;
@@ -16,10 +17,19 @@ export async function VideoComponent({
   title?: string;
   caption?: string;
   transcriptUrl?: string;
+  variant?: "inline" | "hero";
 }) {
   const directSrc = src ?? sourceUrl;
   if (directSrc) {
-    return <Video src={directSrc} title={title} caption={caption} transcriptUrl={transcriptUrl} />;
+    return (
+      <Video
+        src={directSrc}
+        title={title}
+        caption={caption}
+        transcriptUrl={transcriptUrl}
+        variant={variant}
+      />
+    );
   }
 
   if (!id) {
@@ -37,6 +47,14 @@ export async function VideoComponent({
       />
     );
   }
-  return <Video src={state.config.sourceUrl} title={state.config.title} caption={state.config.caption} transcriptUrl={state.config.transcriptUrl} />;
+  return (
+    <Video
+      src={state.config.sourceUrl}
+      title={state.config.title}
+      caption={state.config.caption}
+      transcriptUrl={state.config.transcriptUrl}
+      variant={variant}
+    />
+  );
 }
 

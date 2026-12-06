@@ -1,5 +1,7 @@
 import type { CourseDraftPreview } from "@/shared/api/teach";
 import { ChapterMdx } from "@/mdx/compile";
+import { extractLeadChapterVideo } from "@/mdx/extract-lead-video";
+import { VideoComponent } from "@/blocks/video/Component";
 import { requireTeachSurface } from "@/server/auth/guards";
 import { serverApiFetchOrNotFound } from "@/lib/api-server";
 import { extractHeadings } from "@/shared/lib/mdx-headings";
@@ -75,7 +77,10 @@ export default async function CourseDraftPreviewPage({
   const nextChapter =
     activeIndex < flatSummaries.length - 1 ? flatSummaries[activeIndex + 1] ?? null : null;
 
-  const headings = activeRaw ? extractHeadings(activeRaw.source) : [];
+  const { leadVideo, bodySource } = activeRaw
+    ? extractLeadChapterVideo(activeRaw.source)
+    : { leadVideo: null, bodySource: "" };
+  const headings = activeRaw ? extractHeadings(bodySource) : [];
   const initialView = query.view === "overview" ? "overview" : "reader";
 
   return (
@@ -97,8 +102,9 @@ export default async function CourseDraftPreviewPage({
       prevChapter={prevChapter}
       nextChapter={nextChapter}
       initialView={initialView}
+      heroVideo={leadVideo ? <VideoComponent {...leadVideo} variant="hero" /> : null}
     >
-      {activeRaw ? <ChapterMdx source={activeRaw.source} preview /> : null}
+      {activeRaw ? <ChapterMdx source={bodySource} preview /> : null}
     </CoursePreviewShell>
   );
 }

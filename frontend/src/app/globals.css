@@ -1171,3 +1171,11 @@ body:has([data-audiobook-bar]) {
     background-color: #151c47;
   }
 }
+
+.edorax-video-stage video::cue {
+  background-color: rgb(10 15 44 / 86%);
+  color: #f6f7fb;
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
