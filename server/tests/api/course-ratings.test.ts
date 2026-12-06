@@ -115,6 +115,7 @@ describe("/api/v1/courses/:courseSlug/rating", () => {
     expect(reviews.status).toBe(200);
     expect(reviews.body.data).toMatchObject({ count: 1, average: 5 });
     expect(reviews.body.data.items[0]).toMatchObject({ rating: 5, reviewer: "Test L." });
+    expect(reviews.body.data.items[0]).toHaveProperty("avatarUrl");
 
     // Editing must replace, not add a second rating.
     const updated = await request(app)
@@ -160,5 +161,36 @@ describe("/api/v1/courses/:courseSlug/rating", () => {
       .set({ Authorization: `Bearer ${fx.unverifiedToken}` })
       .send({ rating: 4 });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("GET /api/v1/catalog/:courseSlug/reviews filters", () => {
+  it("filters by star rating and searches the written text without changing the course totals", async () => {
+    await prisma.courseRating.deleteMany({ where: { courseId: fx.course.id } });
+    await prisma.courseRating.create({
+      data: { courseId: fx.course.id, userId: fx.learner.id, rating: 5, review: "Clear, practical, and worth the time." },
+    });
+    const url = `/api/v1/catalog/${fx.course.slug}/reviews`;
+
+    const all = await request(app).get(url);
+    expect(all.body.data).toMatchObject({ total: 1, written: 1, count: 1 });
+
+    const fiveStars = await request(app).get(`${url}?stars=5`);
+    expect(fiveStars.body.data).toMatchObject({ total: 1, written: 1 });
+    expect(fiveStars.body.data.items).toHaveLength(1);
+
+    const fourStars = await request(app).get(`${url}?stars=4`);
+    expect(fourStars.body.data.items).toHaveLength(0);
+    // The breakdown and totals still describe the whole course, not the filter.
+    expect(fourStars.body.data).toMatchObject({ total: 0, written: 1, count: 1, average: 5 });
+
+    const match = await request(app).get(`${url}?q=PRACTICAL`);
+    expect(match.body.data.items).toHaveLength(1);
+
+    const noMatch = await request(app).get(`${url}?q=nothing-like-this`);
+    expect(noMatch.body.data).toMatchObject({ total: 0, written: 1 });
+
+    const invalid = await request(app).get(`${url}?stars=6`);
+    expect(invalid.status).toBe(400);
   });
 });
