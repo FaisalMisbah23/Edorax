@@ -170,9 +170,35 @@ describe("VoiceAiSession", () => {
       },
     });
     expect(activeLiveHtml).toContain("Live");
+    expect(activeLiveHtml).toContain('data-testid="voice-timeline"');
+    expect(activeLiveHtml).toContain('data-testid="voice-live-user"');
+    expect(activeLiveHtml).toContain('data-testid="voice-live-assistant"');
     expect(activeLiveHtml).toContain("Can you explain reverse proxies?");
     expect(activeLiveHtml).toContain("Sure, a reverse proxy sits in front of your app servers.");
     expect(activeLiveHtml).toContain('aria-label="Microphone level"');
+
+    const thinkingLiveHtml = renderSession({
+      session: makeSession(),
+      live: {
+        connected: true,
+        connecting: false,
+        micActive: false,
+        awaitingReply: true,
+        speaking: false,
+        muted: false,
+        audioLevel: 0,
+        liveUserText: "I know basic servers.",
+        liveAssistantText: "",
+        error: null,
+        onStartMic: async () => true,
+        onStopMic: noop,
+        onSendText: noop,
+        onSetMuted: noop,
+        onInterrupt: noop,
+      },
+    });
+    expect(thinkingLiveHtml).toContain("Thinking...");
+    expect(thinkingLiveHtml).toContain("Formulating reply...");
   });
 });
 

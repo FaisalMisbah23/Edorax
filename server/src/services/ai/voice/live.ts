@@ -175,6 +175,12 @@ export async function mintVoiceLiveToken(
         },
       },
     },
+    realtimeInputConfig: {
+      automaticActivityDetection: {
+        endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+        silenceDurationMs: 500,
+      },
+    },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
   };

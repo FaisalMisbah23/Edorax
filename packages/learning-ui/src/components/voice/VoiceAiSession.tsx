@@ -45,6 +45,7 @@ export type VoiceLiveController = {
   connected: boolean;
   connecting: boolean;
   micActive: boolean;
+  awaitingReply?: boolean;
   speaking: boolean;
   muted: boolean;
   audioLevel: number;
@@ -77,6 +78,7 @@ export type VoiceAiSessionProps = {
   fetchTtsAudio?: VoiceTtsFetcher;
   transcribeAudio?: VoiceAudioTranscriber;
   live?: VoiceLiveController | null;
+  suppressLocalSpeaker?: boolean;
   voiceName?: VoiceLiveVoiceName;
   onVoiceNameChange?: (voice: VoiceLiveVoiceName) => void;
   initialBoard?: VoiceBoardData | null;
@@ -110,6 +112,7 @@ export function VoiceAiSession({
   fetchTtsAudio,
   transcribeAudio,
   live = null,
+  suppressLocalSpeaker = false,
   voiceName = "Kore",
   onVoiceNameChange,
   initialBoard = null,
@@ -120,6 +123,7 @@ export function VoiceAiSession({
   const compact = variant === "drawer" || variant === "inline";
   const isSplit = variant === "split";
   const isLive = Boolean(live?.connected);
+  const localSpeakerDisabled = suppressLocalSpeaker || isLive || Boolean(live?.connecting);
 
   const [handsFree, setHandsFree] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -132,6 +136,7 @@ export function VoiceAiSession({
   const streamedCurrentTurnRef = useRef(false);
   const lastSpokenKeyRef = useRef<string | null>(null);
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const timelineEndRef = useRef<HTMLDivElement | null>(null);
 
   const speaker = useVoiceSpeaker({ fetchAudio: fetchTtsAudio });
 
@@ -180,9 +185,12 @@ export function VoiceAiSession({
   // Automatically open text composer when browser lacks speech/mic support in cascaded mode.
   const showComposer = composerOpen || (!isLive && !voiceInput.supported);
 
-  // Speak new assistant messages in cascaded mode (skipped when Gemini Live streams its own audio).
+  // Strict single-audio-owner guard: stop local TTS immediately whenever Live is active or pending.
   useEffect(() => {
-    if (isLive || live?.connecting) return;
+    if (localSpeakerDisabled) {
+      speaker.stop();
+      return;
+    }
     if (!session || session.status !== "ACTIVE") {
       lastSpokenKeyRef.current = null;
       return;
@@ -204,7 +212,7 @@ export function VoiceAiSession({
     if (!speaker.muted) {
       speaker.speakNow(lastTurn.content);
     }
-  }, [isLive, live?.connecting, session, speaker]);
+  }, [localSpeakerDisabled, session, speaker]);
 
   // Stop audio and mic when session ends or unmounts.
   useEffect(() => {
@@ -230,25 +238,26 @@ export function VoiceAiSession({
   }, [session]);
 
   const activeBoard = session?.board ?? initialBoard;
-  const latestAssistant = useMemo(() => {
-    if (!session) return null;
-    for (let i = session.transcript.length - 1; i >= 0; i -= 1) {
-      if (session.transcript[i].role === "assistant") return session.transcript[i].content;
-    }
-    return null;
-  }, [session]);
-
-  const captionText =
-    (isLive ? live?.liveAssistantText.trim() : "") ||
-    streamingText?.trim() ||
-    latestAssistant ||
-    meta.openingFallback;
-
   const isListening = isLive ? Boolean(live?.micActive) : voiceInput.listening;
   const isSpeaking = isLive ? Boolean(live?.speaking) : speaker.speaking;
   const isMuted = isLive ? Boolean(live?.muted) : speaker.muted;
+  const isAwaitingReply = isLive ? Boolean(live?.awaitingReply) : busy;
   const currentAudioLevel = isLive ? (live?.audioLevel ?? 0) : voiceInput.audioLevel;
-  const liveUserCaption = isLive ? live?.liveUserText : voiceInput.liveTranscript || pendingUserText;
+  const liveUserCaption = (isLive ? live?.liveUserText : voiceInput.liveTranscript || pendingUserText)?.trim() || "";
+  const liveAssistantCaption = (isLive ? live?.liveAssistantText : streamingText)?.trim() || "";
+
+  const latestAssistantIndex = useMemo(() => {
+    if (!session) return -1;
+    for (let i = session.transcript.length - 1; i >= 0; i -= 1) {
+      if (session.transcript[i].role === "assistant") return i;
+    }
+    return -1;
+  }, [session]);
+
+  // Auto-scroll live conversation timeline to newest message.
+  useEffect(() => {
+    timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [session?.transcript.length, liveUserCaption, liveAssistantCaption, isAwaitingReply]);
 
   const handleMicToggle = async () => {
     if (!session || session.status !== "ACTIVE" || session.limitReached) return;
@@ -489,18 +498,18 @@ export function VoiceAiSession({
     );
   }
 
-  // 3. Active session UI.
+  // 3. Active session UI with clear chronological visual hierarchy.
   const orbActive = isListening || isSpeaking;
-  const working = busy || voiceInput.transcribing || Boolean(live?.connecting);
+  const working = isAwaitingReply || voiceInput.transcribing || Boolean(live?.connecting);
   const statusLabel = live?.connecting
     ? "Connecting live..."
     : isListening
       ? handsFree && isLive
-        ? "Live mic open..."
+        ? "Live mic open"
         : "Listening..."
       : voiceInput.transcribing
         ? "Transcribing..."
-        : busy
+        : isAwaitingReply
           ? "Thinking..."
           : isSpeaking
             ? "Speaking..."
@@ -508,8 +517,19 @@ export function VoiceAiSession({
               ? "Turn limit reached"
               : "Your turn";
 
+  const statusHint = isListening
+    ? handsFree
+      ? "Speak naturally; pause and the tutor replies right away."
+      : "Speak clearly, then tap the mic again to send."
+    : isAwaitingReply
+      ? "Preparing your tutor's response..."
+      : isSpeaking
+        ? "Tap Mic or Stop anytime to interrupt."
+        : "Tap the mic to speak, or click the keyboard icon to type.";
+
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
   const activeError = error ?? live?.error ?? voiceInput.error;
+  const showIncomingTutorBubble = Boolean(liveAssistantCaption) || (isAwaitingReply && !isSpeaking);
 
   return (
     <div
@@ -521,7 +541,7 @@ export function VoiceAiSession({
       data-testid="voice-session-active"
     >
       <div className={cn("flex min-w-0 flex-col", isSplit && showBoardPanel ? "lg:col-span-6 lg:border-r lg:border-border" : "")}>
-        {/* Top bar */}
+        {/* Header bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="bg-primary px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-primary-foreground">
@@ -553,34 +573,34 @@ export function VoiceAiSession({
           </div>
         </div>
 
-        {/* Center stage: flat Cobalt orb + live caption */}
-        <div className={cn("flex flex-1 flex-col items-center justify-center text-center", compact ? "gap-3 p-4" : "gap-4 p-5 sm:p-6")}>
-          <div className="flex flex-col items-center gap-2">
-            <div
-              className={cn(
-                "flex items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors",
-                compact ? "size-16" : "size-20",
-                orbActive ? "ring-4 ring-brand-yellow ring-offset-2 ring-offset-card" : "border-2 border-foreground"
-              )}
-              aria-hidden
-            >
-              {working ? (
-                <Loader2 className={cn("motion-safe:animate-spin", compact ? "size-7" : "size-8")} />
-              ) : isListening ? (
-                <Mic className={compact ? "size-7" : "size-8"} />
-              ) : isSpeaking ? (
-                <Volume2 className={compact ? "size-7" : "size-8"} />
-              ) : (
-                <Radio className={compact ? "size-7" : "size-8"} />
-              )}
-            </div>
-            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground" aria-live="polite">
-              {statusLabel}
-            </span>
-            {isListening && (isLive || voiceInput.usingRecorder) ? (
-              <div className="flex flex-col items-center gap-1">
+        {/* Compact Voice Status Strip */}
+        <div className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3">
+          <div
+            className={cn(
+              "flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors",
+              orbActive ? "ring-3 ring-brand-yellow ring-offset-2 ring-offset-background" : "border-2 border-foreground"
+            )}
+            aria-hidden
+          >
+            {working ? (
+              <Loader2 className="size-5 motion-safe:animate-spin" />
+            ) : isListening ? (
+              <Mic className="size-5" />
+            ) : isSpeaking ? (
+              <Volume2 className="size-5" />
+            ) : (
+              <Radio className="size-5" />
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-foreground" aria-live="polite">
+                {statusLabel}
+              </span>
+              {isListening && (isLive || voiceInput.usingRecorder) ? (
                 <div
-                  className="h-2 w-40 overflow-hidden border border-border bg-secondary"
+                  className="h-2 w-28 overflow-hidden border border-border bg-secondary"
                   aria-label="Microphone level"
                 >
                   <div
@@ -588,32 +608,105 @@ export function VoiceAiSession({
                     style={{ width: `${Math.max(8, Math.round(currentAudioLevel * 100))}%` }}
                   />
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  {handsFree
-                    ? "Speak naturally; pause and the tutor replies right away"
-                    : "Speak clearly, then tap mic again to send"}
-                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">{statusHint}</p>
+          </div>
+        </div>
+
+        {/* Always-visible chronological live conversation timeline */}
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label="Live conversation"
+          className={cn(
+            "flex-1 space-y-3 overflow-y-auto px-4 py-4",
+            compact ? "min-h-[13rem] max-h-[20rem]" : "min-h-[16rem] max-h-[25rem]"
+          )}
+          data-testid="voice-timeline"
+        >
+          {session.transcript.map((turn, idx) => {
+            const isUser = turn.role === "user";
+            const isLatestTutor = !isUser && idx === latestAssistantIndex && !liveAssistantCaption;
+            return (
+              <div
+                key={`${turn.at}-${idx}`}
+                className={cn("flex flex-col", isUser ? "items-end" : "items-start")}
+              >
+                <div
+                  className={cn(
+                    "max-w-[88%] border px-3.5 py-2.5 text-sm leading-relaxed",
+                    isUser
+                      ? "border-primary bg-secondary text-secondary-foreground"
+                      : "border-border bg-background text-foreground"
+                  )}
+                  data-testid={isLatestTutor ? "voice-caption" : undefined}
+                >
+                  <div className="mb-1 flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "text-[11px] font-bold uppercase tracking-wider",
+                        isUser ? "text-primary" : "text-muted-foreground"
+                      )}
+                    >
+                      {isUser ? "You" : meta.label}
+                    </span>
+                    {isLatestTutor && isSpeaking ? (
+                      <span className="bg-brand-yellow px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                        Speaking
+                      </span>
+                    ) : null}
+                  </div>
+                  <p>{turn.content}</p>
+                </div>
               </div>
-            ) : null}
-          </div>
+            );
+          })}
 
-          <div
-            className="w-full max-w-xl border border-border bg-background px-4 py-3 text-left text-sm leading-relaxed text-foreground"
-            aria-live="polite"
-            data-testid="voice-caption"
-          >
-            {captionText}
-          </div>
-
+          {/* Live / pending learner speech bubble */}
           {liveUserCaption ? (
-            <div className="w-full max-w-xl border border-primary bg-secondary px-3.5 py-2 text-left text-sm text-secondary-foreground">
-              <span className="text-xs font-bold uppercase tracking-wider text-primary">You: </span>
-              {liveUserCaption}
+            <div className="flex flex-col items-end" data-testid="voice-live-user">
+              <div className="max-w-[88%] border-2 border-primary bg-secondary px-3.5 py-2.5 text-sm leading-relaxed text-secondary-foreground">
+                <div className="mb-1 flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-primary">You</span>
+                  <span className="bg-primary px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground">
+                    {isListening ? "Live" : "Heard"}
+                  </span>
+                </div>
+                <p>{liveUserCaption}</p>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Incoming / streaming tutor reply bubble */}
+          {showIncomingTutorBubble ? (
+            <div className="flex flex-col items-start" data-testid="voice-live-assistant">
+              <div
+                className="max-w-[88%] border-2 border-brand-yellow bg-background px-3.5 py-2.5 text-sm leading-relaxed text-foreground"
+                data-testid="voice-caption"
+              >
+                <div className="mb-1 flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    {meta.label}
+                  </span>
+                  <span className="bg-brand-yellow px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                    {liveAssistantCaption ? "Speaking" : "Thinking"}
+                  </span>
+                </div>
+                {liveAssistantCaption ? (
+                  <p>{liveAssistantCaption}</p>
+                ) : (
+                  <p className="flex items-center gap-2 text-muted-foreground">
+                    <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden />
+                    Formulating reply...
+                  </p>
+                )}
+              </div>
             </div>
           ) : null}
 
           {session.limitReached ? (
-            <div className="w-full max-w-xl border border-brand-yellow bg-secondary px-3.5 py-2.5 text-left text-sm text-foreground">
+            <div className="border border-brand-yellow bg-secondary px-3.5 py-2.5 text-left text-sm text-foreground">
               You have reached the turn limit for this session. Finish now to see your summary and next steps.
             </div>
           ) : null}
@@ -621,11 +714,13 @@ export function VoiceAiSession({
           {activeError ? (
             <p
               role="alert"
-              className="w-full max-w-xl border border-destructive bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
+              className="border border-destructive bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
             >
               {activeError}
             </p>
           ) : null}
+
+          <div ref={timelineEndRef} />
         </div>
 
         {/* Control bar */}
@@ -695,19 +790,6 @@ export function VoiceAiSession({
               className="size-12 rounded-full"
             >
               <Keyboard className="size-5" aria-hidden />
-            </Button>
-
-            <Button
-              type="button"
-              variant={transcriptOpen ? "secondary" : "outline"}
-              size="icon"
-              onClick={() => setTranscriptOpen((open) => !open)}
-              aria-label="Toggle transcript"
-              aria-pressed={transcriptOpen}
-              title="Transcript"
-              className="size-12 rounded-full"
-            >
-              <MessageSquareText className="size-5" aria-hidden />
             </Button>
 
             {(isLive || voiceInput.usingRecorder) && voiceInput.devices.length > 1 ? (
@@ -788,26 +870,6 @@ export function VoiceAiSession({
               Send
             </Button>
           </form>
-        ) : null}
-
-        {/* Collapsible transcript log */}
-        {transcriptOpen ? (
-          <div
-            role="log"
-            aria-live="polite"
-            aria-label="Conversation transcript"
-            className="max-h-60 space-y-2.5 overflow-y-auto border-t border-border bg-background p-4 text-sm"
-            data-testid="voice-transcript"
-          >
-            {session.transcript.map((turn, idx) => (
-              <div key={idx} className="space-y-0.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  {turn.role === "user" ? "You" : meta.label}
-                </p>
-                <p className="leading-relaxed text-foreground">{turn.content}</p>
-              </div>
-            ))}
-          </div>
         ) : null}
       </div>
 

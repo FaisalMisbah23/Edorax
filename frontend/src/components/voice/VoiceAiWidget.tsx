@@ -82,6 +82,7 @@ function VoiceAiWidgetInner({
   const [authRequired, setAuthRequired] = useState(false);
   const [session, setSession] = useState<VoiceSessionView | null>(null);
   const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
+  const [livePending, setLivePending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +90,7 @@ function VoiceAiWidgetInner({
   const turnAbortRef = useRef<AbortController | null>(null);
   const sessionRef = useRef<VoiceSessionView | null>(null);
   const latestBoardRef = useRef<VoiceBoard | null>(null);
+  const startingRef = useRef(false);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -132,6 +134,18 @@ function VoiceAiWidgetInner({
       }
       if (newTurns.length === 0) return;
 
+      // Optimistically append turns immediately so the live timeline never flickers while syncing.
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              transcript: [...prev.transcript, ...newTurns],
+              turnCount: Math.min(prev.maxTurns, prev.turnCount + (userText ? 1 : 0)),
+              canFinish: true,
+            }
+          : prev
+      );
+
       void syncVoiceLiveTurns(current.id, newTurns, latestBoardRef.current)
         .then((updated) => {
           setSession(updated);
@@ -140,17 +154,7 @@ function VoiceAiWidgetInner({
           }
         })
         .catch(() => {
-          // Keep local transcript updated even if a background sync briefly retries.
-          setSession((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  transcript: [...prev.transcript, ...newTurns],
-                  turnCount: Math.min(prev.maxTurns, prev.turnCount + (userText ? 1 : 0)),
-                  canFinish: true,
-                }
-              : prev
-          );
+          // Optimistic state already preserved above.
         });
     },
   });
@@ -180,9 +184,14 @@ function VoiceAiWidgetInner({
 
   const handleStart = useCallback(
     async (options?: VoiceStartOptions) => {
+      if (startingRef.current) return;
+      startingRef.current = true;
+      const tryLive = !options?.textOnly && Boolean(status?.liveAvailable);
       setBusy(true);
       setError(null);
+      if (tryLive) setLivePending(true);
       latestBoardRef.current = initialBoard;
+
       try {
         const created = await startVoiceSession({
           mode,
@@ -194,25 +203,34 @@ function VoiceAiWidgetInner({
           blockId,
           maxTurns,
         });
-        setSession(created);
-        sessionRef.current = created;
 
-        if (!options?.textOnly && status?.liveAvailable) {
+        let liveReady = false;
+        if (tryLive) {
           try {
             const liveToken = await requestVoiceLiveToken(created.id, voiceName);
-            await live.connect(liveToken);
+            liveReady = await live.connect(liveToken);
           } catch {
-            // Gracefully stay in cascaded HTTP mode if WebSocket live connection is blocked.
+            liveReady = false;
           }
         }
+
+        // Only mount the active session after Live finishes connecting so cascaded /tts never overlaps the live greeting.
+        sessionRef.current = created;
+        setSession(created);
+        if (!liveReady) {
+          setLivePending(false);
+        }
       } catch (caught) {
+        setLivePending(false);
         if (caught instanceof ApiError && caught.status === 401) {
           setAuthRequired(true);
         } else {
           setError(friendlyError(caught));
         }
       } finally {
+        startingRef.current = false;
         setBusy(false);
+        setLivePending(false);
       }
     },
     [blockId, chapterId, courseId, initialBoard, live, maxTurns, mode, opening, resolvedTitle, status, topic, voiceName]
@@ -293,6 +311,7 @@ function VoiceAiWidgetInner({
     setSession(null);
     sessionRef.current = null;
     latestBoardRef.current = null;
+    setLivePending(false);
     setStreamingText("");
     setError(null);
     refreshStatus();
@@ -318,6 +337,7 @@ function VoiceAiWidgetInner({
       connected: live.connected,
       connecting: live.connecting,
       micActive: live.micActive,
+      awaitingReply: live.awaitingReply,
       speaking: live.speaking,
       muted: live.muted,
       audioLevel: live.audioLevel,
@@ -371,6 +391,7 @@ function VoiceAiWidgetInner({
       fetchTtsAudio={status?.ttsAvailable ? fetchVoiceTtsAudio : undefined}
       transcribeAudio={status?.sttAvailable ? transcribeWithContext : undefined}
       live={liveController}
+      suppressLocalSpeaker={livePending || live.connected || live.connecting}
       voiceName={voiceName}
       onVoiceNameChange={setVoiceName}
       initialBoard={initialBoard}
