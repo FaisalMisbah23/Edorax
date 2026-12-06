@@ -47,6 +47,7 @@ export type VoiceLiveController = {
   micActive: boolean;
   awaitingReply?: boolean;
   speaking: boolean;
+  isOpeningTurn?: boolean;
   muted: boolean;
   audioLevel: number;
   liveUserText: string;
@@ -214,15 +215,32 @@ export function VoiceAiSession({
     }
   }, [localSpeakerDisabled, session, speaker]);
 
-  // Stop audio and mic when session ends or unmounts.
+  const { stop: stopSpeaker } = speaker;
+  const { cancel: cancelVoiceInput, listening: voiceListening } = voiceInput;
+  const liveMicActive = Boolean(live?.micActive);
+  const stopLiveMic = live?.onStopMic;
+
+  // Stop audio and mic when session ends, reaches turn limit, or unmounts.
   useEffect(() => {
     if (!session || session.status !== "ACTIVE") {
-      speaker.stop();
-      if (voiceInput.listening) {
-        voiceInput.cancel();
+      stopSpeaker();
+      if (voiceListening) {
+        cancelVoiceInput();
+      }
+      if (liveMicActive && stopLiveMic) {
+        stopLiveMic(false);
+      }
+      return;
+    }
+    if (session.limitReached) {
+      if (voiceListening) {
+        cancelVoiceInput();
+      }
+      if (liveMicActive && stopLiveMic) {
+        stopLiveMic(false);
       }
     }
-  }, [session, speaker, voiceInput]);
+  }, [cancelVoiceInput, liveMicActive, session, stopLiveMic, stopSpeaker, voiceListening]);
 
   // Session timer tick.
   useEffect(() => {
@@ -292,6 +310,32 @@ export function VoiceAiSession({
     }
     await voiceInput.start();
   };
+
+  const handleMicToggleRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    handleMicToggleRef.current = handleMicToggle;
+  });
+
+  // Desktop Spacebar shortcut for push-to-talk when focus is outside form controls.
+  useEffect(() => {
+    if (!session || session.status !== "ACTIVE" || session.limitReached) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      void handleMicToggleRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [session]);
 
   const handleHandsFreeToggle = async () => {
     if (isLive && live) {
@@ -520,16 +564,17 @@ export function VoiceAiSession({
   const statusHint = isListening
     ? handsFree
       ? "Speak naturally; pause and the tutor replies right away."
-      : "Speak clearly, then tap the mic again to send."
+      : "Speak clearly, then tap the mic or press Space to send."
     : isAwaitingReply
       ? "Preparing your tutor's response..."
       : isSpeaking
         ? "Tap Mic or Stop anytime to interrupt."
-        : "Tap the mic to speak, or click the keyboard icon to type.";
+        : "Tap the mic or press Space to speak, or click the keyboard icon to type.";
 
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
   const activeError = error ?? live?.error ?? voiceInput.error;
-  const showIncomingTutorBubble = Boolean(liveAssistantCaption) || (isAwaitingReply && !isSpeaking);
+  const isOpeningTurn = isLive && Boolean(live?.isOpeningTurn);
+  const showIncomingTutorBubble = !isOpeningTurn && (Boolean(liveAssistantCaption) || (isAwaitingReply && !isSpeaking));
 
   return (
     <div
@@ -611,6 +656,11 @@ export function VoiceAiSession({
               ) : null}
             </div>
             <p className="mt-0.5 text-xs text-muted-foreground">{statusHint}</p>
+            {handsFree ? (
+              <p className="mt-1 text-[11px] font-medium text-muted-foreground" data-testid="voice-handsfree-tip">
+                Tip: Use headphones in hands-free mode to avoid speaker echo.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -627,7 +677,7 @@ export function VoiceAiSession({
         >
           {session.transcript.map((turn, idx) => {
             const isUser = turn.role === "user";
-            const isLatestTutor = !isUser && idx === latestAssistantIndex && !liveAssistantCaption;
+            const isLatestTutor = !isUser && idx === latestAssistantIndex && !showIncomingTutorBubble;
             return (
               <div
                 key={`${turn.at}-${idx}`}

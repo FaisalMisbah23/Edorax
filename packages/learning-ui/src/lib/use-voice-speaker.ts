@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHydrated } from "./use-browser-storage";
 
 export type VoiceTtsFetcher = (sentence: string, signal: AbortSignal) => Promise<Blob | null>;
@@ -209,13 +209,16 @@ export function useVoiceSpeaker(options: { fetchAudio?: VoiceTtsFetcher } = {}) 
 
   useEffect(() => stop, [stop]);
 
-  return {
-    supported,
-    speaking,
-    muted,
-    setMuted,
-    enqueue,
-    speakNow,
-    stop,
-  };
+  return useMemo(
+    () => ({
+      supported,
+      speaking,
+      muted,
+      setMuted,
+      enqueue,
+      speakNow,
+      stop,
+    }),
+    [enqueue, muted, setMuted, speakNow, speaking, stop, supported]
+  );
 }

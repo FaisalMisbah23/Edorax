@@ -177,10 +177,15 @@ export async function mintVoiceLiveToken(
     },
     realtimeInputConfig: {
       automaticActivityDetection: {
+        startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
         endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
-        silenceDurationMs: 500,
+        silenceDurationMs: 1200,
       },
     },
+    contextWindowCompression: {
+      slidingWindow: {},
+    },
+    sessionResumption: input.resumeHandle ? { handle: input.resumeHandle } : {},
     inputAudioTranscription: {},
     outputAudioTranscription: {},
   };
@@ -227,7 +232,9 @@ export async function mintVoiceLiveToken(
     wsUrl: `${LIVE_WS_BASE_URL}?access_token=${encodeURIComponent(token)}`,
     voiceName,
     expiresAt,
-    openingPrompt: `Greet the learner warmly and say this opening line naturally: "${openingLine}"`,
+    openingPrompt: input.resumeHandle
+      ? ""
+      : `Greet the learner warmly and say this opening line naturally, then stop and wait silently for them to reply: "${openingLine}"`,
   };
 }
 

@@ -90,11 +90,20 @@ function VoiceAiWidgetInner({
   const turnAbortRef = useRef<AbortController | null>(null);
   const sessionRef = useRef<VoiceSessionView | null>(null);
   const latestBoardRef = useRef<VoiceBoard | null>(null);
+  const boardChangedRef = useRef(false);
+  const voiceNameRef = useRef<VoiceLiveVoiceName>(voiceName);
+  const liveConnectRef = useRef<((token: Awaited<ReturnType<typeof requestVoiceLiveToken>>) => Promise<boolean>) | null>(
+    null
+  );
   const startingRef = useRef(false);
 
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  useEffect(() => {
+    voiceNameRef.current = voiceName;
+  }, [voiceName]);
 
   const refreshStatus = useCallback(() => {
     void getVoiceStatus()
@@ -113,12 +122,25 @@ function VoiceAiWidgetInner({
   const live = useGeminiLive({
     onBoard: (board) => {
       latestBoardRef.current = board;
+      boardChangedRef.current = true;
       setSession((prev) => (prev ? { ...prev, board } : prev));
+    },
+    onSessionRotate: (resumeHandle) => {
+      const current = sessionRef.current;
+      if (!current || current.status !== "ACTIVE" || current.limitReached) return;
+      void requestVoiceLiveToken(current.id, voiceNameRef.current, resumeHandle)
+        .then((resumedToken) => liveConnectRef.current?.(resumedToken))
+        .catch(() => {
+          // If rotation fails, session remains usable via cascaded turn fallback.
+        });
     },
     onTurnComplete: ({ userText, assistantText }) => {
       const current = sessionRef.current;
       if (!current || current.status !== "ACTIVE") return;
       const nowIso = new Date().toISOString();
+      const boardToSync = boardChangedRef.current ? latestBoardRef.current : undefined;
+      boardChangedRef.current = false;
+
       const newTurns: VoiceTurn[] = [];
       if (userText) {
         newTurns.push({ role: "user", content: userText, at: nowIso, inputKind: "voice" });
@@ -129,7 +151,7 @@ function VoiceAiWidgetInner({
           content: assistantText,
           at: nowIso,
           inputKind: "voice",
-          ...(latestBoardRef.current ? { board: latestBoardRef.current } : {}),
+          ...(boardToSync ? { board: boardToSync } : {}),
         });
       }
       if (newTurns.length === 0) return;
@@ -146,7 +168,7 @@ function VoiceAiWidgetInner({
           : prev
       );
 
-      void syncVoiceLiveTurns(current.id, newTurns, latestBoardRef.current)
+      void syncVoiceLiveTurns(current.id, newTurns, boardToSync)
         .then((updated) => {
           setSession(updated);
           if (updated.limitReached) {
@@ -158,6 +180,10 @@ function VoiceAiWidgetInner({
         });
     },
   });
+
+  useEffect(() => {
+    liveConnectRef.current = live.connect;
+  }, [live.connect]);
 
   useEffect(() => {
     let active = true;
@@ -191,6 +217,7 @@ function VoiceAiWidgetInner({
       setError(null);
       if (tryLive) setLivePending(true);
       latestBoardRef.current = initialBoard;
+      boardChangedRef.current = false;
 
       try {
         const created = await startVoiceSession({
@@ -311,6 +338,7 @@ function VoiceAiWidgetInner({
     setSession(null);
     sessionRef.current = null;
     latestBoardRef.current = null;
+    boardChangedRef.current = false;
     setLivePending(false);
     setStreamingText("");
     setError(null);
@@ -339,6 +367,7 @@ function VoiceAiWidgetInner({
       micActive: live.micActive,
       awaitingReply: live.awaitingReply,
       speaking: live.speaking,
+      isOpeningTurn: live.isOpeningTurn,
       muted: live.muted,
       audioLevel: live.audioLevel,
       liveUserText: live.liveUserText,

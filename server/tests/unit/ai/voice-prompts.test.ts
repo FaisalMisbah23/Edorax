@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { VOICE_MODES } from "../../../src/shared/voice/modes.js";
 import type { VoiceTurn } from "../../../src/shared/voice/schema.js";
 import {
+  buildVoiceLiveSystemPrompt,
   buildVoiceSummaryMessages,
   buildVoiceSystemPrompt,
   buildVoiceTurnMessages,
@@ -79,6 +80,14 @@ describe("voice prompt builders", () => {
     expect(
       defaultOpeningForSession({ mode: "scenario", title: "Outage", opening: "Custom opening line." })
     ).toBe("Custom opening line.");
+  });
+
+  it("includes strict no-self-answering turn-taking and board tool guidance in live system prompts", () => {
+    const livePrompt = buildVoiceLiveSystemPrompt(baseCtx({ mode: "learn-new" }));
+    expect(livePrompt).toContain("NEVER answer your own question");
+    expect(livePrompt).toContain("STOP speaking immediately and wait silently");
+    expect(livePrompt).toContain("update_board");
+    expect(livePrompt).not.toMatch(/[\u2014\u2013]/);
   });
 });
 

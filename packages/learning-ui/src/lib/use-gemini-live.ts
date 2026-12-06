@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { VoiceBoardSchema, type VoiceBoard } from "../shared/voice/schema";
 import type { VoiceLiveTokenResponse } from "../shared/voice/api";
 
@@ -13,7 +13,13 @@ export type UseGeminiLiveOptions = {
   onTurnComplete?: (pair: GeminiLiveTurnPair) => void;
   onBoard?: (board: VoiceBoard) => void;
   onDisconnect?: (reason?: string) => void;
+  onSessionRotate?: (resumeHandle: string) => void;
 };
+
+const ECHO_BLACKOUT_MS = 250;
+const BARGE_IN_FADE_SEC = 0.04;
+const SPEECH_LEVEL_THRESHOLD = 0.16;
+const BARGE_IN_LEVEL_THRESHOLD = 0.45;
 
 const PCM_WORKLET_CODE = `
 class EdoraxPcmProcessor extends AudioWorkletProcessor {
@@ -167,6 +173,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const [micActive, setMicActive] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [isOpeningTurn, setIsOpeningTurn] = useState(false);
   const [muted, setMutedState] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [liveUserText, setLiveUserText] = useState("");
@@ -179,6 +186,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const onTurnCompleteRef = useRef(options.onTurnComplete);
   const onBoardRef = useRef(options.onBoard);
   const onDisconnectRef = useRef(options.onDisconnect);
+  const onSessionRotateRef = useRef(options.onSessionRotate);
 
   // Warm mic capture refs
   const streamRef = useRef<MediaStream | null>(null);
@@ -190,22 +198,69 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
   // 24kHz playback refs
   const playCtxRef = useRef<AudioContext | null>(null);
+  const masterGainRef = useRef<GainNode | null>(null);
   const nextPlayTimeRef = useRef(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const speakingRef = useRef(false);
 
-  // Transcript accumulator refs for current turn
+  // Turn-taking, echo blackout, and session resumption refs
   const userTurnBufRef = useRef("");
   const assistantTurnBufRef = useRef("");
-  const isOpeningTurnRef = useRef(true);
+  const isOpeningTurnRef = useRef(false);
+  const userActedSinceLastReplyRef = useRef(false);
+  const speechFrameCountRef = useRef(0);
+  const echoBlackoutUntilRef = useRef(0);
+  const resumeHandleRef = useRef<string | null>(null);
+  const rotatingRef = useRef(false);
 
   useEffect(() => {
     onTurnCompleteRef.current = options.onTurnComplete;
     onBoardRef.current = options.onBoard;
     onDisconnectRef.current = options.onDisconnect;
-  }, [options.onTurnComplete, options.onBoard, options.onDisconnect]);
+    onSessionRotateRef.current = options.onSessionRotate;
+  }, [options.onTurnComplete, options.onBoard, options.onDisconnect, options.onSessionRotate]);
 
-  const clearPlayback = useCallback(() => {
-    for (const source of activeSourcesRef.current) {
+  const clearPlayback = useCallback((immediate = false) => {
+    const sources = Array.from(activeSourcesRef.current);
+    activeSourcesRef.current.clear();
+    nextPlayTimeRef.current = 0;
+    speakingRef.current = false;
+    setSpeaking(false);
+
+    const ctx = playCtxRef.current;
+    const oldGain = masterGainRef.current;
+    masterGainRef.current = null;
+
+    if (!immediate && ctx && ctx.state === "running" && oldGain && sources.length > 0) {
+      const now = ctx.currentTime;
+      try {
+        oldGain.gain.cancelScheduledValues(now);
+        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+        oldGain.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_SEC);
+      } catch {
+        // Ignore ramp errors on closing context.
+      }
+      for (const source of sources) {
+        source.onended = null;
+      }
+      setTimeout(() => {
+        for (const source of sources) {
+          try {
+            source.stop();
+          } catch {
+            // Ignore already-stopped nodes.
+          }
+        }
+        try {
+          oldGain.disconnect();
+        } catch {
+          // Ignore disconnect errors.
+        }
+      }, Math.ceil(BARGE_IN_FADE_SEC * 1000) + 5);
+      return;
+    }
+
+    for (const source of sources) {
       try {
         source.onended = null;
         source.stop();
@@ -213,9 +268,13 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         // Ignore already-stopped nodes.
       }
     }
-    activeSourcesRef.current.clear();
-    nextPlayTimeRef.current = 0;
-    setSpeaking(false);
+    if (oldGain) {
+      try {
+        oldGain.disconnect();
+      } catch {
+        // Ignore disconnect errors.
+      }
+    }
   }, []);
 
   const schedulePcm24k = useCallback((base64Pcm: string) => {
@@ -225,11 +284,18 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
     if (!playCtxRef.current || playCtxRef.current.state === "closed") {
       playCtxRef.current = new AudioCtx({ sampleRate: 24_000 });
+      masterGainRef.current = null;
       nextPlayTimeRef.current = 0;
     }
     const ctx = playCtxRef.current;
     if (ctx.state === "suspended") {
       void ctx.resume().catch(() => {});
+    }
+    if (!masterGainRef.current) {
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      gain.connect(ctx.destination);
+      masterGainRef.current = gain;
     }
 
     const bytes = base64ToBytes(base64Pcm);
@@ -247,18 +313,21 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    source.connect(masterGainRef.current);
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.015, nextPlayTimeRef.current);
+    const startAt = Math.max(now + 0.005, nextPlayTimeRef.current);
     nextPlayTimeRef.current = startAt + buffer.duration;
 
     activeSourcesRef.current.add(source);
+    speakingRef.current = true;
     setSpeaking(true);
     source.onended = () => {
       activeSourcesRef.current.delete(source);
       if (activeSourcesRef.current.size === 0) {
+        speakingRef.current = false;
         setSpeaking(false);
+        echoBlackoutUntilRef.current = Date.now() + ECHO_BLACKOUT_MS;
       }
     };
     source.start(startAt);
@@ -267,6 +336,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const teardownMic = useCallback(() => {
     pendingStreamEndRef.current = false;
     activeDeviceIdRef.current = undefined;
+    speechFrameCountRef.current = 0;
     if (workletNodeRef.current) {
       try {
         workletNodeRef.current.port.onmessage = null;
@@ -294,11 +364,23 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     setMicActive(false);
   }, []);
 
+  const markLearnerActed = useCallback(() => {
+    if (isOpeningTurnRef.current) {
+      isOpeningTurnRef.current = false;
+      setIsOpeningTurn(false);
+      assistantTurnBufRef.current = "";
+      setLiveAssistantText("");
+    }
+    userActedSinceLastReplyRef.current = true;
+  }, []);
+
   const stopMic = useCallback(
     (notifyStreamEnd = true) => {
       setMicActive(false);
       setAudioLevel(0);
+      speechFrameCountRef.current = 0;
       if (notifyStreamEnd) {
+        markLearnerActed();
         setAwaitingReply(true);
       }
 
@@ -315,7 +397,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
       }
     },
-    []
+    [markLearnerActed]
   );
 
   const startMic = useCallback(
@@ -324,6 +406,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       setError(null);
       setAwaitingReply(false);
+      speechFrameCountRef.current = 0;
 
       // Fast path: reuse warm mic pipeline with 0ms startup latency when device has not changed.
       if (
@@ -378,9 +461,25 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         workletNodeRef.current = worklet;
 
         worklet.port.onmessage = (event: MessageEvent<{ pcm?: ArrayBuffer; level: number; flushed?: boolean }>) => {
-          setAudioLevel(event.data.level);
+          const level = event.data.level;
+          setAudioLevel(level);
           const socket = wsRef.current;
-          if (event.data.pcm && socket && socket.readyState === WebSocket.OPEN) {
+
+          const inEchoGuard = speakingRef.current || Date.now() < echoBlackoutUntilRef.current;
+          const allowPcmPacket = Boolean(event.data.flushed) || !inEchoGuard || level >= BARGE_IN_LEVEL_THRESHOLD;
+
+          if (!inEchoGuard && level >= SPEECH_LEVEL_THRESHOLD) {
+            speechFrameCountRef.current += 1;
+            if (speechFrameCountRef.current >= 2) {
+              markLearnerActed();
+            }
+          } else if (inEchoGuard && level >= BARGE_IN_LEVEL_THRESHOLD) {
+            markLearnerActed();
+          } else {
+            speechFrameCountRef.current = 0;
+          }
+
+          if (allowPcmPacket && event.data.pcm && socket && socket.readyState === WebSocket.OPEN) {
             const b64 = bytesToBase64(new Uint8Array(event.data.pcm));
             socket.send(
               JSON.stringify({
@@ -411,7 +510,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         return false;
       }
     },
-    [teardownMic]
+    [markLearnerActed, teardownMic]
   );
 
   const sendText = useCallback(
@@ -419,28 +518,33 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       const cleaned = text.trim();
       const ws = wsRef.current;
       if (!cleaned || !ws || ws.readyState !== WebSocket.OPEN) return;
-      clearPlayback();
+      clearPlayback(false);
+      markLearnerActed();
       userTurnBufRef.current = cleaned;
       setLiveUserText(cleaned);
       setAwaitingReply(true);
       ws.send(JSON.stringify({ realtimeInput: { text: cleaned } }));
     },
-    [clearPlayback]
+    [clearPlayback, markLearnerActed]
   );
 
   const setMuted = useCallback(
     (next: boolean) => {
       mutedRef.current = next;
       setMutedState(next);
-      if (next) clearPlayback();
+      if (next) clearPlayback(false);
     },
     [clearPlayback]
   );
 
+  const interrupt = useCallback(() => {
+    clearPlayback(false);
+  }, [clearPlayback]);
+
   const disconnect = useCallback(() => {
     connectSeqRef.current += 1;
     teardownMic();
-    clearPlayback();
+    clearPlayback(true);
     if (playCtxRef.current) {
       void playCtxRef.current.close().catch(() => {});
       playCtxRef.current = null;
@@ -460,6 +564,12 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     }
     userTurnBufRef.current = "";
     assistantTurnBufRef.current = "";
+    isOpeningTurnRef.current = false;
+    userActedSinceLastReplyRef.current = false;
+    echoBlackoutUntilRef.current = 0;
+    resumeHandleRef.current = null;
+    rotatingRef.current = false;
+    setIsOpeningTurn(false);
     setLiveUserText("");
     setLiveAssistantText("");
     setAwaitingReply(false);
@@ -473,9 +583,13 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       if (typeof window === "undefined" || typeof WebSocket === "undefined") return false;
 
       const seq = connectSeqRef.current;
+      const openingPrompt = liveToken.openingPrompt.trim();
+      const hasOpening = openingPrompt.length > 0;
       setConnecting(true);
       setError(null);
-      isOpeningTurnRef.current = true;
+      isOpeningTurnRef.current = hasOpening;
+      setIsOpeningTurn(hasOpening);
+      userActedSinceLastReplyRef.current = false;
       userTurnBufRef.current = "";
       assistantTurnBufRef.current = "";
       setLiveUserText("");
@@ -522,6 +636,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
           let msg: {
             setupComplete?: unknown;
+            sessionResumptionUpdate?: { newHandle?: string; resumable?: boolean };
+            goAway?: { timeLeft?: string };
             serverContent?: {
               modelTurn?: { parts?: Array<{ inlineData?: { mimeType?: string; data?: string }; text?: string }> };
               inputTranscription?: { text?: string };
@@ -540,18 +656,32 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
 
           if (msg.setupComplete !== undefined) {
+            rotatingRef.current = false;
             setConnected(true);
             finishConnect(true);
-            setAwaitingReply(true);
-            ws.send(
-              JSON.stringify({
-                clientContent: {
-                  turns: [{ role: "user", parts: [{ text: liveToken.openingPrompt }] }],
-                  turnComplete: true,
-                },
-              })
-            );
+            if (hasOpening) {
+              setAwaitingReply(true);
+              ws.send(
+                JSON.stringify({
+                  clientContent: {
+                    turns: [{ role: "user", parts: [{ text: openingPrompt }] }],
+                    turnComplete: true,
+                  },
+                })
+              );
+            } else {
+              setAwaitingReply(false);
+            }
             return;
+          }
+
+          if (msg.sessionResumptionUpdate?.newHandle && msg.sessionResumptionUpdate.resumable !== false) {
+            resumeHandleRef.current = msg.sessionResumptionUpdate.newHandle;
+          }
+
+          if (msg.goAway !== undefined && resumeHandleRef.current && !rotatingRef.current) {
+            rotatingRef.current = true;
+            onSessionRotateRef.current?.(resumeHandleRef.current);
           }
 
           if (msg.toolCall?.functionCalls?.length) {
@@ -573,11 +703,22 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           if (!content) return;
 
           if (content.interrupted) {
-            clearPlayback();
+            clearPlayback(false);
             setAwaitingReply(false);
           }
 
-          if (content.modelTurn?.parts) {
+          if (content.inputTranscription?.text) {
+            if (content.inputTranscription.text.trim()) {
+              markLearnerActed();
+            }
+            userTurnBufRef.current = appendTranscriptPiece(userTurnBufRef.current, content.inputTranscription.text);
+            setLiveUserText(userTurnBufRef.current.trim());
+          }
+
+          // Block unsolicited proactive audio/text after the opening turn if the learner has not spoken or typed.
+          const allowAssistantOutput = isOpeningTurnRef.current || userActedSinceLastReplyRef.current;
+
+          if (content.modelTurn?.parts && allowAssistantOutput) {
             for (const part of content.modelTurn.parts) {
               if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
                 setAwaitingReply(false);
@@ -586,12 +727,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             }
           }
 
-          if (content.inputTranscription?.text) {
-            userTurnBufRef.current = appendTranscriptPiece(userTurnBufRef.current, content.inputTranscription.text);
-            setLiveUserText(userTurnBufRef.current.trim());
-          }
-
-          if (content.outputTranscription?.text) {
+          if (content.outputTranscription?.text && allowAssistantOutput) {
             setAwaitingReply(false);
             assistantTurnBufRef.current = appendTranscriptPiece(
               assistantTurnBufRef.current,
@@ -607,6 +743,14 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
             if (isOpeningTurnRef.current) {
               isOpeningTurnRef.current = false;
+              setIsOpeningTurn(false);
+              userActedSinceLastReplyRef.current = false;
+              assistantTurnBufRef.current = "";
+              setLiveAssistantText("");
+              return;
+            }
+
+            if (!allowAssistantOutput) {
               assistantTurnBufRef.current = "";
               setLiveAssistantText("");
               return;
@@ -616,6 +760,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             if (assistantFinal) {
               userTurnBufRef.current = "";
               assistantTurnBufRef.current = "";
+              userActedSinceLastReplyRef.current = false;
               setLiveUserText("");
               setLiveAssistantText("");
               onTurnCompleteRef.current?.({ userText: userFinal, assistantText: assistantFinal });
@@ -633,7 +778,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         ws.onclose = (ev) => {
           if (connectSeqRef.current !== seq) return;
           teardownMic();
-          clearPlayback();
+          clearPlayback(true);
           setAwaitingReply(false);
           setConnected(false);
           if (!settled) {
@@ -644,28 +789,51 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         };
       });
     },
-    [clearPlayback, disconnect, schedulePcm24k, teardownMic]
+    [clearPlayback, disconnect, markLearnerActed, schedulePcm24k, teardownMic]
   );
 
   useEffect(() => disconnect, [disconnect]);
 
-  return {
-    connected,
-    connecting,
-    micActive,
-    awaitingReply,
-    speaking,
-    muted,
-    audioLevel,
-    liveUserText,
-    liveAssistantText,
-    error,
-    connect,
-    disconnect,
-    startMic,
-    stopMic,
-    sendText,
-    setMuted,
-    interrupt: clearPlayback,
-  };
+  return useMemo(
+    () => ({
+      connected,
+      connecting,
+      micActive,
+      awaitingReply,
+      speaking,
+      isOpeningTurn,
+      muted,
+      audioLevel,
+      liveUserText,
+      liveAssistantText,
+      error,
+      connect,
+      disconnect,
+      startMic,
+      stopMic,
+      sendText,
+      setMuted,
+      interrupt,
+    }),
+    [
+      audioLevel,
+      awaitingReply,
+      connect,
+      connected,
+      connecting,
+      disconnect,
+      error,
+      interrupt,
+      isOpeningTurn,
+      liveAssistantText,
+      liveUserText,
+      micActive,
+      muted,
+      sendText,
+      setMuted,
+      speaking,
+      startMic,
+      stopMic,
+    ]
+  );
 }

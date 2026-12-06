@@ -311,8 +311,24 @@ describe("Voice AI API", () => {
         voiceName: "Puck",
       });
       expect(tokenRes.body.data.wsUrl).toContain("BidiGenerateContentConstrained");
+      expect(tokenRes.body.data.openingPrompt.length).toBeGreaterThan(0);
       expect(JSON.stringify(tokenRes.body)).not.toContain("secret-live-gemini-key-9999");
       expect(JSON.stringify(tokenRes.body)).not.toContain("SECRET-VOICE-RUBRIC-4455");
+
+      // Resumed live token omits openingPrompt so GoAway rotation does not re-greet
+      fetchMock.mockResolvedValueOnce(
+        jsonResp(200, { name: "auth_tokens/mock-ephemeral-token-resumed" })
+      );
+      const resumeRes = await authed(
+        request(app)
+          .post(`/api/v1/voice/sessions/${liveSessionId}/live-token`)
+          .send({ voiceName: "Puck", resumeHandle: "resume-handle-abc123" })
+      );
+      expect(resumeRes.status).toBe(200);
+      expect(resumeRes.body.data.openingPrompt).toBe("");
+      const lastFetchInit = fetchMock.mock.calls.at(-1)?.[1] as { body?: string } | undefined;
+      expect(lastFetchInit?.body).toContain('"handle":"resume-handle-abc123"');
+      expect(lastFetchInit?.body).toContain('"contextWindowCompression"');
 
       // Sync finalized live turns and board update into DB
       const syncRes = await authed(

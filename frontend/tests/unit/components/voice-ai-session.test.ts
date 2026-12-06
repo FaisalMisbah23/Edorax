@@ -199,6 +199,33 @@ describe("VoiceAiSession", () => {
     });
     expect(thinkingLiveHtml).toContain("Thinking...");
     expect(thinkingLiveHtml).toContain("Formulating reply...");
+
+    // During opening greeting playback, suppress the duplicate incoming bubble so greeting appears once.
+    const openingLiveHtml = renderSession({
+      session: makeSession(),
+      live: {
+        connected: true,
+        connecting: false,
+        micActive: false,
+        awaitingReply: false,
+        speaking: true,
+        isOpeningTurn: true,
+        muted: false,
+        audioLevel: 0,
+        liveUserText: "",
+        liveAssistantText: "Hi, what do you already know about load balancers?",
+        error: null,
+        onStartMic: async () => true,
+        onStopMic: noop,
+        onSendText: noop,
+        onSetMuted: noop,
+        onInterrupt: noop,
+      },
+    });
+    expect(openingLiveHtml).not.toContain('data-testid="voice-live-assistant"');
+    expect(openingLiveHtml).toContain("Speaking");
+    const greetingMatches = openingLiveHtml.match(/Hi, what do you already know about load balancers\?/g) ?? [];
+    expect(greetingMatches).toHaveLength(1);
   });
 });
 

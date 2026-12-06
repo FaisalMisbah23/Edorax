@@ -102,16 +102,23 @@ export function buildVoiceSystemPrompt(ctx: VoicePromptContext): string {
 }
 
 const LIVE_BOARD_TOOL_INSTRUCTION =
-  "When a visual helps the learner follow along, call the update_board tool asynchronously while continuing to speak naturally. Never read JSON or tool names out loud.";
+  "Whenever you introduce a new concept, architecture flow, command, code example, or trade-off, call the update_board tool asynchronously once with a crisp diagram, code, terminal, or 3-bullet notes summary so the board stays in sync with your explanation. Never read JSON or tool names out loud.";
 
 const LIVE_ACCENT_INSTRUCTION =
-  "The learner may speak English with a South Asian, Pakistani, Indian, or non-native accent, or occasionally mix in Urdu or Hindi phrases. Understand them naturally in context, never comment on their accent, and reply warmly in clear, concise English (2 to 4 short sentences).";
+  "The learner may speak English with a South Asian, Pakistani, Indian, or non-native accent, or occasionally mix in Urdu or Hindi phrases. Understand them naturally in context, never comment on their accent, and reply warmly in clear everyday English.";
+
+const LIVE_TURN_TAKING_RULES = [
+  "Strict turn-taking: keep each spoken reply to 2 to 3 short sentences (under 55 words).",
+  "When you ask ONE question, STOP speaking immediately and wait silently for the learner to speak or type.",
+  "NEVER answer your own question, NEVER continue to the next concept on your own, NEVER simulate the learner's response, and NEVER say 'Great' or 'Correct' unless the learner actually responded first.",
+];
 
 export function buildVoiceLiveSystemPrompt(ctx: VoicePromptContext): string {
   const meta = VOICE_MODE_META[ctx.mode];
   const lines = [
     ...MODE_INSTRUCTIONS[ctx.mode],
     ...SPOKEN_STYLE_RULES.map((rule) => `- ${rule}`),
+    ...LIVE_TURN_TAKING_RULES.map((rule) => `- ${rule}`),
     `- ${LIVE_ACCENT_INSTRUCTION}`,
     ...(meta.supportsBoard ? [`- ${LIVE_BOARD_TOOL_INSTRUCTION}`] : []),
     "",

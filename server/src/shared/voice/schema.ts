@@ -101,6 +101,7 @@ export type VoiceLiveVoiceName = (typeof VOICE_LIVE_VOICES)[number];
 
 export const VoiceLiveTokenInputSchema = z.object({
   voiceName: z.enum(VOICE_LIVE_VOICES).optional(),
+  resumeHandle: z.string().trim().min(1).max(512).optional(),
 });
 export type VoiceLiveTokenInput = z.infer<typeof VoiceLiveTokenInputSchema>;
 

@@ -198,13 +198,17 @@ export async function transcribeVoiceAudio(blob: Blob, contextHint?: string): Pr
 
 export async function requestVoiceLiveToken(
   sessionId: string,
-  voiceName?: VoiceLiveVoiceName
+  voiceName?: VoiceLiveVoiceName,
+  resumeHandle?: string
 ): Promise<VoiceLiveTokenResponse> {
   return apiFetch<VoiceLiveTokenResponse>(
     `/api/v1/voice/sessions/${encodeURIComponent(sessionId)}/live-token`,
     {
       method: "POST",
-      json: voiceName ? { voiceName } : {},
+      json: {
+        ...(voiceName ? { voiceName } : {}),
+        ...(resumeHandle ? { resumeHandle } : {}),
+      },
     }
   );
 }
