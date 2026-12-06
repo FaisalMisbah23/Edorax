@@ -11,7 +11,9 @@ import { formatPriceCents } from "@/lib/format-price";
 import { CourseCover } from "@/components/learn/course-cover";
 import { Dot } from "@/components/brand/dot";
 import { buttonVariants } from "@/components/ui/button";
+import { PendingSubmitButton } from "@/components/ui/pending-submit-button";
 import { Badge } from "@/components/ui/badge";
+import { selfEnrollInCourseAction } from "@/server/actions/enroll";
 import { cn } from "@/lib/utils";
 import { helpUiCopy } from "@/shared/lib/help-ui-copy";
 
@@ -155,7 +157,6 @@ export function StarterOnboarding({
             ]
               .filter(Boolean)
               .join(" · ");
-            const startHref = isFree ? `/enroll/${course.slug}` : `/catalog/${course.slug}`;
 
             return (
               <li key={course.id}>
@@ -185,13 +186,29 @@ export function StarterOnboarding({
                       <div className="flex-1" />
                     )}
                     <div className="mt-5 flex items-center gap-2">
-                      <Link
-                        href={startHref}
-                        className={cn(buttonVariants({ size: "lg" }), "min-h-11 flex-1 justify-center")}
-                      >
-                        {isFree ? "Start lesson 1" : "See course"}
-                        <ArrowRight className="size-4" aria-hidden />
-                      </Link>
+                      {isFree ? (
+                        <form action={selfEnrollInCourseAction} className="flex-1">
+                          <input type="hidden" name="courseId" value={course.id} />
+                          <input type="hidden" name="courseSlug" value={course.slug} />
+                          <input type="hidden" name="returnTo" value={`/courses/${course.slug}?start=1`} />
+                          <PendingSubmitButton
+                            size="lg"
+                            pendingLabel="Starting…"
+                            className="min-h-11 w-full justify-center"
+                          >
+                            Start lesson 1
+                            <ArrowRight className="size-4" aria-hidden />
+                          </PendingSubmitButton>
+                        </form>
+                      ) : (
+                        <Link
+                          href={`/catalog/${course.slug}`}
+                          className={cn(buttonVariants({ size: "lg" }), "min-h-11 flex-1 justify-center")}
+                        >
+                          See course
+                          <ArrowRight className="size-4" aria-hidden />
+                        </Link>
+                      )}
                       {isFree ? (
                         <Link
                           href={`/catalog/${course.slug}`}

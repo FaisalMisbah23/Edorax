@@ -4,6 +4,7 @@ import { ENROLLMENT_ERROR_CODES, type CatalogCourseDetail, type SelfEnrollResult
 import { getSessionUser } from "@/server/auth/guards";
 import { ApiError } from "@/lib/api-client";
 import { serverApiFetch } from "@/lib/api-server";
+import { isPrefetchRequest } from "@/lib/is-prefetch-request";
 import {
   PENDING_ENGAGEMENT_COOKIE,
   PENDING_ENGAGEMENT_MAX_AGE_SECONDS,
@@ -12,7 +13,11 @@ import {
 
 // One link from a public course page into the course: sign-up and sign-in return here, the learner
 // is enrolled, and the first lesson opens. Paid courses go to checkout instead.
-export async function GET(_request: Request, { params }: { params: Promise<{ courseSlug: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ courseSlug: string }> }) {
+  // Never create an enrollment for Next.js <Link> prefetches, browser prerenders, or link previews.
+  if (isPrefetchRequest(request)) {
+    return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  }
   const { courseSlug } = await params;
   const here = `/enroll/${encodeURIComponent(courseSlug)}`;
   const user = await getSessionUser();
