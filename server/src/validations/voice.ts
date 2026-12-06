@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   StartVoiceSessionSchema,
   VoiceModeSchema,
+  VoiceTranscribeInputSchema,
   VoiceTtsInputSchema,
   VoiceTurnInputSchema,
 } from "../shared/voice/schema.js";
@@ -20,5 +21,6 @@ export const listVoiceSessionsQuery = z.object({
 export const startVoiceSessionBody = StartVoiceSessionSchema;
 export const voiceTurnBody = VoiceTurnInputSchema;
 export const voiceTtsBody = VoiceTtsInputSchema;
+export const voiceTranscribeBody = VoiceTranscribeInputSchema;
 
 export type ListVoiceSessionsQuery = z.infer<typeof listVoiceSessionsQuery>;

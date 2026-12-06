@@ -8,6 +8,7 @@ import {
   listVoiceSessionsQuery,
   startVoiceSessionBody,
   voiceSessionParams,
+  voiceTranscribeBody,
   voiceTtsBody,
   voiceTurnBody,
 } from "../../validations/voice.js";
@@ -62,6 +63,17 @@ router.post(
     message: "Too many speech synthesis requests. Please wait a moment.",
   }),
   voice.synthesizeTts
+);
+router.post(
+  "/transcribe",
+  ...learner,
+  validateBody(voiceTranscribeBody),
+  userRateLimit({
+    scope: "voice-transcribe",
+    max: 30,
+    message: "Too many voice recordings sent. Please wait a moment.",
+  }),
+  voice.transcribeAudio
 );
 
 export default router;

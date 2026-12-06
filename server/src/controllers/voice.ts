@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import type { StartVoiceSessionInput, VoiceTtsInput, VoiceTurnInput } from "../shared/voice/schema.js";
+import type { StartVoiceSessionInput, VoiceTranscribeInput, VoiceTtsInput, VoiceTurnInput } from "../shared/voice/schema.js";
 import {
   abandonVoiceSession,
   finishVoiceSession,
@@ -9,6 +9,7 @@ import {
   startVoiceSession,
   submitVoiceTurn,
 } from "../services/ai/voice/service.js";
+import { transcribeVoiceAudio } from "../services/ai/voice/stt.js";
 import { synthesizeVoiceSpeech } from "../services/ai/voice/tts.js";
 import { normalizeError, publicMessage } from "../middlewares/error-handler.js";
 import { created, ok } from "../utils/responses.js";
@@ -94,4 +95,11 @@ export async function synthesizeTts(req: Request, res: Response) {
   res.setHeader("Content-Type", contentType);
   res.setHeader("Cache-Control", "private, no-store");
   res.send(audio);
+}
+
+// POST /api/v1/voice/transcribe
+export async function transcribeAudio(req: Request, res: Response) {
+  const body = req.body as VoiceTranscribeInput;
+  const result = await transcribeVoiceAudio(req.user!.id, body);
+  ok(res, result);
 }

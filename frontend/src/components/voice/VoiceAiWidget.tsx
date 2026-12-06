@@ -10,6 +10,7 @@ import {
   getVoiceStatus,
   startVoiceSession,
   streamVoiceTurn,
+  transcribeVoiceAudio,
 } from "@/lib/voice-client";
 import {
   VoiceAiSession,
@@ -257,6 +258,7 @@ function VoiceAiWidgetInner({
       onFinish={handleFinish}
       onRestart={handleRestart}
       fetchTtsAudio={status?.ttsAvailable ? fetchVoiceTtsAudio : undefined}
+      transcribeAudio={status?.sttAvailable ? transcribeVoiceAudio : undefined}
       initialBoard={initialBoard}
       settingsHref="/settings"
       className={className}

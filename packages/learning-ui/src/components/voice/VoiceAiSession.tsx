@@ -20,7 +20,7 @@ import { Button } from "../ui/button";
 import { VOICE_MODE_META, type VoiceMode } from "../../shared/voice/modes";
 import { VOICE_LIMITS, type VoiceBoard as VoiceBoardData } from "../../shared/voice/schema";
 import type { VoiceSessionView, VoiceStatusResponse } from "../../shared/voice/api";
-import { useVoiceInput } from "../../lib/use-voice-input";
+import { useVoiceInput, type VoiceAudioTranscriber } from "../../lib/use-voice-input";
 import { useVoiceSpeaker, type VoiceTtsFetcher } from "../../lib/use-voice-speaker";
 import { cn } from "../../lib/utils";
 import { VoiceBoard } from "./VoiceBoard";
@@ -49,6 +49,7 @@ export type VoiceAiSessionProps = {
   onFinish: () => void | Promise<void>;
   onRestart: () => void;
   fetchTtsAudio?: VoiceTtsFetcher;
+  transcribeAudio?: VoiceAudioTranscriber;
   initialBoard?: VoiceBoardData | null;
   settingsHref?: string;
   className?: string;
@@ -78,6 +79,7 @@ export function VoiceAiSession({
   onFinish,
   onRestart,
   fetchTtsAudio,
+  transcribeAudio,
   initialBoard = null,
   settingsHref = "/settings",
   className,
@@ -118,6 +120,7 @@ export function VoiceAiSession({
 
   const voiceInput = useVoiceInput({
     handsFree,
+    transcribeAudio,
     onFinalCommit: (committed) => {
       void submitMessage(committed);
     },
@@ -156,7 +159,7 @@ export function VoiceAiSession({
     if (!session || session.status !== "ACTIVE") {
       speaker.stop();
       if (voiceInput.listening) {
-        voiceInput.stop();
+        voiceInput.cancel();
       }
     }
   }, [session, speaker, voiceInput]);
@@ -185,10 +188,10 @@ export function VoiceAiSession({
 
   const captionText = streamingText?.trim() || latestAssistant || meta.openingFallback;
 
-  const handleMicToggle = () => {
-    if (!session || session.status !== "ACTIVE" || session.limitReached) return;
+  const handleMicToggle = async () => {
+    if (!session || session.status !== "ACTIVE" || session.limitReached || voiceInput.transcribing) return;
     if (voiceInput.listening) {
-      const spoken = voiceInput.stop();
+      const spoken = await voiceInput.stop();
       voiceInput.clear();
       if (spoken) {
         void submitMessage(spoken);
@@ -204,7 +207,7 @@ export function VoiceAiSession({
       textInputRef.current?.focus();
       return;
     }
-    voiceInput.start();
+    await voiceInput.start();
   };
 
   const handleInterrupt = () => {
@@ -222,7 +225,7 @@ export function VoiceAiSession({
 
   const handleRestart = () => {
     speaker.stop();
-    voiceInput.stop();
+    voiceInput.cancel();
     voiceInput.clear();
     setDraft("");
     setTranscriptOpen(false);
@@ -361,15 +364,18 @@ export function VoiceAiSession({
 
   // 3. Active session UI.
   const orbActive = voiceInput.listening || speaker.speaking;
+  const working = busy || voiceInput.transcribing;
   const statusLabel = voiceInput.listening
     ? "Listening..."
-    : busy
-      ? "Thinking..."
-      : speaker.speaking
-        ? "Speaking..."
-        : session.limitReached
-          ? "Turn limit reached"
-          : "Your turn";
+    : voiceInput.transcribing
+      ? "Transcribing..."
+      : busy
+        ? "Thinking..."
+        : speaker.speaking
+          ? "Speaking..."
+          : session.limitReached
+            ? "Turn limit reached"
+            : "Your turn";
 
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
 
@@ -421,7 +427,7 @@ export function VoiceAiSession({
               )}
               aria-hidden
             >
-              {busy ? (
+              {working ? (
                 <Loader2 className={cn("motion-safe:animate-spin", compact ? "size-7" : "size-8")} />
               ) : voiceInput.listening ? (
                 <Mic className={compact ? "size-7" : "size-8"} />
@@ -434,6 +440,22 @@ export function VoiceAiSession({
             <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground" aria-live="polite">
               {statusLabel}
             </span>
+            {voiceInput.listening && voiceInput.usingRecorder ? (
+              <div className="flex flex-col items-center gap-1">
+                <div
+                  className="h-2 w-40 overflow-hidden border border-border bg-secondary"
+                  aria-label="Microphone level"
+                >
+                  <div
+                    className="h-full bg-primary transition-[width] duration-75"
+                    style={{ width: `${Math.max(8, Math.round(voiceInput.audioLevel * 100))}%` }}
+                  />
+                </div>
+                <span className="text-[11px] text-muted-foreground">
+                  {handsFree ? "Speak clearly; pause to send automatically" : "Speak clearly, then tap mic again to send"}
+                </span>
+              </div>
+            ) : null}
           </div>
 
           <div
@@ -472,8 +494,8 @@ export function VoiceAiSession({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              onClick={handleMicToggle}
-              disabled={session.limitReached || (busy && !voiceInput.listening)}
+              onClick={() => void handleMicToggle()}
+              disabled={session.limitReached || voiceInput.transcribing || (busy && !voiceInput.listening)}
               variant={voiceInput.listening ? "destructive" : "default"}
               size="icon"
               aria-label={voiceInput.listening ? "Stop and send voice answer" : "Start speaking"}

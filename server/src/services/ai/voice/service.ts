@@ -47,6 +47,7 @@ import {
   splitSpokenSentences,
   type VoicePromptContext,
 } from "./prompts.js";
+import { isVoiceSttAvailable } from "./stt.js";
 
 export type VoiceServiceDeps = {
   fetchImpl?: typeof fetch;
@@ -249,11 +250,14 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
       available: false,
       source: "none",
       ttsAvailable: false,
+      sttAvailable: false,
       remainingTurns: 0,
       dailyLimit: env.VOICE_AI_DAILY_TURNS_LIMIT,
       maxMinutes: env.VOICE_AI_MAX_MINUTES,
     };
   }
+
+  const sttAvailable = await isVoiceSttAvailable(userId, deps.encryptionKey);
 
   if (byokEncryptionAvailable(deps)) {
     const cred = await prisma.aiCredential.findUnique({ where: { userId }, select: { id: true } });
@@ -262,6 +266,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
         available: true,
         source: "byok",
         ttsAvailable: voiceTtsConfigured,
+        sttAvailable,
         remainingTurns: null,
         dailyLimit: null,
         maxMinutes: env.VOICE_AI_MAX_MINUTES,
@@ -278,6 +283,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
       available: true,
       source: "platform",
       ttsAvailable: voiceTtsConfigured,
+      sttAvailable,
       remainingTurns,
       dailyLimit: env.VOICE_AI_DAILY_TURNS_LIMIT,
       maxMinutes: env.VOICE_AI_MAX_MINUTES,
@@ -288,6 +294,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
     available: false,
     source: "none",
     ttsAvailable: voiceTtsConfigured,
+    sttAvailable,
     remainingTurns: 0,
     dailyLimit: null,
     maxMinutes: env.VOICE_AI_MAX_MINUTES,

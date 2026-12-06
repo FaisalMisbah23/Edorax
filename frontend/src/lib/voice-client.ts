@@ -5,8 +5,9 @@ import type {
   VoiceSessionView,
   VoiceStatusResponse,
   VoiceStreamEvent,
+  VoiceTranscribeResponse,
 } from "@/shared/voice/api";
-import type { StartVoiceSessionInput, VoiceBoard } from "@/shared/voice/schema";
+import { VOICE_STT_MIME_TYPES, type StartVoiceSessionInput, type VoiceBoard } from "@/shared/voice/schema";
 
 export async function getVoiceStatus(): Promise<VoiceStatusResponse> {
   return apiFetch<VoiceStatusResponse>("/api/v1/voice/status");
@@ -155,4 +156,35 @@ export async function fetchVoiceTtsAudio(text: string, signal: AbortSignal): Pro
   } catch {
     return null;
   }
+}
+
+function normalizeAudioMime(raw: string): (typeof VOICE_STT_MIME_TYPES)[number] {
+  const base = raw.split(";")[0]?.trim().toLowerCase() ?? "";
+  if ((VOICE_STT_MIME_TYPES as readonly string[]).includes(base)) {
+    return base as (typeof VOICE_STT_MIME_TYPES)[number];
+  }
+  return "audio/webm";
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const comma = result.indexOf(",");
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read recorded audio."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function transcribeVoiceAudio(blob: Blob): Promise<string> {
+  const audioBase64 = await blobToBase64(blob);
+  const mimeType = normalizeAudioMime(blob.type);
+  const data = await apiFetch<VoiceTranscribeResponse>("/api/v1/voice/transcribe", {
+    method: "POST",
+    json: { audioBase64, mimeType },
+  });
+  return data.text;
 }

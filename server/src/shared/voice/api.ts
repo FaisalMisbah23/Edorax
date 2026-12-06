@@ -7,9 +7,14 @@ export type VoiceStatusResponse = {
   available: boolean;
   source: "byok" | "platform" | "none";
   ttsAvailable: boolean;
+  sttAvailable?: boolean;
   remainingTurns: number | null;
   dailyLimit: number | null;
   maxMinutes: number;
+};
+
+export type VoiceTranscribeResponse = {
+  text: string;
 };
 
 export type VoiceSessionView = {

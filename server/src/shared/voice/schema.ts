@@ -88,6 +88,20 @@ export const VoiceTtsInputSchema = z.object({
 });
 export type VoiceTtsInput = z.infer<typeof VoiceTtsInputSchema>;
 
+export const VOICE_STT_MIME_TYPES = [
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/wav",
+  "audio/mpeg",
+] as const;
+
+export const VoiceTranscribeInputSchema = z.object({
+  audioBase64: z.string().min(16).max(900_000),
+  mimeType: z.enum(VOICE_STT_MIME_TYPES),
+});
+export type VoiceTranscribeInput = z.infer<typeof VoiceTranscribeInputSchema>;
+
 export const VoiceImprovementSchema = z.object({
   point: z.string().trim().min(1).max(240),
   fix: z.string().trim().min(1).max(240),

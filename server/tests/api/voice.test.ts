@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { randomBytes } from "node:crypto";
 import request from "supertest";
 import { createApp } from "../../src/app.js";
+import { env } from "../../src/config/env.js";
 import { prisma } from "../../src/db/prisma.js";
 import { createSession } from "../../src/services/auth/session.js";
 import { VOICE_MODES } from "../../src/shared/voice/modes.js";
@@ -244,5 +245,34 @@ describe("Voice AI API", () => {
     );
     expect(ttsRes.status).toBe(501);
     expect(ttsRes.body.code).toBe("TTS_NOT_CONFIGURED");
+
+    const prevGemini = env.GEMINI_API_KEY;
+    const prevOpenAi = env.OPENAI_API_KEY;
+    try {
+      (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = undefined;
+      (env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = undefined;
+      const sttDisabled = await authed(
+        request(app)
+          .post("/api/v1/voice/transcribe")
+          .send({ audioBase64: Buffer.from("fake-webm-audio-payload").toString("base64"), mimeType: "audio/webm" })
+      );
+      expect(sttDisabled.status).toBe(501);
+      expect(sttDisabled.body.code).toBe("STT_NOT_CONFIGURED");
+
+      (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = "test-gemini-key";
+      fetchMock.mockResolvedValueOnce(
+        jsonResp(200, { candidates: [{ content: { parts: [{ text: "Load balancers split traffic." }] } }] })
+      );
+      const sttOk = await authed(
+        request(app)
+          .post("/api/v1/voice/transcribe")
+          .send({ audioBase64: Buffer.from("fake-webm-audio-payload").toString("base64"), mimeType: "audio/webm" })
+      );
+      expect(sttOk.status).toBe(200);
+      expect(sttOk.body.data).toEqual({ text: "Load balancers split traffic." });
+    } finally {
+      (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = prevGemini;
+      (env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = prevOpenAi;
+    }
   });
 });
