@@ -576,6 +576,26 @@ export function VoiceAiSession({
             >
               <MessageSquareText className="size-5" aria-hidden />
             </Button>
+
+            {voiceInput.usingRecorder && voiceInput.devices.length > 1 ? (
+              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="sr-only">Select microphone</span>
+                <select
+                  aria-label="Microphone device"
+                  value={voiceInput.selectedDeviceId}
+                  onChange={(e) => voiceInput.setSelectedDeviceId(e.target.value)}
+                  disabled={voiceInput.listening || working}
+                  className="min-h-11 max-w-44 truncate border border-border bg-card px-2.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                >
+                  <option value="">Default mic</option>
+                  {voiceInput.devices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
 
           <Button

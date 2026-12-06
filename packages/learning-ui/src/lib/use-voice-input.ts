@@ -9,6 +9,11 @@ type SpeechRecognitionCtor = new () => SpeechRecognition;
 
 export type VoiceAudioTranscriber = (audio: Blob) => Promise<string>;
 
+export type VoiceInputDevice = {
+  deviceId: string;
+  label: string;
+};
+
 function getSpeechRecognition(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
   const w = window as Window & {
@@ -64,18 +69,20 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [devices, setDevices] = useState<VoiceInputDevice[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [finalText, setFinalText] = useState("");
   const [interimText, setInterimText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  // Refs shared across both engines
   const modeRef = useRef<"recorder" | "speech" | null>(null);
   const wantListeningRef = useRef(false);
   const onCommitRef = useRef(onFinalCommit);
   const handsFreeRef = useRef(handsFree);
   const transcribeRef = useRef(transcribeAudio);
+  const selectedDeviceRef = useRef(selectedDeviceId);
 
-  // SpeechRecognition refs (also used as live preview + fallback in recorder mode)
+  // SpeechRecognition refs (used only when server STT is unavailable)
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const baseTextRef = useRef("");
   const finalRef = useRef("");
@@ -97,27 +104,35 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
     onCommitRef.current = onFinalCommit;
     handsFreeRef.current = handsFree;
     transcribeRef.current = transcribeAudio;
-  }, [onFinalCommit, handsFree, transcribeAudio]);
+    selectedDeviceRef.current = selectedDeviceId;
+  }, [onFinalCommit, handsFree, transcribeAudio, selectedDeviceId]);
+
+  const refreshDevices = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const mics = list
+        .filter((d) => d.kind === "audioinput")
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label || `Microphone ${idx + 1}`,
+        }));
+      setDevices(mics);
+    } catch {
+      // Ignore device enumeration errors.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !canRecord) return;
+    void refreshDevices();
+  }, [hydrated, canRecord, refreshDevices]);
 
   const clearTimer = useCallback(() => {
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
     }
-  }, []);
-
-  const stopPreviewRecognition = useCallback((): string => {
-    const recognition = recognitionRef.current;
-    recognitionRef.current = null;
-    if (recognition) {
-      try {
-        recognition.onend = null;
-        recognition.stop();
-      } catch {
-        // Ignore already-stopped recognition errors.
-      }
-    }
-    return [baseTextRef.current, finalRef.current, interimRef.current].filter(Boolean).join(" ").trim();
   }, []);
 
   const cleanupMedia = useCallback(() => {
@@ -148,67 +163,9 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
     setError(null);
   }, [clearTimer]);
 
-  const startLivePreviewSpeech = useCallback(() => {
-    const Ctor = getSpeechRecognition();
-    if (!Ctor) return;
-
-    const spawnPreview = () => {
-      if (!wantListeningRef.current) return;
-      const recognition = new Ctor();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = typeof navigator !== "undefined" ? navigator.language || "en-US" : "en-US";
-
-      recognition.onresult = (event: SpeechRecognitionEvent) => {
-        let sessionFinal = "";
-        let sessionInterim = "";
-        for (let i = 0; i < event.results.length; i += 1) {
-          const result = event.results[i];
-          const piece = result[0]?.transcript ?? "";
-          if (result.isFinal) sessionFinal += piece;
-          else sessionInterim += piece;
-        }
-        finalRef.current = sessionFinal.trim();
-        interimRef.current = sessionInterim.trim();
-        setFinalText([baseTextRef.current, finalRef.current].filter(Boolean).join(" ").trim());
-        setInterimText(interimRef.current);
-      };
-
-      recognition.onerror = () => {
-        // Preview is best-effort; MediaRecorder remains primary.
-      };
-
-      recognition.onend = () => {
-        const carried = [baseTextRef.current, finalRef.current].filter(Boolean).join(" ").trim();
-        if (wantListeningRef.current && modeRef.current === "recorder") {
-          baseTextRef.current = carried;
-          finalRef.current = "";
-          interimRef.current = "";
-          setFinalText(carried);
-          setInterimText("");
-          try {
-            spawnPreview();
-          } catch {
-            // Best-effort live preview only.
-          }
-        }
-      };
-
-      recognitionRef.current = recognition;
-      try {
-        recognition.start();
-      } catch {
-        // Ignore if browser refuses concurrent recognition.
-      }
-    };
-
-    spawnPreview();
-  }, []);
-
   const stopRecorderAndTranscribe = useCallback(
     async (cancelOnly: boolean): Promise<string> => {
       wantListeningRef.current = false;
-      const previewTranscript = stopPreviewRecognition();
       const recorder = recorderRef.current;
       recorderRef.current = null;
       modeRef.current = null;
@@ -216,7 +173,7 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
 
       if (!recorder || recorder.state === "inactive") {
         cleanupMedia();
-        return cancelOnly ? "" : previewTranscript;
+        return "";
       }
 
       const blob = await new Promise<Blob>((resolve) => {
@@ -238,39 +195,30 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
 
       if (cancelOnly) return "";
       if (blob.size < 400 || elapsedMs < 250) {
-        if (previewTranscript) return previewTranscript;
         setError("Recording was too short. Tap the mic, speak your answer, then tap again to send.");
         return "";
       }
-      if (!hadSpeech && !previewTranscript && blob.size < 2000) {
-        setError("No voice was detected on your microphone. Check your system mic input or type below.");
+      if (!hadSpeech && blob.size < 2500) {
+        setError("No voice was detected on this microphone. Try switching microphones or check system input volume.");
         return "";
       }
 
       const transcriber = transcribeRef.current;
-      if (!transcriber) return previewTranscript;
+      if (!transcriber) return "";
 
       setTranscribing(true);
       setError(null);
       try {
-        const serverText = (await transcriber(blob)).trim();
-        const chosen = serverText || previewTranscript;
-        if (!chosen) {
-          setError("Could not recognize clear words from that recording. Speak closer to the mic or type below.");
+        const text = (await transcriber(blob)).trim();
+        if (!text) {
+          setError("Could not hear clear words. Try speaking closer or switching the microphone below.");
           return "";
         }
-        finalRef.current = chosen;
-        setFinalText(chosen);
+        finalRef.current = text;
+        setFinalText(text);
         setInterimText("");
-        return chosen;
+        return text;
       } catch (caught) {
-        // Fall back to live browser transcript if server STT had a transient hiccup.
-        if (previewTranscript) {
-          finalRef.current = previewTranscript;
-          setFinalText(previewTranscript);
-          setInterimText("");
-          return previewTranscript;
-        }
         const msg =
           caught instanceof Error && caught.message
             ? caught.message
@@ -281,7 +229,7 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
         setTranscribing(false);
       }
     },
-    [cleanupMedia, stopPreviewRecognition]
+    [cleanupMedia]
   );
 
   const stopSpeech = useCallback(async (cancelOnly: boolean): Promise<string> => {
@@ -359,19 +307,21 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
   const startRecorder = useCallback(async (): Promise<boolean> => {
     clear();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      // Keep audio clean: AI speaker is already stopped before recording, so disabling
+      // aggressive echoCancellation and noiseSuppression prevents Chrome from clipping speech.
+      const audioConstraints: MediaTrackConstraints = {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: true,
+        channelCount: 1,
+        ...(selectedDeviceRef.current ? { deviceId: { exact: selectedDeviceRef.current } } : {}),
+      };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
       streamRef.current = stream;
+      void refreshDevices();
 
       const mimeType = pickAudioMimeType();
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24_000 })
-        : new MediaRecorder(stream, { audioBitsPerSecond: 24_000 });
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       chunksRef.current = [];
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
@@ -419,7 +369,7 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
             return;
           }
 
-          if (now - recordingStartedAtRef.current >= 60_000) {
+          if (now - recordingStartedAtRef.current >= 45_000) {
             void stopRecorderAndTranscribe(false).then((committed) => {
               if (committed) {
                 clear();
@@ -439,11 +389,9 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
       recorderRef.current = recorder;
       modeRef.current = "recorder";
       wantListeningRef.current = true;
-      recorder.start(250);
+      // Record as one intact WebM/Opus container for highest transcription accuracy.
+      recorder.start();
       setListening(true);
-
-      // Run browser SpeechRecognition in parallel for instant live captions while speaking.
-      startLivePreviewSpeech();
       return true;
     } catch {
       cleanupMedia();
@@ -451,7 +399,7 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
       setListening(false);
       return false;
     }
-  }, [cleanupMedia, clear, silenceMs, startLivePreviewSpeech, stopRecorderAndTranscribe]);
+  }, [cleanupMedia, clear, refreshDevices, silenceMs, stopRecorderAndTranscribe]);
 
   const startSpeech = useCallback((): boolean => {
     const Ctor = getSpeechRecognition();
@@ -580,6 +528,9 @@ export function useVoiceInput(options: UseVoiceInputOptions = {}) {
     transcribing,
     audioLevel,
     usingRecorder: canRecord,
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
     finalText,
     interimText,
     liveTranscript,

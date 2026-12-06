@@ -141,7 +141,7 @@ export async function fetchVoiceTtsAudio(text: string, signal: AbortSignal): Pro
       signal,
       headers: {
         "Content-Type": "application/json",
-        Accept: "audio/mpeg, application/json",
+        Accept: "audio/wav, audio/mpeg, application/json",
       },
       body: JSON.stringify({ text }),
     });

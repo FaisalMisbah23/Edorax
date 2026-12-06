@@ -1,4 +1,4 @@
-import { env, voiceAiPlatformAvailable, voiceTtsConfigured } from "../../../config/env.js";
+import { env, isVoiceTtsConfigured, voiceAiPlatformAvailable } from "../../../config/env.js";
 import { prisma } from "../../../db/prisma.js";
 import type { Prisma, VoiceSession } from "../../../generated/prisma/index.js";
 import type { VoiceSessionView, VoiceStatusResponse, VoiceStreamEvent } from "../../../shared/voice/api.js";
@@ -258,6 +258,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
   }
 
   const sttAvailable = await isVoiceSttAvailable(userId, deps.encryptionKey);
+  const ttsAvailable = isVoiceTtsConfigured();
 
   if (byokEncryptionAvailable(deps)) {
     const cred = await prisma.aiCredential.findUnique({ where: { userId }, select: { id: true } });
@@ -265,7 +266,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
       return {
         available: true,
         source: "byok",
-        ttsAvailable: voiceTtsConfigured,
+        ttsAvailable,
         sttAvailable,
         remainingTurns: null,
         dailyLimit: null,
@@ -282,7 +283,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
     return {
       available: true,
       source: "platform",
-      ttsAvailable: voiceTtsConfigured,
+      ttsAvailable,
       sttAvailable,
       remainingTurns,
       dailyLimit: env.VOICE_AI_DAILY_TURNS_LIMIT,
@@ -293,7 +294,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
   return {
     available: false,
     source: "none",
-    ttsAvailable: voiceTtsConfigured,
+    ttsAvailable,
     sttAvailable,
     remainingTurns: 0,
     dailyLimit: null,

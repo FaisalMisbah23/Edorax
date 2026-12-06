@@ -202,7 +202,9 @@ const schema = z.object({
   VOICE_AI_DAILY_TURNS_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
   VOICE_AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(2_000),
   VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(10),
-  VOICE_TTS_PROVIDER: z.enum(["none", "openai", "elevenlabs"]).default("none"),
+  VOICE_TTS_PROVIDER: z.enum(["none", "gemini", "openai", "elevenlabs"]).default("none"),
+  GEMINI_TTS_MODEL: z.string().trim().min(1).default("gemini-3.8-flash-lite-tts"),
+  GEMINI_TTS_VOICE: z.string().trim().min(1).default("Kore"),
   OPENAI_API_KEY: optionalString,
   OPENAI_TTS_VOICE: z.string().trim().min(1).default("alloy"),
   ELEVENLABS_API_KEY: optionalString,
@@ -360,6 +362,11 @@ export const voiceAiPlatformAvailable =
   env.VOICE_AI_ENABLED && Boolean(env.ANTHROPIC_API_KEY || env.OPENROUTER_API_KEY || env.GEMINI_API_KEY);
 
 /** Optional server-side TTS synthesis; browser SpeechSynthesis is used when unconfigured. */
-export const voiceTtsConfigured =
-  (env.VOICE_TTS_PROVIDER === "openai" && Boolean(env.OPENAI_API_KEY)) ||
-  (env.VOICE_TTS_PROVIDER === "elevenlabs" && Boolean(env.ELEVENLABS_API_KEY));
+export function isVoiceTtsConfigured(): boolean {
+  return (
+    (env.VOICE_TTS_PROVIDER === "gemini" && Boolean(env.GEMINI_API_KEY)) ||
+    (env.VOICE_TTS_PROVIDER === "openai" && Boolean(env.OPENAI_API_KEY)) ||
+    (env.VOICE_TTS_PROVIDER === "elevenlabs" && Boolean(env.ELEVENLABS_API_KEY))
+  );
+}
+export const voiceTtsConfigured = isVoiceTtsConfigured();
