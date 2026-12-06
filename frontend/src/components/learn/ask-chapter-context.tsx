@@ -4,9 +4,10 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { useChapterAsk, type ChapterAsk } from "@/lib/use-chapter-ask";
 import { usePracticeQuiz, type PracticeQuizState } from "@/lib/use-practice-quiz";
 
-export type AskChapterTab = "ask" | "quiz";
+export type AskChapterTab = "ask" | "quiz" | "voice";
 
 type AskChapterValue = {
+  chapterId: string;
   ask: ChapterAsk;
   practiceQuiz: PracticeQuizState;
   tab: AskChapterTab;
@@ -71,8 +72,8 @@ export function AskChapterProvider({
   }, []);
 
   const value = useMemo(
-    () => ({ ask, practiceQuiz, tab, setTab, windowOpen, openWindow, closeWindow, askMentor, takeOpener }),
-    [ask, practiceQuiz, tab, windowOpen, openWindow, closeWindow, askMentor, takeOpener]
+    () => ({ chapterId, ask, practiceQuiz, tab, setTab, windowOpen, openWindow, closeWindow, askMentor, takeOpener }),
+    [chapterId, ask, practiceQuiz, tab, windowOpen, openWindow, closeWindow, askMentor, takeOpener]
   );
   return <AskChapterContext.Provider value={value}>{children}</AskChapterContext.Provider>;
 }

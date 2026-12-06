@@ -1,0 +1,158 @@
+import { ApiError, apiFetch, apiHeaders, fetchApiResponse, parseApiResponse } from "@/lib/api-client";
+import type {
+  VoiceSessionListResponse,
+  VoiceSessionResult,
+  VoiceSessionView,
+  VoiceStatusResponse,
+  VoiceStreamEvent,
+} from "@/shared/voice/api";
+import type { StartVoiceSessionInput, VoiceBoard } from "@/shared/voice/schema";
+
+export async function getVoiceStatus(): Promise<VoiceStatusResponse> {
+  return apiFetch<VoiceStatusResponse>("/api/v1/voice/status");
+}
+
+export async function listVoiceSessions(limit = 10): Promise<VoiceSessionView[]> {
+  const data = await apiFetch<VoiceSessionListResponse>(`/api/v1/voice/sessions?limit=${limit}`);
+  return data.sessions;
+}
+
+export async function startVoiceSession(input: StartVoiceSessionInput): Promise<VoiceSessionView> {
+  const data = await apiFetch<VoiceSessionResult>("/api/v1/voice/sessions", {
+    method: "POST",
+    json: input,
+  });
+  return data.session;
+}
+
+export async function getVoiceSession(sessionId: string): Promise<VoiceSessionView> {
+  const data = await apiFetch<VoiceSessionResult>(`/api/v1/voice/sessions/${encodeURIComponent(sessionId)}`);
+  return data.session;
+}
+
+export async function finishVoiceSession(sessionId: string): Promise<VoiceSessionView> {
+  const data = await apiFetch<VoiceSessionResult>(
+    `/api/v1/voice/sessions/${encodeURIComponent(sessionId)}/finish`,
+    { method: "POST" }
+  );
+  return data.session;
+}
+
+export async function abandonVoiceSession(sessionId: string): Promise<VoiceSessionView> {
+  const data = await apiFetch<VoiceSessionResult>(
+    `/api/v1/voice/sessions/${encodeURIComponent(sessionId)}/abandon`,
+    { method: "POST" }
+  );
+  return data.session;
+}
+
+export async function streamVoiceTurn(input: {
+  sessionId: string;
+  text: string;
+  signal?: AbortSignal;
+  onDelta?: (textSoFar: string) => void;
+  onSentence?: (sentence: string) => void;
+  onBoard?: (board: VoiceBoard) => void;
+}): Promise<VoiceSessionView> {
+  const response = await fetchApiResponse(
+    `/api/v1/voice/sessions/${encodeURIComponent(input.sessionId)}/turn`,
+    {
+      method: "POST",
+      signal: input.signal,
+      headers: {
+        ...apiHeaders({ json: true }),
+        Accept: "text/event-stream, application/json",
+      },
+      body: JSON.stringify({ text: input.text, stream: true }),
+    }
+  );
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!response.ok || !contentType.includes("text/event-stream") || !response.body) {
+    const data = await parseApiResponse<VoiceSessionResult>(response);
+    return data.session;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let accumulated = "";
+  let finalSession: VoiceSessionView | null = null;
+
+  const processFrame = (frame: string) => {
+    const lines = frame.split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload) continue;
+      let event: VoiceStreamEvent;
+      try {
+        event = JSON.parse(payload) as VoiceStreamEvent;
+      } catch {
+        continue;
+      }
+      if (event.type === "delta") {
+        accumulated += event.text;
+        input.onDelta?.(accumulated);
+      } else if (event.type === "sentence") {
+        input.onSentence?.(event.text);
+      } else if (event.type === "board") {
+        input.onBoard?.(event.board);
+      } else if (event.type === "done") {
+        finalSession = event.session;
+      } else if (event.type === "error") {
+        throw new ApiError(event.message, 502, event.code);
+      }
+    }
+  };
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let separatorIndex = buffer.indexOf("\n\n");
+    while (separatorIndex !== -1) {
+      const frame = buffer.slice(0, separatorIndex);
+      buffer = buffer.slice(separatorIndex + 2);
+      processFrame(frame);
+      separatorIndex = buffer.indexOf("\n\n");
+    }
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    processFrame(buffer);
+  }
+
+  if (!finalSession) {
+    throw new Error("Voice reply stopped before finishing. Try sending your turn again.");
+  }
+  return finalSession;
+}
+
+let serverTtsDisabled = false;
+
+export async function fetchVoiceTtsAudio(text: string, signal: AbortSignal): Promise<Blob | null> {
+  if (serverTtsDisabled) return null;
+  try {
+    const response = await fetchApiResponse("/api/v1/voice/tts", {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg, application/json",
+      },
+      body: JSON.stringify({ text }),
+    });
+    if (response.status === 501) {
+      serverTtsDisabled = true;
+      return null;
+    }
+    if (!response.ok) return null;
+    const type = response.headers.get("content-type") ?? "";
+    if (!type.startsWith("audio/")) return null;
+    return await response.blob();
+  } catch {
+    return null;
+  }
+}

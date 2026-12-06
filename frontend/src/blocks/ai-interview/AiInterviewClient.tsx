@@ -3,6 +3,7 @@
 import { ApiError, apiFetch } from "@/lib/api-client";
 import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
 import { playFeedback } from "@/lib/sound-feedback";
+import { fetchVoiceTtsAudio } from "@/lib/voice-client";
 import { AiInterviewClient as SharedAiInterviewClient } from "@buildment/learning-ui/blocks/ai-interview/AiInterviewClient";
 import type { AiInterviewInitialState, AiInterviewSessionResult } from "@/shared/api/ai";
 import type { SanitizedAiInterviewConfig } from "@/shared/blocks/ai-interview/schema";
@@ -27,6 +28,7 @@ export function AiInterviewClient({ id, config, initialState }: {
       }}
       onComplete={notifyChapterProgressChanged}
       onFeedback={playFeedback}
+      fetchTtsAudio={fetchVoiceTtsAudio}
     />
   );
 }

@@ -1127,7 +1127,15 @@
     "./canvas/models/self-check-cards": "./src/canvas/models/self-check-cards.ts",
     "./canvas/primitives/self-check-cards": "./src/canvas/primitives/self-check-cards.tsx",
     "./canvas/models/architecture": "./src/canvas/models/architecture.ts",
-    "./canvas/primitives/architecture": "./src/canvas/primitives/architecture.tsx"
+    "./canvas/primitives/architecture": "./src/canvas/primitives/architecture.tsx",
+    "./components/voice/VoiceAiSession": "./src/components/voice/VoiceAiSession.tsx",
+    "./components/voice/VoiceBoard": "./src/components/voice/VoiceBoard.tsx",
+    "./components/voice/VoiceSummaryCard": "./src/components/voice/VoiceSummaryCard.tsx",
+    "./lib/use-voice-input": "./src/lib/use-voice-input.ts",
+    "./lib/use-voice-speaker": "./src/lib/use-voice-speaker.ts",
+    "./shared/voice/modes": "./src/shared/voice/modes.ts",
+    "./shared/voice/schema": "./src/shared/voice/schema.ts",
+    "./shared/voice/api": "./src/shared/voice/api.ts"
   },
   "files": [
     "src",

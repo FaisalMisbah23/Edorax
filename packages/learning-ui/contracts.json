@@ -23,5 +23,8 @@
   "lib/course-tracks.ts",
   "html-preview/spec.ts",
   "runnable-js/spec.ts",
-  "api/module-versions.ts"
+  "api/module-versions.ts",
+  "voice/modes.ts",
+  "voice/schema.ts",
+  "voice/api.ts"
 ]

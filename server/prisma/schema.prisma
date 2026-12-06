@@ -348,6 +348,7 @@ model User {
   instructorAccessReviews       InstructorAccessRequest[] @relation("InstructorAccessReviewer")
   aiCredential                  AiCredential?
   aiInterviewSessions           AiInterviewSession[]
+  voiceSessions                 VoiceSession[]
   learnerQuestions              LearnerQuestion[]
   platformAiCalls               PlatformAiCall[]
   personalizedPrompts           PersonalizedPrompt[]
@@ -2244,4 +2245,53 @@ model CourseAnnouncement {
 
   @@index([courseId, createdAt])
   @@index([authorId])
+}
+
+enum VoiceSessionMode {
+  SCENARIO
+  INTERVIEW
+  EXERCISE
+  LEARN_NEW
+  RECALL
+}
+
+enum VoiceSessionStatus {
+  ACTIVE
+  FINISHED
+  ABANDONED
+}
+
+/// One voice AI session across scenario, interview, exercise, learn-new, or recall modes.
+/// Raw audio is never persisted. Only the text transcript, optional visual board state,
+/// and structured summary are stored; server-only rubrics stay in Block.config.
+model VoiceSession {
+  id                 String             @id @default(cuid())
+  userId             String
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode               VoiceSessionMode
+  status             VoiceSessionStatus @default(ACTIVE)
+  title              String             @db.VarChar(160)
+  topic              String?            @db.VarChar(120)
+  courseId           String?
+  chapterId          String?
+  blockId            String?
+  /// Non-sensitive context provided at start (e.g. scenario brief). Never stores server-only rubrics.
+  promptContext      String?            @db.Text
+  /// Ordered turns: [{ role: "assistant" | "user", content, at, inputKind, board? }].
+  transcript         Json               @default("[]")
+  /// Latest visual board state (diagram, code, terminal, or notes), when used by the mode.
+  board              Json?
+  /// Validated VoiceSessionSummary, set when the session finishes.
+  summary            Json?
+  turnCount          Int                @default(0)
+  maxTurns           Int                @default(10)
+  maxDurationSeconds Int                @default(600)
+  model              String?            @db.VarChar(120)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  finishedAt         DateTime?
+
+  @@index([userId, mode, status])
+  @@index([userId, chapterId])
+  @@index([userId, blockId])
 }

@@ -191,6 +191,22 @@ const schema = z.object({
   /** Suggested help replies one mentor may ask for per UTC day, and the whole platform. */
   HELP_REPLY_DRAFT_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(60),
   HELP_REPLY_DRAFT_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(50_000).default(500),
+  /**
+   * Reusable Voice AI sessions (scenario, interview, exercise, learn-new, recall).
+   * Uses the learner's saved BYOK key first, or falls back to the platform AI key under daily caps.
+   */
+  VOICE_AI_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  VOICE_AI_DAILY_TURNS_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
+  VOICE_AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(2_000),
+  VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(10),
+  VOICE_TTS_PROVIDER: z.enum(["none", "openai", "elevenlabs"]).default("none"),
+  OPENAI_API_KEY: optionalString,
+  OPENAI_TTS_VOICE: z.string().trim().min(1).default("alloy"),
+  ELEVENLABS_API_KEY: optionalString,
+  ELEVENLABS_VOICE_ID: z.string().trim().min(1).default("S0ypc51SmsvcKXTWvjqJ"),
   /** Optional fine-grained GitHub token, public read only. Without it the API allows 60 calls an hour, about 12 checks. */
   GITHUB_TOKEN: optionalString,
   /** Edorax's LinkedIn company id for Add to profile; without it LinkedIn gets the name "Edorax" as text. */
@@ -338,3 +354,12 @@ export const aiReviewAutoDraftAvailable = env.AI_REVIEW_AUTO_DRAFT && Boolean(en
  * nobody is blocked on a graded short answer. A learner's own key, when saved, is used first.
  */
 export const shortAnswerPlatformKeyAvailable = Boolean(env.ANTHROPIC_API_KEY);
+
+/** Voice AI platform fallback is on when VOICE_AI_ENABLED is true and at least one platform AI key is set. */
+export const voiceAiPlatformAvailable =
+  env.VOICE_AI_ENABLED && Boolean(env.ANTHROPIC_API_KEY || env.OPENROUTER_API_KEY || env.GEMINI_API_KEY);
+
+/** Optional server-side TTS synthesis; browser SpeechSynthesis is used when unconfigured. */
+export const voiceTtsConfigured =
+  (env.VOICE_TTS_PROVIDER === "openai" && Boolean(env.OPENAI_API_KEY)) ||
+  (env.VOICE_TTS_PROVIDER === "elevenlabs" && Boolean(env.ELEVENLABS_API_KEY));
