@@ -93,6 +93,7 @@ export function VoiceAiSession({
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [boardVisible, setBoardVisible] = useState(true);
   const [draft, setDraft] = useState("");
+  const [pendingUserText, setPendingUserText] = useState<string | null>(null);
   const [elapsedTick, setElapsedTick] = useState(0);
 
   const streamedCurrentTurnRef = useRef(false);
@@ -107,13 +108,18 @@ export function VoiceAiSession({
       if (!cleaned || busy || !session || session.status !== "ACTIVE" || session.limitReached) return;
       speaker.stop();
       streamedCurrentTurnRef.current = false;
+      setPendingUserText(cleaned);
       setDraft("");
-      await onSendTurn(cleaned, {
-        onSentence: (sentence) => {
-          streamedCurrentTurnRef.current = true;
-          speaker.enqueue(sentence);
-        },
-      });
+      try {
+        await onSendTurn(cleaned, {
+          onSentence: (sentence) => {
+            streamedCurrentTurnRef.current = true;
+            speaker.enqueue(sentence);
+          },
+        });
+      } finally {
+        setPendingUserText(null);
+      }
     },
     [busy, onSendTurn, session, speaker]
   );
@@ -466,10 +472,10 @@ export function VoiceAiSession({
             {captionText}
           </div>
 
-          {voiceInput.liveTranscript ? (
+          {voiceInput.liveTranscript || pendingUserText ? (
             <div className="w-full max-w-xl border border-primary bg-secondary px-3.5 py-2 text-left text-sm text-secondary-foreground">
               <span className="text-xs font-bold uppercase tracking-wider text-primary">You: </span>
-              {voiceInput.liveTranscript}
+              {voiceInput.liveTranscript || pendingUserText}
             </div>
           ) : null}
 

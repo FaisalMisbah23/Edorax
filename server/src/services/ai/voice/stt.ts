@@ -2,18 +2,19 @@ import { env } from "../../../config/env.js";
 import { prisma } from "../../../db/prisma.js";
 import type { VoiceTranscribeInput } from "../../../shared/voice/schema.js";
 import { AppError } from "../../../utils/errors.js";
+import { logger } from "../../../utils/logger.js";
 import { parseEncryptionKey } from "../credential-crypto.js";
 import { loadAiKeyForUse } from "../credentials.js";
 import { DEFAULT_GEMINI_MODEL } from "../openrouter.js";
 
-const STT_TIMEOUT_MS = 20_000;
+const STT_TIMEOUT_MS = 25_000;
 
 const TRANSCRIPTION_PROMPT = [
-  "Transcribe the learner's spoken words accurately into plain text.",
-  "Keep technical terms accurate (such as load balancer, DNS, SQL, cache, API, Redis, Kubernetes, HTTP, database).",
-  "The learner may speak English with any accent or mix in Urdu/Hindi phrases; transcribe English in English and any Urdu/Hindi words in clean Roman script.",
-  "If there is no clear human speech, only silence, or only background noise, output exactly [SILENCE].",
-  "Output ONLY the spoken transcript with no extra commentary or labels.",
+  "Transcribe ONLY the exact words spoken by the human voice in this audio clip into plain text.",
+  "Keep technical and software engineering terms accurate.",
+  "If the speaker uses English or mixes in Urdu/Hindi phrases, transcribe English in English and any Urdu/Hindi words in clean Roman script.",
+  "If there is no clear human speech (only silence, tone, or background noise), output exactly [SILENCE]. Never guess or invent words.",
+  "Output ONLY the transcript text with no extra commentary or labels.",
 ].join(" ");
 
 type SttBackend =
@@ -66,6 +67,26 @@ function cleanTranscript(raw: string): string {
     .trim();
 }
 
+async function fetchWithRetry(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(STT_TIMEOUT_MS) });
+      if (res.status >= 500 && attempt === 0) continue;
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) continue;
+    }
+  }
+  logger.warn({ err: lastErr instanceof Error ? lastErr.message : String(lastErr) }, "[voice-stt] network failure");
+  throw new AppError("Could not reach the speech transcription service. Try again.", 502, "STT_PROVIDER_ERROR");
+}
+
 /**
  * Ephemeral in-memory speech-to-text. Audio bytes are never written to disk,
  * logged, or persisted to the database; only the returned plain text is used.
@@ -88,36 +109,32 @@ export async function transcribeVoiceAudio(
 
   if (backend.kind === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(backend.model)}:generateContent`;
-    let res: Response;
-    try {
-      res = await fetchImpl(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": backend.apiKey,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { text: TRANSCRIPTION_PROMPT },
-                { inline_data: { mime_type: input.mimeType, data: input.audioBase64 } },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0,
-            maxOutputTokens: 300,
+    const res = await fetchWithRetry(fetchImpl, url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": backend.apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: TRANSCRIPTION_PROMPT },
+              { inline_data: { mime_type: input.mimeType, data: input.audioBase64 } },
+            ],
           },
-        }),
-        signal: AbortSignal.timeout(STT_TIMEOUT_MS),
-      });
-    } catch {
-      throw new AppError("Could not reach the speech transcription service. Try again.", 502, "STT_PROVIDER_ERROR");
-    }
+        ],
+        generationConfig: {
+          temperature: 0,
+          // Thinking models (such as Gemini 3.5 Flash Lite) count thinking tokens toward maxOutputTokens.
+          maxOutputTokens: 1024,
+        },
+      }),
+    });
 
     if (!res.ok) {
+      logger.warn({ status: res.status }, "[voice-stt] gemini rejected transcription request");
       throw new AppError("Speech transcription failed. Try speaking again or type your reply.", 502, "STT_PROVIDER_ERROR");
     }
 
@@ -139,19 +156,14 @@ export async function transcribeVoiceAudio(
   form.append("file", new Blob([bytes], { type: input.mimeType }), `clip.${ext}`);
   form.append("model", "whisper-1");
 
-  let res: Response;
-  try {
-    res = await fetchImpl("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${backend.apiKey}` },
-      body: form,
-      signal: AbortSignal.timeout(STT_TIMEOUT_MS),
-    });
-  } catch {
-    throw new AppError("Could not reach the speech transcription service. Try again.", 502, "STT_PROVIDER_ERROR");
-  }
+  const res = await fetchWithRetry(fetchImpl, "https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${backend.apiKey}` },
+    body: form,
+  });
 
   if (!res.ok) {
+    logger.warn({ status: res.status }, "[voice-stt] openai rejected transcription request");
     throw new AppError("Speech transcription failed. Try speaking again or type your reply.", 502, "STT_PROVIDER_ERROR");
   }
 
