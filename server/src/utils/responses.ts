@@ -1,5 +1,7 @@
 import type { Response } from "express";
 import type { FieldError } from "./errors.js";
+import { CHAPTER_PROGRESS_UPDATED_HEADER } from "../shared/api/chapters.js";
+import { wasChapterProgressUpdated } from "../services/progress/request-sync.js";
 
 // The first-party API (/api/v1) answers with one envelope so every client — web,
 // desktop, scripts — can parse responses the same way.
@@ -11,7 +13,14 @@ import type { FieldError } from "./errors.js";
 export type SuccessBody<T> = { success: true; data: T; message?: string };
 export type ErrorBody = { success: false; message: string; code: string; errors?: FieldError[] };
 
+function attachProgressHeader(res: Response) {
+  if (wasChapterProgressUpdated()) {
+    res.setHeader(CHAPTER_PROGRESS_UPDATED_HEADER, "1");
+  }
+}
+
 export function ok<T>(res: Response, data: T, options: { status?: number; message?: string } = {}) {
+  attachProgressHeader(res);
   const body: SuccessBody<T> = { success: true, data };
   if (options.message) body.message = options.message;
   return res.status(options.status ?? 200).json(body);
@@ -22,6 +31,7 @@ export function created<T>(res: Response, data: T, message?: string) {
 }
 
 export function noContent(res: Response) {
+  attachProgressHeader(res);
   return res.status(204).end();
 }
 

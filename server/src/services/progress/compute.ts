@@ -26,6 +26,7 @@ import { xpKeys } from "../../shared/gamification/xp.js";
 import { gamificationFeatures } from "../gamification/flags.js";
 import { COURSE_COMPLETED_CREDITS, creditKeys, earnCredits } from "../gamification/credits.js";
 import { calculateQuizAssessment } from "./quiz-assessment.js";
+import { markChapterProgressUpdated } from "./request-sync.js";
 
 // Recomputes denormalized rollups after a new Response is written — see
 // docs/04-progress-and-gating.mdx and the append-only-Response invariant in
@@ -179,6 +180,7 @@ export async function recomputeChapterProgress(
   }
 
   await recomputeEnrollmentRollup(tx, enrollmentId, options);
+  markChapterProgressUpdated();
 }
 
 /** Recompute every chapter for one enrollment (mentor repair / demo tooling). */

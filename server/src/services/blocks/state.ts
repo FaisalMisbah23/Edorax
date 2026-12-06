@@ -30,6 +30,7 @@ import type { SessionUser } from "../../types/auth.js";
 import { releaseContainsChapter } from "../courses/releases.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { visibleExplanation } from "../../shared/lib/quiz-feedback.js";
+import { checkpointSatisfied } from "../progress/rules.js";
 
 type Payload = Record<string, unknown> | null;
 
@@ -195,6 +196,12 @@ async function blockStateFor(
               url: typeof payload?.url === "string" ? payload.url : null,
               feedback: submitted.review?.feedback ?? null,
               verdict: submitted.review?.verdict ?? null,
+              checkpointSatisfied: checkpointSatisfied({
+                type: block.type,
+                config: block.config,
+                status: submitted.status,
+                isCorrect: submitted.isCorrect,
+              }),
               ...(llmMode
                 ? {
                     isCorrect: submitted.isCorrect,

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { CheckCircle2, Circle, CircleAlert, Clock3, Loader2, Send } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api-client";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
+import { checkpointAttrs } from "@buildment/learning-ui/components/learn/checkpoint-marker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -226,6 +228,7 @@ export function CapstoneCheckClient({
       await apiFetch(`/api/v1/blocks/${encodeURIComponent(id)}/capstone/send`, { method: "POST", json: { checkId: latest.id } });
       celebrate("small", cardRef.current);
       await refresh();
+      notifyChapterProgressChanged();
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not send it. Try again.");
     } finally {
@@ -235,9 +238,15 @@ export function CapstoneCheckClient({
 
   const earlier = state.checks.slice(1);
   const outOfChecks = state.remainingToday <= 0;
+  const checkpointDone = state.checks.some((check) => check.sentToMentor);
 
   return (
-    <section ref={cardRef} className="not-prose my-6 border bg-card text-card-foreground" aria-labelledby={`capstone-${id}`}>
+    <section
+      ref={cardRef}
+      {...(id.startsWith("preview-") ? {} : checkpointAttrs(id, checkpointDone))}
+      className="not-prose my-6 scroll-mt-24 border bg-card text-card-foreground"
+      aria-labelledby={`capstone-${id}`}
+    >
       <header className="space-y-2 border-b px-4 py-4 sm:px-6">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Capstone check</p>
         <h3 id={`capstone-${id}`} className="font-heading text-lg font-bold leading-snug tracking-tight">{config.title}</h3>

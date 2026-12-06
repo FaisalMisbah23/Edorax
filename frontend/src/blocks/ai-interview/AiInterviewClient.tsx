@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { ApiError, apiFetch } from "@/lib/api-client";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
 import { playFeedback } from "@/lib/sound-feedback";
 import { AiInterviewClient as SharedAiInterviewClient } from "@buildment/learning-ui/blocks/ai-interview/AiInterviewClient";
 import type { AiInterviewInitialState, AiInterviewSessionResult } from "@/shared/api/ai";
@@ -12,9 +12,9 @@ export function AiInterviewClient({ id, config, initialState }: {
   config: SanitizedAiInterviewConfig;
   initialState: AiInterviewInitialState;
 }) {
-  const router = useRouter();
   return (
     <SharedAiInterviewClient
+      id={id}
       config={config}
       initialState={initialState}
       request={async (action, json) => {
@@ -25,7 +25,7 @@ export function AiInterviewClient({ id, config, initialState }: {
           throw error;
         }
       }}
-      onComplete={() => router.refresh()}
+      onComplete={notifyChapterProgressChanged}
       onFeedback={playFeedback}
     />
   );

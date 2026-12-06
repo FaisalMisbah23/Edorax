@@ -88,6 +88,8 @@ export type OpenQuestionBlockState = {
     explanation?: string | null;
     hint?: string | null;
     guidance?: string | null;
+    /** Server truth: whether the latest saved response satisfies this checkpoint gate. */
+    checkpointSatisfied?: boolean;
   } | null;
 };
 

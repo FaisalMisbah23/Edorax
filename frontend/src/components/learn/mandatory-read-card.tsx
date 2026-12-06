@@ -4,6 +4,7 @@ import { useState } from "react";
 import { MustReadCard } from "@buildment/learning-ui/blocks/must-read/MustReadCard";
 import { playFeedback } from "@/lib/sound-feedback";
 import { apiFetch } from "@/lib/api-client";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
 
 type Props = {
   title: string;
@@ -26,7 +27,9 @@ export function MandatoryReadCard({ blockId, initialRead = false, ...props }: Pr
       void apiFetch(`/api/v1/blocks/${encodeURIComponent(blockId)}/respond`, {
         method: "POST",
         json: { complete: true },
-      }).catch(() => undefined);
+      })
+        .then(() => notifyChapterProgressChanged())
+        .catch(() => setRead(false));
     }
   }
   return <MustReadCard {...props} blockId={blockId} read={read} onReadChange={markRead} />;

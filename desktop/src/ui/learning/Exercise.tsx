@@ -117,6 +117,7 @@ export function Exercise({
   if (block.type === 'AI_INTERVIEW')
     return (
       <AiInterviewClient
+        id={id}
         config={block.config}
         initialState={block.initialState}
         request={async (action, payload) => {
@@ -184,7 +185,6 @@ export function Exercise({
         questionTotal={block.group.total}
         onRespond={respond}
         onComplete={onSaved}
-        onAttemptsExhausted={onSaved}
       />
     );
   if (block.type === 'CODE')

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchApiResponse } from "../../../src/lib/api-client";
+import { apiFetch, fetchApiResponse } from "../../../src/lib/api-client";
+import { CHAPTER_PROGRESS_UPDATED_HEADER } from "../../../src/shared/api/chapters";
+import {
+  CHAPTER_PROGRESS_CHANGED_EVENT,
+  LEGACY_REFLECTION_COMPLETE_EVENT,
+  subscribeChapterProgressChanged,
+} from "../../../src/lib/chapter-progress-sync";
 import { safelyRunChapterAction } from "../../../src/components/teach/editor/chapter-action-result";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -47,5 +53,100 @@ describe("API connection failures", () => {
     const action = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce({ ok: true });
     expect(await safelyRunChapterAction(action)).toMatchObject({ ok: false });
     expect(await safelyRunChapterAction(action)).toEqual({ ok: true });
+  });
+});
+
+describe("automatic chapter progress sync", () => {
+  function stubWindowEvents() {
+    const target = new EventTarget();
+    vi.stubGlobal("window", {
+      addEventListener: target.addEventListener.bind(target),
+      removeEventListener: target.removeEventListener.bind(target),
+      dispatchEvent: target.dispatchEvent.bind(target),
+    });
+    return target;
+  }
+
+  it("notifies listeners when any apiFetch response carries the progress header (even for a wrong answer)", async () => {
+    stubWindowEvents();
+    const listener = vi.fn();
+    const unsubscribe = subscribeChapterProgressChanged(listener);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ success: true, data: { isCorrect: false, checkpointSatisfied: true } }), {
+          status: 200,
+          headers: { "content-type": "application/json", [CHAPTER_PROGRESS_UPDATED_HEADER]: "1" },
+        })
+      )
+    );
+
+    const data = await apiFetch<{ isCorrect: boolean; checkpointSatisfied: boolean }>("/api/v1/blocks/b1/respond", {
+      method: "POST",
+      json: { type: "OPEN_QUESTION", text: "wrong answer" },
+    });
+    expect(data).toEqual({ isCorrect: false, checkpointSatisfied: true });
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("notifies listeners on 204 responses that carry the progress header", async () => {
+    stubWindowEvents();
+    const listener = vi.fn();
+    const unsubscribe = subscribeChapterProgressChanged(listener);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(null, {
+          status: 204,
+          headers: { [CHAPTER_PROGRESS_UPDATED_HEADER]: "1" },
+        })
+      )
+    );
+
+    await apiFetch("/api/v1/chapters/ch1/complete", { method: "POST" });
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("does not notify listeners when the progress header is absent or the request fails", async () => {
+    stubWindowEvents();
+    const listener = vi.fn();
+    const unsubscribe = subscribeChapterProgressChanged(listener);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn()
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ success: true, data: { ok: true } }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ success: false, message: "Bad", code: "BAD" }), {
+            status: 400,
+            headers: { "content-type": "application/json", [CHAPTER_PROGRESS_UPDATED_HEADER]: "1" },
+          })
+        )
+    );
+
+    await apiFetch("/api/v1/catalog");
+    await expect(apiFetch("/api/v1/blocks/b1/respond", { method: "POST" })).rejects.toMatchObject({ code: "BAD" });
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("supports both the unified event and the legacy reflection event, and unsubscribes cleanly", () => {
+    const target = stubWindowEvents();
+    const listener = vi.fn();
+    const unsubscribe = subscribeChapterProgressChanged(listener);
+
+    target.dispatchEvent(new CustomEvent(CHAPTER_PROGRESS_CHANGED_EVENT));
+    target.dispatchEvent(new CustomEvent(LEGACY_REFLECTION_COMPLETE_EVENT));
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    target.dispatchEvent(new CustomEvent(CHAPTER_PROGRESS_CHANGED_EVENT));
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

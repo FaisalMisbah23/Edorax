@@ -18,6 +18,7 @@ type RespondResult = {
   score: number | null;
   maxScore: number | null;
   explanation?: string;
+  checkpointSatisfied?: boolean;
 };
 
 export type QuizInitialState = {
@@ -389,7 +390,7 @@ export function QuizClient({
   const optionsLocked =
     (wizardShowingReview && wizardReviewGrade?.isCorrect === true) || result?.isCorrect === true;
   const hasAnswered = result !== null;
-  const settled = hasAnswered && (result.isCorrect === true || config.allowRetry === false);
+  const settled = hasAnswered && (result.checkpointSatisfied === true || result.isCorrect === true || config.allowRetry === false);
   const showWrongOptions = result?.isCorrect === false;
   const showCorrectOptions = result?.isCorrect === true || (wizardShowingReview && revealedCorrectIds.length > 0);
 
