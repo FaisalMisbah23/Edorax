@@ -520,7 +520,7 @@ export function ChapterReaderShell({
               </div>
 
               {heroVideo && readerMode !== "QUIZ" ? (
-                <div className="mx-auto mb-10 w-full max-w-5xl">
+                <div className="mx-auto mb-8 w-full max-w-[40rem]">
                   {heroVideo}
                 </div>
               ) : null}

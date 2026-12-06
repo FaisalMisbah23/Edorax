@@ -882,7 +882,7 @@ export function CoursePreviewShell({
                 </div>
 
                 {heroVideo ? (
-                  <div className="mx-auto mb-10 w-full max-w-5xl">
+                  <div className="mx-auto mb-8 w-full max-w-[40rem]">
                     {heroVideo}
                   </div>
                 ) : null}
