@@ -11,7 +11,7 @@ import { CatalogCourseCard } from "@/components/learn/catalog-course-card";
 import { CatalogCategoryTiles } from "@/components/learn/catalog-category-tiles";
 import { Dot } from "@/components/brand/dot";
 import { CatalogWelcome } from "@/components/learn/catalog-welcome";
-import { parseWelcome, recommendCourses, recommendationReason } from "@/lib/first-run";
+import { FIELD_OPTIONS, LEVEL_OPTIONS, OCCUPATION_OPTIONS, parseWelcome, recommendCourses, recommendationReason } from "@/lib/first-run";
 
 function CourseGrid({ courses }: { courses: CatalogCourseSummary[] }) {
   return (
@@ -88,6 +88,12 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
     if (main) {
       const areaLabel = COURSE_CATEGORY_INFO.find((info) => info.value === area)?.label ?? null;
       const rest = ranked.filter((course) => course.id !== main.id).slice(0, 6);
+      const summaryChips = [
+        OCCUPATION_OPTIONS.find((item) => item.value === answers.occupation)?.label,
+        FIELD_OPTIONS.find((item) => item.value === answers.field)?.label,
+        areaLabel,
+        LEVEL_OPTIONS.find((item) => item.value === answers.level)?.label,
+      ].filter((value): value is string => Boolean(value));
       return (
         <CatalogWelcome
           firstName={user.name?.split(" ")[0] ?? null}
@@ -95,6 +101,7 @@ export default async function CatalogPage({ searchParams }: { searchParams: Prom
           main={main}
           more={rest.length}
           areaLabel={areaLabel}
+          summaryChips={summaryChips}
         >
           <CourseGrid courses={rest} />
         </CatalogWelcome>
