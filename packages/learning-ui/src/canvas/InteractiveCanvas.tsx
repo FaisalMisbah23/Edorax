@@ -19,6 +19,22 @@ import { CommitStory } from "./primitives/commit-story";
 import { PhraseFixer } from "./primitives/phrase-fixer";
 import { BudgetStack } from "./primitives/budget-stack";
 import { SlotCard } from "./primitives/slot-card";
+import { Chart } from "./primitives/chart";
+import { checkChart, chartDataSchema } from "./models/chart";
+import { ScalePicker } from "./primitives/scale-picker";
+import { checkScalePicker, scalePickerDataSchema } from "./models/scale-picker";
+import { GuessReveal } from "./primitives/guess-reveal";
+import { checkGuessReveal, guessRevealDataSchema } from "./models/guess-reveal";
+import { LogExplorer } from "./primitives/log-explorer";
+import { checkLogExplorer, logExplorerDataSchema } from "./models/log-explorer";
+import { CommandExplainer } from "./primitives/command-explainer";
+import { checkCommandExplainer, commandExplainerDataSchema } from "./models/command-explainer";
+import { RolePlay } from "./primitives/role-play";
+import { checkRolePlay, rolePlayDataSchema } from "./models/role-play";
+import { SelfCheckCards } from "./primitives/self-check-cards";
+import { checkSelfCheckCards, selfCheckCardsDataSchema } from "./models/self-check-cards";
+import { Architecture } from "./primitives/architecture";
+import { checkArchitecture, architectureDataSchema } from "./models/architecture";
 import {
   MAX_PORTABLE_VERSION,
   addrDataSchema,
@@ -244,6 +260,62 @@ function PortableCanvas({ renderer, data }: { renderer: unknown; data: unknown }
       const parsed = parsePortable(slotCardDataSchema, data);
       if (!parsed.ok) return reject(parsed.problems);
       return <SlotCard {...(parsed.value as unknown as ComponentProps<typeof SlotCard>)} />;
+    }
+    case "chart": {
+      const parsed = parsePortable(chartDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkChart(parsed.value);
+      if (problems.length) return reject(problems);
+      return <Chart {...parsed.value} />;
+    }
+    case "scale-picker": {
+      const parsed = parsePortable(scalePickerDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkScalePicker(parsed.value);
+      if (problems.length) return reject(problems);
+      return <ScalePicker {...parsed.value} />;
+    }
+    case "guess-reveal": {
+      const parsed = parsePortable(guessRevealDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkGuessReveal(parsed.value);
+      if (problems.length) return reject(problems);
+      return <GuessReveal {...parsed.value} />;
+    }
+    case "log-explorer": {
+      const parsed = parsePortable(logExplorerDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkLogExplorer(parsed.value);
+      if (problems.length) return reject(problems);
+      return <LogExplorer {...parsed.value} />;
+    }
+    case "command-explainer": {
+      const parsed = parsePortable(commandExplainerDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkCommandExplainer(parsed.value);
+      if (problems.length) return reject(problems);
+      return <CommandExplainer {...parsed.value} />;
+    }
+    case "role-play": {
+      const parsed = parsePortable(rolePlayDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkRolePlay(parsed.value);
+      if (problems.length) return reject(problems);
+      return <RolePlay {...parsed.value} />;
+    }
+    case "self-check-cards": {
+      const parsed = parsePortable(selfCheckCardsDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkSelfCheckCards(parsed.value);
+      if (problems.length) return reject(problems);
+      return <SelfCheckCards {...parsed.value} />;
+    }
+    case "architecture": {
+      const parsed = parsePortable(architectureDataSchema, data);
+      if (!parsed.ok) return reject(parsed.problems);
+      const problems = checkArchitecture(parsed.value);
+      if (problems.length) return reject(problems);
+      return <Architecture {...parsed.value} />;
     }
     default:
       return reject([`unknown renderer "${String(renderer)}"`]);

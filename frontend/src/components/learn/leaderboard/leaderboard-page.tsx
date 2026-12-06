@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/app-toast";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { ChevronDown, Trophy } from "lucide-react";
@@ -21,6 +22,7 @@ import { LeaderboardTabs, type HubSelection } from "./leaderboard-tabs";
 import { LeaderboardLeagueCard } from "./leaderboard-league-card";
 import { LeaderboardList } from "./leaderboard-list";
 import { useLeaderboardConfetti } from "./use-leaderboard-confetti";
+import { WeeklyLeagueCelebration } from "./weekly-league-celebration";
 import { formatNumber, formatScore, resetLabel } from "./leaderboard-format";
 
 type CourseOption = { courseId: string; title: string };
@@ -138,17 +140,15 @@ export function LeaderboardPage({
 }) {
   const [selection, setSelection] = useState<HubSelection>(initialSelection);
   const [view, setView] = useState<LeaderboardHubView | null>(initial);
-  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const confettiRef = useLeaderboardConfetti(view);
 
   function run(work: () => Promise<LeaderboardHubView | null>) {
-    setError(null);
     startTransition(async () => {
       try {
         setView(await work());
       } catch {
-        setError("Something went wrong. Please try again.");
+        toast("Something went wrong. Please try again.", "error");
       }
     });
   }
@@ -225,6 +225,7 @@ export function LeaderboardPage({
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8">
+      <WeeklyLeagueCelebration view={view} onLeaderboard />
       {/* Consistent Header with Edorax standards */}
       <header className="border-b border-border pb-7">
         <div className="flex items-start justify-between gap-4">
@@ -401,12 +402,6 @@ export function LeaderboardPage({
             </div>
           </>
         )}
-
-        {error ? (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
       </div>
     </div>
   );

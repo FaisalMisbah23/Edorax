@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AiInterviewInitialState, AiInterviewSessionView } from "../../shared/api/ai";
 import type { SanitizedAiInterviewConfig } from "../../shared/blocks/ai-interview/schema";
+import { fireMiniConfetti } from "../../components/learn/mini-confetti";
+import { checkpointAttrs } from "../../components/learn/checkpoint-marker";
 import { AiInterviewView, type InterviewBusy } from "./AiInterviewView";
 import { friendlyError, type ContextDrafts } from "./interview-model";
 
@@ -10,12 +12,14 @@ import { friendlyError, type ContextDrafts } from "./interview-model";
 // shows comes from the API; the learner's key is never in the browser.
 
 export function AiInterviewClient({
+  id,
   config,
   initialState,
   request,
   onComplete,
   onFeedback,
 }: {
+  id?: string;
   config: SanitizedAiInterviewConfig;
   initialState: AiInterviewInitialState;
   request: (action: "start" | "answer" | "finish" | "abandon", json: unknown) => Promise<AiInterviewSessionView>;
@@ -31,6 +35,7 @@ export function AiInterviewClient({
   const [answerDraft, setAnswerDraft] = useState("");
   const [busy, setBusy] = useState<InterviewBusy>(null);
   const [error, setError] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   async function call(kind: Exclude<InterviewBusy, null>, path: string, json: unknown): Promise<AiInterviewSessionView | null> {
     setBusy(kind);
@@ -71,6 +76,7 @@ export function AiInterviewClient({
     const next = await call("finishing", "finish", { sessionId: session.id });
     if (next) {
       setSession(next);
+      if (cardRef.current) fireMiniConfetti(cardRef.current);
       onFeedback?.("success");
       onComplete?.();
     }
@@ -86,26 +92,34 @@ export function AiInterviewClient({
     }
   }
 
+  const checkpointDone = session?.status === "FINISHED";
+
   return (
-    <AiInterviewView
-      config={config}
-      configured={initialState.configured}
-      hasKey={hasKey}
-      session={session}
-      contextDrafts={contextDrafts}
-      answerDraft={answerDraft}
-      busy={busy}
-      error={error}
-      onContextChange={(field, value) => setContextDrafts((drafts) => ({ ...drafts, [field]: value }))}
-      onAnswerChange={setAnswerDraft}
-      onStart={start}
-      onSend={send}
-      onFinish={finish}
-      onStartOver={startOver}
-      onPracticeAgain={() => {
-        setSession(null);
-        setError(null);
-      }}
-    />
+    <div
+      ref={cardRef}
+      {...(id && !id.startsWith("preview-") ? checkpointAttrs(id, checkpointDone) : {})}
+      className="scroll-mt-24"
+    >
+      <AiInterviewView
+        config={config}
+        configured={initialState.configured}
+        hasKey={hasKey}
+        session={session}
+        contextDrafts={contextDrafts}
+        answerDraft={answerDraft}
+        busy={busy}
+        error={error}
+        onContextChange={(field, value) => setContextDrafts((drafts) => ({ ...drafts, [field]: value }))}
+        onAnswerChange={setAnswerDraft}
+        onStart={start}
+        onSend={send}
+        onFinish={finish}
+        onStartOver={startOver}
+        onPracticeAgain={() => {
+          setSession(null);
+          setError(null);
+        }}
+      />
+    </div>
   );
 }

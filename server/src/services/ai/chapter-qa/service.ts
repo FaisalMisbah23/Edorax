@@ -133,6 +133,9 @@ function failure(error: unknown, chapterId: string): AppError {
 
 export async function askAboutChapter(input: AskInput, deps: ChapterQaDeps = {}): Promise<ChapterQuestionAnswer> {
   const prepared = await prepareQuestion(input);
+  // Once the provider has answered, the call is paid for: the question stays counted even if
+  // the answer is unusable, so nobody gets free calls by making answers fail.
+  let billed = false;
   try {
     const provider = resolveQaProvider(deps.client);
     if (!provider) throw new AppError(NOT_AVAILABLE, 503, "QA_UNAVAILABLE");
@@ -140,6 +143,7 @@ export async function askAboutChapter(input: AskInput, deps: ChapterQaDeps = {})
     let answer: string;
     if (provider.kind === "anthropic") {
       const message = await provider.client.messages.create(prepared.params);
+      billed = true;
       await recordTokens(prepared.reservation, { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
       const text = message.content
         .flatMap((block) => (block.type === "text" ? [block.text] : []))
@@ -156,12 +160,13 @@ export async function askAboutChapter(input: AskInput, deps: ChapterQaDeps = {})
         temperature: 0.3,
         fetchImpl: deps.fetchImpl,
       });
+      billed = true;
     }
 
     if (!answer) throw new AppError(TRY_LATER, 502, "QA_FAILED");
     return { answer, ...(await remainingToday(prepared.learnerId)) };
   } catch (error) {
-    await releaseQuestion(prepared.reservation).catch(() => undefined);
+    if (!billed) await releaseQuestion(prepared.reservation).catch(() => undefined);
     throw failure(error, prepared.chapterId);
   }
 }
@@ -184,6 +189,7 @@ export async function streamAnswerAboutChapter(input: AskInput, deps: ChapterQaD
   const prepared = await prepareQuestion(input);
   const run = async (write: (chunk: string) => void) => {
     let wrote = false;
+    let billed = false;
     try {
       const provider = resolveQaProvider(deps.client);
       if (!provider) throw new AppError(NOT_AVAILABLE, 503, "QA_UNAVAILABLE");
@@ -196,6 +202,7 @@ export async function streamAnswerAboutChapter(input: AskInput, deps: ChapterQaD
           write(delta);
         });
         const message = await stream.finalMessage();
+        billed = true;
         await recordTokens(prepared.reservation, { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens });
         if (message.stop_reason === "refusal" && !wrote) write(DECLINED);
         else if (!wrote) throw new AppError(TRY_LATER, 502, "QA_FAILED");
@@ -209,12 +216,14 @@ export async function streamAnswerAboutChapter(input: AskInput, deps: ChapterQaD
           temperature: 0.3,
           fetchImpl: deps.fetchImpl,
         });
+        billed = true;
         if (!answer.trim()) throw new AppError(TRY_LATER, 502, "QA_FAILED");
         wrote = true;
         write(answer);
       }
     } catch (error) {
-      await releaseQuestion(prepared.reservation).catch(() => undefined);
+      // Text already streamed means the provider was generating, and billing, this answer.
+      if (!billed && !wrote) await releaseQuestion(prepared.reservation).catch(() => undefined);
       write(STREAM_ERROR_MARK + failure(error, prepared.chapterId).message);
     }
   };

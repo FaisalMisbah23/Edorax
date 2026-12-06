@@ -10,6 +10,8 @@ import { errorHandler, notFoundHandler } from "./middlewares/error-handler.js";
 import routes from "./routes/index.js";
 import polarWebhookRoutes from "./routes/webhook/polar.js";
 import { NOTIFICATION_STREAM_PATH } from "./shared/api/notifications.js";
+import { CHAPTER_PROGRESS_UPDATED_HEADER } from "./shared/api/chapters.js";
+import { runWithProgressSync } from "./services/progress/request-sync.js";
 
 /** Builds the Express app without listening, so tests can drive it with supertest. */
 export function createApp() {
@@ -35,6 +37,7 @@ export function createApp() {
           done(new Error(`Origin ${origin} is not allowed`));
         },
         credentials: true,
+        exposedHeaders: [CHAPTER_PROGRESS_UPDATED_HEADER],
       });
     })
   );
@@ -56,6 +59,7 @@ export function createApp() {
   }
 
   app.use(apiLimiter);
+  app.use((_req, _res, next) => runWithProgressSync(() => next()));
   app.use(routes);
 
   app.use(notFoundHandler);

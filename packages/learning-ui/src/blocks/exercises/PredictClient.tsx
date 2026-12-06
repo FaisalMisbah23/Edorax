@@ -5,6 +5,7 @@ import { CheckCircle2, Route, XCircle } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { QuizOptions } from "../../components/learn/quiz-options";
 import { LearnPanelShell } from "../../components/learn/content-blocks/learn-panel-shell";
+import { fireMiniConfetti } from "../../components/learn/mini-confetti";
 import type { SanitizedPredictConfig } from "../../shared/blocks/predict/schema";
 
 type RespondResult = {
@@ -12,6 +13,7 @@ type RespondResult = {
   score: number | null;
   maxScore: number | null;
   explanation?: string;
+  checkpointSatisfied?: boolean;
 };
 
 const METHOD_STYLES: Record<string, string> = {
@@ -116,6 +118,7 @@ export function PredictClient({
     setResult(outcome);
     if (outcome.isCorrect === true) {
       setWrongSelection([]);
+      if (rootRef.current) fireMiniConfetti(rootRef.current);
       onFeedback?.("success");
     } else if (outcome.isCorrect === false) {
       setWrongSelection([optionId]);
@@ -137,7 +140,7 @@ export function PredictClient({
   }
 
   const hasAnswered = result !== null;
-  const settled = hasAnswered && (result.isCorrect === true || config.allowRetry === false);
+  const settled = hasAnswered && (result.checkpointSatisfied === true || result.isCorrect === true || config.allowRetry === false);
   const optionsLocked = result?.isCorrect === true || submitting;
   const showWrongOptions = result?.isCorrect === false;
   const showCorrectOptions = result?.isCorrect === true;

@@ -48,6 +48,9 @@ describe("isCompleteResponseStatus", () => {
 describe("checkpointSatisfied", () => {
   it("counts an open question once it is submitted", () => {
     expect(checkpointSatisfied({ type: "OPEN_QUESTION", config: {}, status: "PENDING_REVIEW", isCorrect: null })).toBe(true);
+    // Course-level instant AI feedback grades the answer without turning on block-level autoGrade,
+    // so even a wrong AUTO_GRADED attempt satisfies the checkpoint immediately.
+    expect(checkpointSatisfied({ type: "OPEN_QUESTION", config: {}, status: "AUTO_GRADED", isCorrect: false })).toBe(true);
     expect(
       checkpointSatisfied({
         type: "OPEN_QUESTION",

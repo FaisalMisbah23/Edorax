@@ -18,9 +18,11 @@ import { canFormatLanguage, formatCode } from "../../lib/format-code";
 import { cn } from "../../lib/utils";
 import type { SanitizedCodeConfig } from "../../shared/blocks/code/schema";
 import { checkpointAttrs } from "../../components/learn/checkpoint-marker";
+import { fireMiniConfetti } from "../../components/learn/mini-confetti";
 
 type CheckResult = {
   isCorrect: boolean | null;
+  checkpointSatisfied?: boolean;
   failedTestName?: string;
   errorMessage?: string;
   explanation?: string;
@@ -216,11 +218,12 @@ export function CodeExerciseClient({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hintIndex, setHintIndex] = useState(-1);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   const hints = config.hints ?? [];
   const canRetry = result && !result.isCorrect && config.allowRetry;
   const hasAnswered = result !== null;
-  const settled = hasAnswered && (result.isCorrect === true || config.allowRetry === false);
+  const settled = hasAnswered && (result.checkpointSatisfied === true || result.isCorrect === true || config.allowRetry === false);
   const passed = result?.isCorrect === true;
   const filename = config.filename ?? "exercise.js";
   const language = config.language === "javascript" ? "JavaScript" : config.language;
@@ -251,8 +254,10 @@ export function CodeExerciseClient({
       if (!onRespond) throw new Error("Code submission is unavailable.");
       const body = await onRespond({ source });
       setResult(body);
-      if (body.isCorrect === true) onFeedback?.("success");
-      else if (body.isCorrect === false) onFeedback?.("error");
+      if (body.isCorrect === true) {
+        if (cardRef.current) fireMiniConfetti(cardRef.current);
+        onFeedback?.("success");
+      } else if (body.isCorrect === false) onFeedback?.("error");
       onComplete?.();
     } catch (err) {
       onFeedback?.("error");
@@ -271,6 +276,7 @@ export function CodeExerciseClient({
 
   return (
     <div
+      ref={cardRef}
       {...(id.startsWith("preview-") ? {} : checkpointAttrs(id, settled))}
       className="not-prose my-10 scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card text-card-foreground "
       data-code-exercise

@@ -7,6 +7,8 @@ import { ApiError } from "@/lib/api-client";
 import { serverApiFetch } from "@/lib/api-server";
 import { LearnAccessDenied, forbiddenToLearnReason } from "@/components/learn/learn-access-denied";
 import { ChapterMdx } from "@/mdx/compile";
+import { extractLeadChapterVideo } from "@/mdx/extract-lead-video";
+import { VideoComponent } from "@/blocks/video/Component";
 import { QuizChapterWizard } from "@/components/learn/quiz-chapter-wizard";
 import { stripInteractiveBlockTags } from "@/lib/strip-interactive-block-tags";
 import { extractHeadings } from "@/shared/lib/mdx-headings";
@@ -113,11 +115,15 @@ export default async function ChapterReaderPage({
   }
 
   const { content } = view;
-  const source = chapter.readerMode === "QUIZ" ? stripInteractiveBlockTags(content.source) : content.source;
+  const rawSource = chapter.readerMode === "QUIZ" ? stripInteractiveBlockTags(content.source) : content.source;
+  const { leadVideo, bodySource } =
+    chapter.readerMode === "QUIZ"
+      ? { leadVideo: null, bodySource: rawSource }
+      : extractLeadChapterVideo(rawSource);
   // Bad MDX must not blank the reader with "This chapter can't be displayed right now".
   let headings: ReturnType<typeof extractHeadings> = [];
   try {
-    headings = extractHeadings(source);
+    headings = extractHeadings(bodySource);
   } catch {
     headings = [];
   }
@@ -166,6 +172,7 @@ export default async function ChapterReaderPage({
         myCourseRating={content.myCourseRating ?? null}
         helpThread={content.helpThread}
         narration={narration}
+        heroVideo={leadVideo ? <VideoComponent {...leadVideo} variant="hero" /> : null}
         user={user}
         signOutAction={signOutAction}
         modules={modules}
@@ -185,7 +192,7 @@ export default async function ChapterReaderPage({
             integrityMode={course.integrityMode}
           />
         ) : (
-          <ChapterMdx source={source} courseLabMode />
+          <ChapterMdx source={bodySource} courseLabMode />
         )}
       </ChapterReaderShell>
     </VariantThemeScope>

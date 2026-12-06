@@ -6,6 +6,7 @@ import { loadCapstoneState } from "../capstone/service.js";
 import { CodeConfigSchema, type SanitizedCodeConfig } from "../../shared/blocks/code/schema.js";
 import { MustReadConfigSchema } from "../../shared/blocks/must-read/schema.js";
 import {
+  isLlmGradedOpenQuestion,
   shouldLlmGradeOpenQuestion,
   OpenQuestionConfigSchema,
   type OpenQuestionStoredPayload,
@@ -29,6 +30,7 @@ import type { SessionUser } from "../../types/auth.js";
 import { releaseContainsChapter } from "../courses/releases.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { visibleExplanation } from "../../shared/lib/quiz-feedback.js";
+import { checkpointSatisfied } from "../progress/rules.js";
 
 type Payload = Record<string, unknown> | null;
 
@@ -179,7 +181,9 @@ async function blockStateFor(
       return {
         type: "OPEN_QUESTION",
         // Course-level auto-grade must look like llm mode so the learner UI asks for an OpenRouter key.
-        config: llmMode ? { ...clientConfig, autoGrade: "llm" as const } : clientConfig,
+        config: llmMode
+          ? { ...clientConfig, autoGrade: "llm" as const, ...(isLlmGradedOpenQuestion(config) ? {} : { countsOnSubmit: true }) }
+          : clientConfig,
         group: getOpenQuestionGroupPosition(chapterBlocks, blockId),
         ...(aiStatus
           ? { ai: { configured: aiStatus.configured, hasKey: aiStatus.hasKey } }
@@ -192,6 +196,12 @@ async function blockStateFor(
               url: typeof payload?.url === "string" ? payload.url : null,
               feedback: submitted.review?.feedback ?? null,
               verdict: submitted.review?.verdict ?? null,
+              checkpointSatisfied: checkpointSatisfied({
+                type: block.type,
+                config: block.config,
+                status: submitted.status,
+                isCorrect: submitted.isCorrect,
+              }),
               ...(llmMode
                 ? {
                     isCorrect: submitted.isCorrect,

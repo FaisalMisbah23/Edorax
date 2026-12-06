@@ -1,6 +1,12 @@
 // GENERATED from server/src/shared — do not edit here. Run `pnpm sync-shared` in server/.
 // Wire contract for learner chapter actions under /api/v1/chapters/:chapterId.
 
+/**
+ * Response header set automatically by the API whenever a request updates chapter
+ * progress or completion, so clients can refresh chapter state without guessing.
+ */
+export const CHAPTER_PROGRESS_UPDATED_HEADER = "x-chapter-progress-updated";
+
 export type LearningLogSaveResult = { savedAt: string };
 
 /** One question the learner answered in an earlier chapter, with the answer they submitted. */

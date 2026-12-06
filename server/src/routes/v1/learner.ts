@@ -17,6 +17,7 @@ import {
   rewardsActiveBody,
   streakMilestoneParams,
   weeklyGoalBody,
+  firstRunBody,
 } from "../../validations/learner.js";
 import { highlightIdParams, highlightUpdateBody } from "../../validations/chapters.js";
 
@@ -30,6 +31,7 @@ router.get("/dashboard", learner.dashboard);
 router.get("/habit", learner.habit);
 router.get("/progress", learner.progress);
 router.put("/weekly-goal", validateBody(weeklyGoalBody), learner.putWeeklyGoal);
+router.put("/first-run", validateBody(firstRunBody), learner.putFirstRun);
 router.delete("/weekly-goal", learner.deleteWeeklyGoal);
 router.post("/streak-milestones/:milestone/acknowledge", validateParams(streakMilestoneParams), learner.acknowledgeStreakMilestone);
 router.get("/streak-popup", learner.streakPopup);
@@ -43,6 +45,7 @@ router.post("/rewards/:rewardId/purchase", learner.purchaseReward);
 router.post("/rewards/:rewardId/use", learner.rewardsUse);
 router.get("/quests", learner.quests);
 router.post("/quests/:questId/claim", learner.questsClaim);
+router.post("/achievements/:achievementId/claim", learner.achievementClaim);
 router.patch("/rewards/active", validateBody(rewardsActiveBody), learner.rewardsActive);
 router.get("/profile", learner.profile);
 router.get("/highlights", learner.highlights);

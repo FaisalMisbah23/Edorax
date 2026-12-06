@@ -5,6 +5,7 @@ import { env, shortAnswerPlatformKeyAvailable } from "../../../config/env.js";
 import { loadAiKeyForUse } from "../credentials.js";
 import { AiError, createChatCompletion, type AiProviderName } from "../openrouter.js";
 import { fetchGitHubCommitEvidence, parseGitHubCommitUrl, type GitHubCommitEvidence, type GitHubCommitRef } from "./github-commit.js";
+import { providerDidNotBill, recordPlatformTokens, releasePlatformCall, reservePlatformCall } from "../platform-usage.js";
 
 // Instant short-answer grading with the learner's OpenRouter key. The model
 // only decides correct/incorrect and a short "why"; authored hints are chosen
@@ -142,6 +143,7 @@ async function callModel(input: {
   sampleAnswer?: string;
   rubric?: string;
   fetchImpl?: typeof fetch;
+  onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void;
 }): Promise<{ correct: boolean; why: string; guidance: string }> {
   const content = await createChatCompletion({
     apiKey: input.apiKey,
@@ -161,6 +163,7 @@ async function callModel(input: {
     responseFormat: { type: "json_schema", json_schema: gradeJsonSchema },
     timeoutMs: 30_000,
     fetchImpl: input.fetchImpl,
+    onUsage: input.onUsage,
   });
 
   let parsedJson: unknown;
@@ -186,12 +189,12 @@ async function callModel(input: {
 async function loadKeyOrPlatform(
   userId: string,
   deps: Deps
-): Promise<{ provider: AiProviderName; apiKey: string; model: string }> {
+): Promise<{ provider: AiProviderName; apiKey: string; model: string; platform: boolean }> {
   try {
-    return await loadAiKeyForUse(userId, deps);
+    return { ...(await loadAiKeyForUse(userId, deps)), platform: false };
   } catch (error) {
     if (error instanceof AiError && error.code === "AI_KEY_REQUIRED" && shortAnswerPlatformKeyAvailable) {
-      return { provider: "ANTHROPIC", apiKey: env.ANTHROPIC_API_KEY!, model: env.AI_REVIEW_MODEL };
+      return { provider: "ANTHROPIC", apiKey: env.ANTHROPIC_API_KEY!, model: env.AI_REVIEW_MODEL, platform: true };
     }
     throw error;
   }
@@ -217,28 +220,54 @@ export async function gradeShortAnswerWithLlm(input: {
     );
   }
 
-  const { provider, apiKey, model } =
+  const { provider, apiKey, model, platform } =
     deps.apiKey && deps.model
-      ? { provider: deps.provider ?? ("OPENROUTER" as const), apiKey: deps.apiKey, model: deps.model }
+      ? { provider: deps.provider ?? ("OPENROUTER" as const), apiKey: deps.apiKey, model: deps.model, platform: false }
       : await loadKeyOrPlatform(userId, deps);
+
+  // On the platform's key every call is counted before it is made: per learner, per minute and
+  // platform-wide. A learner's own key is their own bill, so it is not capped here.
+  const reservation = platform
+    ? await reservePlatformCall({
+        userId,
+        feature: "short-answer",
+        limits: {
+          perUserDaily: env.SHORT_ANSWER_PLATFORM_DAILY_LIMIT,
+          globalDaily: env.SHORT_ANSWER_PLATFORM_GLOBAL_DAILY_LIMIT,
+          perMinute: 6,
+          userMessage: `You have used today's ${env.SHORT_ANSWER_PLATFORM_DAILY_LIMIT} instant checks. Add your own AI key in settings for more, or try again tomorrow.`,
+          globalMessage: "Instant feedback is paused for today. Please try again tomorrow, or add your own AI key in settings.",
+        },
+      })
+    : null;
+
   const commitRef = parseGitHubCommitUrl(url) ?? parseGitHubCommitUrl(answer);
   const fetchCommit =
     deps.fetchCommitFn ??
     ((ref: GitHubCommitRef) => fetchGitHubCommitEvidence(ref, { token: env.GITHUB_TOKEN, fetchImpl: deps.fetchImpl }));
   const githubCommit = commitRef ? await fetchCommit(commitRef).catch(() => null) : null;
 
-  const gradeFn = deps.gradeFn ?? ((args) => callModel({ ...args, fetchImpl: deps.fetchImpl }));
-  const graded = await gradeFn({
-    apiKey,
-    provider,
-    model,
-    prompt: config.prompt,
-    answer,
-    url,
-    githubCommit,
-    sampleAnswer: config.sampleAnswer,
-    rubric: config.rubric,
-  });
+  const usage: { value: { inputTokens: number; outputTokens: number } | null } = { value: null };
+  const gradeFn = deps.gradeFn ?? ((args) => callModel({ ...args, fetchImpl: deps.fetchImpl, onUsage: (value) => { usage.value = value; } }));
+  let graded: Awaited<ReturnType<NonNullable<Deps["gradeFn"]>>>;
+  try {
+    graded = await gradeFn({
+      apiKey,
+      provider,
+      model,
+      prompt: config.prompt,
+      answer,
+      url,
+      githubCommit,
+      sampleAnswer: config.sampleAnswer,
+      rubric: config.rubric,
+    });
+  } catch (error) {
+    if (reservation && providerDidNotBill(error)) await releasePlatformCall(reservation).catch(() => undefined);
+    throw error;
+  } finally {
+    if (reservation && usage.value) await recordPlatformTokens(reservation, usage.value);
+  }
 
   const why = graded.why.slice(0, 800);
   if (graded.correct) {

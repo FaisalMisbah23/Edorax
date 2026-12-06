@@ -40,6 +40,7 @@ import { AskAiFloating } from "@/components/learn/ask-ai-floating";
 import type { ChapterNarration } from "@/lib/narration";
 import { PredictRevealProvider } from "@buildment/learning-ui/components/learn/predict-reveal";
 import { ChapterLinkProvider } from "@buildment/learning-ui/components/learn/chapter-link-context";
+import { subscribeChapterProgressChanged } from "@/lib/chapter-progress-sync";
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
@@ -99,6 +100,7 @@ export function ChapterReaderShell({
   courseId,
   helpThread,
   narration = null,
+  heroVideo = null,
   user,
   signOutAction,
   children,
@@ -137,6 +139,8 @@ export function ChapterReaderShell({
   helpThread: HelpThreadView | null;
   /** Listen-along audio for this chapter, when its course has it. */
   narration?: ChapterNarration | null;
+  /** Lead chapter video hoisted to span the full width of the reading pane under the title. */
+  heroVideo?: React.ReactNode;
   modules: SyllabusModule[];
   /** Modules with alternative versions, for the sidebar switch and vote card. */
   moduleVersions?: ModuleVersionsItem[];
@@ -174,6 +178,24 @@ export function ChapterReaderShell({
   // After a long while on an unfinished chapter, the helper mascot offers a mentor.
   useMascot({ watchChapter: chapterComplete ? null : { chapterId, estimatedMinutes } });
   const quizAutoFocusSlug = useRef<string | null>(null);
+
+  // Single coalesced refresh for every block, checklist, learning log, and future
+  // component whose API call updates chapter progress on the server.
+  useEffect(() => {
+    let pendingTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (pendingTimer !== null) return;
+      pendingTimer = window.setTimeout(() => {
+        pendingTimer = null;
+        router.refresh();
+      }, 0);
+    };
+    const unsubscribe = subscribeChapterProgressChanged(scheduleRefresh);
+    return () => {
+      unsubscribe();
+      if (pendingTimer !== null) window.clearTimeout(pendingTimer);
+    };
+  }, [router]);
 
   const exitFocusMode = useCallback(async () => {
     skipFocusRestore.current = false;
@@ -448,7 +470,7 @@ export function ChapterReaderShell({
               {/* ~70 characters per line at 18px: long chapters stay comfortable to read. */}
               <EarlierAnswersProvider chapterId={chapterId}>
               <div className="mx-auto max-w-[40rem]">
-                <header className={cn("mb-10", readerMode === "QUIZ" && "sr-only")}>
+                <header className={cn(heroVideo && readerMode !== "QUIZ" ? "mb-6" : "mb-10", readerMode === "QUIZ" && "sr-only")}>
                   <div className="flex items-center justify-between gap-3">
                     <p className="font-mono text-xs tabular-nums text-muted-foreground">{lessonLabel}</p>
                     <div className="flex items-center gap-1">
@@ -495,7 +517,15 @@ export function ChapterReaderShell({
                     </p>
                   )}
                 </header>
+              </div>
 
+              {heroVideo && readerMode !== "QUIZ" ? (
+                <div className="mx-auto mb-10 w-full max-w-5xl">
+                  {heroVideo}
+                </div>
+              ) : null}
+
+              <div className="mx-auto max-w-[40rem]">
                 {/* Outside the header so it can stay pinned to the top while the chapter scrolls. */}
                 {narration && readerMode !== "QUIZ" ? (
                   <ChapterAudio className="-mt-4 mb-8" src={narration.src} minutes={narration.minutes} bytes={narration.bytes} title={chapterTitle} />

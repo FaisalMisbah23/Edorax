@@ -9,6 +9,8 @@ import { loadMenteeDashboard } from "../services/learner/load-mentee-dashboard.j
 import { loadLearnerHabit } from "../services/progress/learner-habit.js";
 import { loadLearnerProgress } from "../services/learner/progress.js";
 import * as weeklyGoal from "../services/learner/weekly-goal.js";
+import { saveFirstRun } from "../services/learner/first-run.js";
+import type { FirstRunInput } from "../shared/api/learner.js";
 import { dismissStreakPopup, loadStreakPopup } from "../services/learner/streak-popup.js";
 import { loadProfile, updateProfile } from "../services/learner/profile.js";
 import { getPublicProfileSettings, loadOwnProfile, updatePublicProfileSettings } from "../services/profile/public-profile.js";
@@ -19,6 +21,7 @@ import { loadGamificationSummary, updateGamificationPreferences } from "../servi
 import { loadLeaderboard } from "../services/gamification/leaderboard.js";
 import { loadLeaderboardHub } from "../services/gamification/leaderboard-categories.js";
 import { listRewards, purchaseReward as purchaseRewardService, setActiveReward as setActiveRewardService, useReward as useRewardService } from "../services/gamification/rewards.js";
+import { claimAchievement } from "../services/gamification/achievements.js";
 import { claimQuest as claimQuestService, loadWeeklyQuests } from "../services/gamification/quests.js";
 import { listUserHighlights } from "../services/chapters/highlights.js";
 import { listLearnerNotebookSolvedWork } from "../services/learner/notebook.js";
@@ -59,6 +62,11 @@ export async function progress(req: Request, res: Response) {
 }
 
 // PUT /api/v1/learner/weekly-goal
+export async function putFirstRun(req: Request, res: Response) {
+  await saveFirstRun(req.user!.id, req.body as FirstRunInput);
+  noContent(res);
+}
+
 export async function putWeeklyGoal(req: Request, res: Response) {
   await weeklyGoal.setWeeklyGoal(req.user!.id, req.body as WeeklyGoalInput);
   noContent(res);
@@ -150,6 +158,11 @@ export async function quests(req: Request, res: Response) {
 // POST /api/v1/learner/quests/:questId/claim
 export async function questsClaim(req: Request, res: Response) {
   ok(res, await claimQuestService(req.user!.id, String(req.params.questId)));
+}
+
+// POST /api/v1/learner/achievements/:achievementId/claim
+export async function achievementClaim(req: Request, res: Response) {
+  ok(res, await claimAchievement(req.user!.id, String(req.params.achievementId)));
 }
 
 // GET /api/v1/learner/public-profile

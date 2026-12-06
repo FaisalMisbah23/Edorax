@@ -290,12 +290,13 @@ describe("generatePracticeQuiz & checkPracticeQuiz", () => {
     ).rejects.toMatchObject({ code: "PRACTICE_QUIZ_EXPIRED" });
   });
 
-  it("releases the question reservation on malformed JSON or provider error", async () => {
+  it("keeps the reservation on malformed JSON and releases it on a provider error", async () => {
+    // The model answered, so the call was billed: a focus crafted to break the JSON must not get free quizzes.
     const { client: badClient } = fakeClient({ text: "not-json" });
     await expect(generatePracticeQuiz({ chapterId: "ch1", user }, { client: badClient, sealKey: SEAL_KEY })).rejects.toMatchObject({
       code: "PRACTICE_QUIZ_FAILED",
     });
-    expect(release).toHaveBeenCalledWith("row1");
+    expect(release).not.toHaveBeenCalled();
 
     release.mockClear();
     const { client: errClient } = fakeClient(new Error("boom"));

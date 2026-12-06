@@ -343,6 +343,7 @@ export async function generatePracticeQuiz(
         messages: [{ role: "user", content: userPrompt }],
       });
 
+      keepReservation = true;
       await recordTokens(reservation, {
         inputTokens: message.usage.input_tokens,
         outputTokens: message.usage.output_tokens,
@@ -374,8 +375,12 @@ export async function generatePracticeQuiz(
         },
         fetchImpl: deps.fetchImpl,
       });
+      keepReservation = true;
     }
 
+    // From here the provider has answered and billed the call, so the quiz stays counted even if
+    // the answer cannot be used. Otherwise a crafted `focus` that breaks the JSON would give
+    // unlimited free generations.
     let parsedJson: unknown;
     try {
       parsedJson = parseModelJson(rawText);

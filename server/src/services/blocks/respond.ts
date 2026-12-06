@@ -21,6 +21,7 @@ import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { loadBlockForSubmission } from "./access.js";
 import { effectiveAiGrading } from "../teach/ai-grading.js";
 import { adjustEnrollmentPendingReviews, lockEnrollmentVariant, recomputeChapterProgress, recordBlockStats } from "../progress/compute.js";
+import { checkpointSatisfied } from "../progress/rules.js";
 import { notifyMentorPendingReview } from "../notifications/events.js";
 import { dispatchNotification } from "../notifications/service.js";
 import { assertEnrollmentChapter } from "../courses/releases.js";
@@ -33,6 +34,8 @@ export type BlockResponseResult = {
   maxScore: number | null;
   isCorrect: boolean | null;
   status: GradeResult["status"];
+  /** Server truth: whether this response satisfies the block's checkpoint gate. */
+  checkpointSatisfied: boolean;
   explanation?: string;
   hint?: string;
   guidance?: string;
@@ -42,7 +45,10 @@ export type BlockResponseResult = {
   errorMessage?: string;
 };
 
-type Graded = GradeResult & Omit<BlockResponseResult, keyof GradeResult>;
+type Graded = GradeResult & Omit<BlockResponseResult, keyof GradeResult | "checkpointSatisfied">;
+
+/** Longest open answer accepted. About 4,000 words: far past any real answer, small for a model bill. */
+export const OPEN_ANSWER_MAX_CHARS = 20_000;
 
 /** Parse the payload with the block's own schema and grade it — pure, no I/O. */
 function gradeBlock(type: string, config: unknown, payload: unknown): Graded {
@@ -151,6 +157,11 @@ export async function submitBlockResponse(input: {
     }
   });
 
+  // Open answers go to AI grading and AI review drafts, so a huge paste would be a huge bill.
+  if (block.type === "OPEN_QUESTION" && typeof payload.text === "string" && payload.text.length > OPEN_ANSWER_MAX_CHARS) {
+    throw new BadRequestError(`Keep your answer under ${OPEN_ANSWER_MAX_CHARS.toLocaleString("en-US")} characters.`, "ANSWER_TOO_LONG");
+  }
+
   const previousAttempts = await prisma.response.count({ where: { blockId, userId: learner.id } });
   const attempt = previousAttempts + 1;
 
@@ -217,6 +228,12 @@ export async function submitBlockResponse(input: {
     maxScore: response.maxScore,
     isCorrect: response.isCorrect,
     status: response.status,
+    checkpointSatisfied: checkpointSatisfied({
+      type: block.type,
+      config: block.config,
+      status: response.status,
+      isCorrect: response.isCorrect,
+    }),
     attempt: graded.attempt ?? response.attempt,
     explanation:
       graded.explanation &&

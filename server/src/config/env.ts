@@ -182,6 +182,15 @@ const schema = z.object({
   HELP_REPLY_MODEL: z.string().trim().min(1).default("claude-sonnet-5-5"),
   /** Drafts the whole platform may make per UTC day, the cap on the Anthropic bill. */
   AI_REVIEW_DAILY_LIMIT: z.coerce.number().int().min(1).max(20_000).default(1_000),
+  /**
+   * Short answers graded on the platform's key (learners without their own key). Counted in
+   * the PlatformAiCall table before the model is called, so they hold across restarts and replicas.
+   */
+  SHORT_ANSWER_PLATFORM_DAILY_LIMIT: z.coerce.number().int().min(1).max(1_000).default(40),
+  SHORT_ANSWER_PLATFORM_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(200_000).default(3_000),
+  /** Suggested help replies one mentor may ask for per UTC day, and the whole platform. */
+  HELP_REPLY_DRAFT_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(60),
+  HELP_REPLY_DRAFT_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(50_000).default(500),
   /** Optional fine-grained GitHub token, public read only. Without it the API allows 60 calls an hour, about 12 checks. */
   GITHUB_TOKEN: optionalString,
   /** Edorax's LinkedIn company id for Add to profile; without it LinkedIn gets the name "Edorax" as text. */
