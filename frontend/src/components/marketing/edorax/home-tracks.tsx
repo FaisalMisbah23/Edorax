@@ -2,74 +2,152 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import s from "./home-sections.module.css";
+import { ArrowRight, BookOpen, Brain, Briefcase, Check, ChevronRight, Clock, Cloud, Code2, Route, Star, Wallet, type LucideIcon } from "lucide-react";
+import s from "./home-tracks.module.css";
 
-export type TrackCourse = { slug: string; title: string; hours: number; free: boolean; priceLabel: string };
-export type TrackView = { id: string; title: string; line: string; courses: TrackCourse[]; paidCents: number; currency: string };
+export type TrackCourse = { id: string; slug: string; title: string; hours: number; free: boolean; priceLabel: string };
+export type TrackView = {
+  id: string;
+  title: string;
+  line: string;
+  courses: TrackCourse[];
+  /** The price of all paid courses together, or null when they are not all in one currency. */
+  totalLabel: string | null;
+};
 
-function money(cents: number, currency: string) {
-  const amount = cents / 100;
-  return `${Number.isInteger(amount) ? amount : amount.toFixed(2)} ${currency}`;
+/** Icon of each role. A role without one gets a plain route icon. */
+const ROLE_ICONS: Record<string, LucideIcon> = { cloud: Cloud, ai: Brain, swe: Code2, career: Briefcase };
+
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-/** "What do you want to become?": pick a role and see its courses, hours and total price. */
-export function TrackPicker({ tracks }: { tracks: TrackView[] }) {
+function hoursOf(track: TrackView) {
+  return track.courses.reduce((sum, c) => sum + c.hours, 0);
+}
+
+/** "What do you want to become?": pick a role and see its courses in order, with hours and price. Everything comes from the live catalog. */
+export function CareerTracks({ tracks }: { tracks: TrackView[] }) {
   const [id, setId] = useState(tracks[0]?.id);
   const track = tracks.find((t) => t.id === id) ?? tracks[0];
-  if (!track) return null;
-  const hours = track.courses.reduce((sum, c) => sum + c.hours, 0);
-  const paid = track.courses.filter((c) => !c.free).length;
-  const free = track.courses.length - paid;
+  const first = track?.courses[0];
+  if (!track || !first) return null;
+  const hours = hoursOf(track);
 
   return (
-    <div className={s.picker}>
-      <div className={s.roles} role="radiogroup" aria-label="Pick a role">
-        {tracks.map((t) => {
-          const on = t.id === track.id;
-          return (
-            <button key={t.id} type="button" role="radio" aria-checked={on} className={on ? s.roleOn : s.role} onClick={() => setId(t.id)}>
-              <span className={s.roleTitle}>{t.title}</span>
-              <span className={s.roleMeta}>
-                {t.courses.length} courses, {t.courses.reduce((sum, c) => sum + c.hours, 0)} hours
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className={s.trackCard} aria-live="polite">
-        <div className={s.trackHead}>
-          <div>
-            <h3 className={s.trackTitle}>{track.title}</h3>
-            <p className={s.trackLine}>{track.line}</p>
+    <section id="tracks" className={s.band}>
+      <div className={s.wrap}>
+        <span className={s.eyebrow}>
+          <Star size={14} aria-hidden="true" />
+          Career tracks
+        </span>
+        <h2 className={s.title}>
+          What do you want to <span className={s.mark}>become?</span>
+        </h2>
+        <p className={s.sub}>Pick a role. See the courses in order, how long it takes and what it costs.</p>
+
+        <div className={s.layout}>
+          <div className={s.roles} role="radiogroup" aria-label="Pick a role">
+            {tracks.map((t) => {
+              const on = t.id === track.id;
+              const Icon = ROLE_ICONS[t.id] ?? Route;
+              return (
+                <button key={t.id} type="button" role="radio" aria-checked={on} className={on ? s.roleOn : s.role} onClick={() => setId(t.id)}>
+                  <span className={s.roleIcon}>
+                    <Icon size={24} aria-hidden="true" />
+                  </span>
+                  <span className={s.roleText}>
+                    <span className={s.roleTitle}>{t.title}</span>
+                    <span className={s.roleMeta}>
+                      {plural(t.courses.length, "course")} &middot; {plural(hoursOf(t), "hour")}
+                    </span>
+                  </span>
+                  {on ? (
+                    <span className={s.check} aria-hidden="true">
+                      <Check size={14} strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <ChevronRight size={20} className={s.chev} aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <div className={s.trackPrice}>
-            <span className={s.trackPriceBig}>{money(track.paidCents, track.currency)}</span>
-            <span className={s.trackPriceNote}>{free ? `${free} free, ${paid} paid` : `for all ${paid} courses`}</span>
-          </div>
-        </div>
-        <ol className={s.trackList}>
-          {track.courses.map((c, i) => (
-            <li key={c.slug}>
-              <span className={s.trackNum} aria-hidden="true">
-                {i + 1}
+
+          <div className={s.card} aria-live="polite">
+            <div className={s.cardHead}>
+              <div className={s.cardIntro}>
+                <h3 className={s.trackTitle}>{track.title}</h3>
+                <p className={s.trackLine}>{track.line}</p>
+              </div>
+              <div className={s.stats}>
+                <div className={s.stat}>
+                  <BookOpen size={16} className={s.statIcon} aria-hidden="true" />
+                  <span className={s.statValue}>{track.courses.length}</span>
+                  <span className={s.statLabel}>{track.courses.length === 1 ? "Course" : "Courses"}</span>
+                </div>
+                <div className={s.stat}>
+                  <Clock size={16} className={s.statIcon} aria-hidden="true" />
+                  <span className={s.statValue}>{hours}</span>
+                  <span className={s.statLabel}>{hours === 1 ? "Hour" : "Hours"}</span>
+                </div>
+                {track.totalLabel ? (
+                  <div className={s.stat}>
+                    <Wallet size={16} className={s.statIcon} aria-hidden="true" />
+                    <span className={s.statValue}>{track.totalLabel}</span>
+                    <span className={s.statLabel}>Total Cost</span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <h4 className={s.roadTitle}>Your Learning Roadmap</h4>
+
+            <ol className={s.road}>
+              {track.courses.map((c, i) => (
+                <li key={c.id}>
+                  <span className={i === 0 ? s.numOn : s.num} aria-hidden="true">
+                    {i + 1}
+                  </span>
+                  <Link href={`/catalog/${c.slug}`} className={i === 0 ? s.stepOn : s.step}>
+                    <span className={s.stepMain}>
+                      <span className={s.stepTitle}>{c.title}</span>
+                      <span className={s.stepMeta}>
+                        {c.hours > 0 ? (
+                          <>
+                            <Clock size={13} aria-hidden="true" />
+                            {plural(c.hours, "hour")}
+                            <span aria-hidden="true">&middot;</span>
+                          </>
+                        ) : null}
+                        <span className={c.free ? s.free : undefined}>{c.priceLabel}</span>
+                      </span>
+                    </span>
+                    <span className={s.stepEnd}>
+                      {i === 0 ? (
+                        <span className={s.startBtn}>
+                          Start Learning <ArrowRight size={16} aria-hidden="true" />
+                        </span>
+                      ) : null}
+                      <ChevronRight size={20} className={s.chev} aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+
+            <div className={s.cta}>
+              <span className={s.ctaText}>
+                <strong>Ready to start your journey?</strong>
+                <span>Begin with {first.title}.</span>
               </span>
-              <Link href={`/catalog/${c.slug}`} className={s.trackCourse}>
-                {c.title}
+              <Link href={`/catalog/${first.slug}`} className={s.startBtn}>
+                Start Learning <ArrowRight size={16} aria-hidden="true" />
               </Link>
-              <span className={s.trackHours}>{c.hours} h</span>
-              <span className={c.free ? s.free : s.trackCoursePrice}>{c.priceLabel}</span>
-            </li>
-          ))}
-        </ol>
-        <div className={s.trackFoot}>
-          <span>
-            {track.courses.length} courses, about {hours} hours
-          </span>
-          <Link href={`/catalog/${track.courses[0].slug}`} className={s.btn}>
-            Start with course 1 <span aria-hidden="true">&rarr;</span>
-          </Link>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
