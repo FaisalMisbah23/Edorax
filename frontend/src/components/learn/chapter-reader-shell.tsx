@@ -40,6 +40,7 @@ import { AskAiFloating } from "@/components/learn/ask-ai-floating";
 import type { ChapterNarration } from "@/lib/narration";
 import { PredictRevealProvider } from "@buildment/learning-ui/components/learn/predict-reveal";
 import { ChapterLinkProvider } from "@buildment/learning-ui/components/learn/chapter-link-context";
+import { subscribeChapterProgressChanged } from "@/lib/chapter-progress-sync";
 
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
@@ -174,6 +175,24 @@ export function ChapterReaderShell({
   // After a long while on an unfinished chapter, the helper mascot offers a mentor.
   useMascot({ watchChapter: chapterComplete ? null : { chapterId, estimatedMinutes } });
   const quizAutoFocusSlug = useRef<string | null>(null);
+
+  // Single coalesced refresh for every block, checklist, learning log, and future
+  // component whose API call updates chapter progress on the server.
+  useEffect(() => {
+    let pendingTimer: number | null = null;
+    const scheduleRefresh = () => {
+      if (pendingTimer !== null) return;
+      pendingTimer = window.setTimeout(() => {
+        pendingTimer = null;
+        router.refresh();
+      }, 0);
+    };
+    const unsubscribe = subscribeChapterProgressChanged(scheduleRefresh);
+    return () => {
+      unsubscribe();
+      if (pendingTimer !== null) window.clearTimeout(pendingTimer);
+    };
+  }, [router]);
 
   const exitFocusMode = useCallback(async () => {
     skipFocusRestore.current = false;

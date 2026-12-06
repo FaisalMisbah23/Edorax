@@ -10,6 +10,7 @@ import { ChapterLockedError, assertChapterUnlocked } from "./gate.js";
 import { milestoneReflectionBlocked } from "./reflection.js";
 import { calculateQuizAssessment } from "./quiz-assessment.js";
 import { checkpointSatisfied, isCompletableBlock } from "./rules.js";
+import { markChapterProgressUpdated } from "./request-sync.js";
 import { assertEnrollmentChapter } from "../courses/releases.js";
 
 /** The learner's active enrollment for a chapter, with the chapter unlocked. */
@@ -167,4 +168,5 @@ export async function markChapterComplete(chapterId: string, user: SessionUser):
     });
     await recomputeEnrollmentRollup(tx, enrollment.id);
   });
+  markChapterProgressUpdated();
 }

@@ -13,6 +13,7 @@ type RespondResult = {
   score: number | null;
   maxScore: number | null;
   explanation?: string;
+  checkpointSatisfied?: boolean;
 };
 
 const METHOD_STYLES: Record<string, string> = {
@@ -139,7 +140,7 @@ export function PredictClient({
   }
 
   const hasAnswered = result !== null;
-  const settled = hasAnswered && (result.isCorrect === true || config.allowRetry === false);
+  const settled = hasAnswered && (result.checkpointSatisfied === true || result.isCorrect === true || config.allowRetry === false);
   const optionsLocked = result?.isCorrect === true || submitting;
   const showWrongOptions = result?.isCorrect === false;
   const showCorrectOptions = result?.isCorrect === true;
