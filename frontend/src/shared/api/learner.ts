@@ -76,8 +76,32 @@ export type DashboardEvent = {
   href: string;
 };
 
+/** First-run walkthrough answers. Every value is a tap on a card; nothing is typed. */
+export const FIRST_RUN_OCCUPATIONS = ["STUDENT", "WORKING", "JOB_SEEKING", "OWN_BUSINESS"] as const;
+export const FIRST_RUN_FIELDS = ["SOFTWARE", "BUSINESS", "DESIGN", "EDUCATION", "HEALTH", "OTHER"] as const;
+export const FIRST_RUN_LEVELS = ["NEW", "SOME", "WORK"] as const;
+export type FirstRunField = (typeof FIRST_RUN_FIELDS)[number];
+export type FirstRunOccupation = (typeof FIRST_RUN_OCCUPATIONS)[number];
+export type FirstRunLevel = (typeof FIRST_RUN_LEVELS)[number];
+
+/** The first-run answers and the course the learner started from them. */
+export type FirstRunAnswers = {
+  occupation: FirstRunOccupation;
+  /** The field they work or study in. */
+  field: FirstRunField;
+  /** A course category value such as TECH, or null for "not sure yet". */
+  lookingFor: string | null;
+  level: FirstRunLevel;
+  /** Daily study minutes, if the learner set one. */
+  dailyMinutes?: 5 | 10 | 20 | null;
+};
+
+export type FirstRunInput = FirstRunAnswers | { skipped: true };
+
 export type MenteeDashboardViewModel = {
   learner: { name: string };
+  /** Show the first-run walkthrough instead of the normal home (new learners only). */
+  firstRun: { show: boolean };
   primaryCourse: DashboardCourse | null;
   actions: DashboardAction[];
   courses: DashboardCourse[];
