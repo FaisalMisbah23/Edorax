@@ -2,6 +2,19 @@ import { z } from "zod";
 import { STREAK_MILESTONES } from "../shared/lib/streak.js";
 import { realNameSchema } from "../shared/lib/auth-validation.js";
 
+export const firstRunBody = z.union([
+  z.object({ skipped: z.literal(true) }).strict(),
+  z
+    .object({
+      occupation: z.enum(["STUDENT", "WORKING", "JOB_SEEKING", "OWN_BUSINESS"]),
+      field: z.enum(["SOFTWARE", "BUSINESS", "DESIGN", "EDUCATION", "HEALTH", "OTHER"]),
+      lookingFor: z.enum(["TECH", "SOFT_SKILLS", "CLOUD_DEVOPS"]).nullable(),
+      level: z.enum(["NEW", "SOME", "WORK"]),
+      dailyMinutes: z.union([z.literal(5), z.literal(10), z.literal(20)]).nullable().optional(),
+    })
+    .strict(),
+]);
+
 export const weeklyGoalBody = z.object({
   period: z.enum(["DAILY", "WEEKLY"]).optional().default("WEEKLY"),
   kind: z.enum(["SESSIONS", "CHAPTERS", "MINUTES"]),

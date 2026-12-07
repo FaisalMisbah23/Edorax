@@ -21,6 +21,7 @@ import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
 import { loadBlockForSubmission } from "./access.js";
 import { effectiveAiGrading } from "../teach/ai-grading.js";
 import { adjustEnrollmentPendingReviews, lockEnrollmentVariant, recomputeChapterProgress, recordBlockStats } from "../progress/compute.js";
+import { checkpointSatisfied } from "../progress/rules.js";
 import { notifyMentorPendingReview } from "../notifications/events.js";
 import { dispatchNotification } from "../notifications/service.js";
 import { assertEnrollmentChapter } from "../courses/releases.js";
@@ -33,6 +34,8 @@ export type BlockResponseResult = {
   maxScore: number | null;
   isCorrect: boolean | null;
   status: GradeResult["status"];
+  /** Server truth: whether this response satisfies the block's checkpoint gate. */
+  checkpointSatisfied: boolean;
   explanation?: string;
   hint?: string;
   guidance?: string;
@@ -42,7 +45,7 @@ export type BlockResponseResult = {
   errorMessage?: string;
 };
 
-type Graded = GradeResult & Omit<BlockResponseResult, keyof GradeResult>;
+type Graded = GradeResult & Omit<BlockResponseResult, keyof GradeResult | "checkpointSatisfied">;
 
 /** Longest open answer accepted. About 4,000 words: far past any real answer, small for a model bill. */
 export const OPEN_ANSWER_MAX_CHARS = 20_000;
@@ -102,6 +105,7 @@ async function gradeLlmOpenQuestion(input: {
       userId: input.userId,
       config: input.config,
       answer: input.payload.text,
+      url: input.payload.url,
       attempt: input.attempt,
     });
     const storedPayload: OpenQuestionStoredPayload = {
@@ -123,7 +127,7 @@ async function gradeLlmOpenQuestion(input: {
     if (error instanceof AiError && error.code === "AI_KEY_REQUIRED") {
       throw new AiError(
         "AI_KEY_REQUIRED",
-        "Add your OpenRouter key in settings to get instant feedback on this short answer."
+        "Add your AI provider key in settings to get instant feedback on this short answer."
       );
     }
     throw error;
@@ -224,6 +228,12 @@ export async function submitBlockResponse(input: {
     maxScore: response.maxScore,
     isCorrect: response.isCorrect,
     status: response.status,
+    checkpointSatisfied: checkpointSatisfied({
+      type: block.type,
+      config: block.config,
+      status: response.status,
+      isCorrect: response.isCorrect,
+    }),
     attempt: graded.attempt ?? response.attempt,
     explanation:
       graded.explanation &&

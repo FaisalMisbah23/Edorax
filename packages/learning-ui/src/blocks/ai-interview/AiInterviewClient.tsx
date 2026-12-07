@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import type { AiInterviewInitialState, AiInterviewSessionView } from "../../shared/api/ai";
 import type { SanitizedAiInterviewConfig } from "../../shared/blocks/ai-interview/schema";
 import { fireMiniConfetti } from "../../components/learn/mini-confetti";
+import { checkpointAttrs } from "../../components/learn/checkpoint-marker";
 import { AiInterviewView, type InterviewBusy } from "./AiInterviewView";
 import { friendlyError, type ContextDrafts } from "./interview-model";
 
@@ -11,12 +12,14 @@ import { friendlyError, type ContextDrafts } from "./interview-model";
 // shows comes from the API; the learner's key is never in the browser.
 
 export function AiInterviewClient({
+  id,
   config,
   initialState,
   request,
   onComplete,
   onFeedback,
 }: {
+  id?: string;
   config: SanitizedAiInterviewConfig;
   initialState: AiInterviewInitialState;
   request: (action: "start" | "answer" | "finish" | "abandon", json: unknown) => Promise<AiInterviewSessionView>;
@@ -89,8 +92,14 @@ export function AiInterviewClient({
     }
   }
 
+  const checkpointDone = session?.status === "FINISHED";
+
   return (
-    <div ref={cardRef}>
+    <div
+      ref={cardRef}
+      {...(id && !id.startsWith("preview-") ? checkpointAttrs(id, checkpointDone) : {})}
+      className="scroll-mt-24"
+    >
       <AiInterviewView
         config={config}
         configured={initialState.configured}

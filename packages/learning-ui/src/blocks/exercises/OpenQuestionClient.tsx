@@ -28,6 +28,7 @@ export type OpenQuestionInitialState = {
   explanation?: string | null;
   hint?: string | null;
   guidance?: string | null;
+  checkpointSatisfied?: boolean;
 };
 
 export type OpenQuestionAiStatus = {
@@ -38,6 +39,7 @@ export type OpenQuestionAiStatus = {
 export type OpenQuestionRespondResult = {
   isCorrect?: boolean | null;
   status?: string;
+  checkpointSatisfied?: boolean;
   explanation?: string;
   hint?: string;
   guidance?: string;
@@ -178,13 +180,15 @@ export function OpenQuestionClient({
           setIsSuccessGlow(true);
           if (containerRef.current) fireMiniConfetti(containerRef.current);
           onFeedback?.("success");
-          onComplete?.();
         } else {
           onFeedback?.("error");
           onRetryAttempt?.();
           quizSession?.reportWrongAttempt?.();
           if ((data.attempt ?? 0) >= config.maxAttempts) onAttemptsExhausted?.();
         }
+        // Always notify the host reader after a saved response so chapter progress
+        // stays in sync with the server (including countsOnSubmit wrong answers).
+        onComplete?.();
         return;
       }
 
@@ -218,11 +222,16 @@ export function OpenQuestionClient({
   const attempt = llmResult?.attempt ?? initialState?.attempt ?? 0;
   const exhausted = llmMode && wrongLlm && attempt >= config.maxAttempts;
   const attemptsRemaining = Math.max(0, config.maxAttempts - attempt);
+  const checkpointDone =
+    submitted ||
+    llmResult?.checkpointSatisfied === true ||
+    initialState?.checkpointSatisfied === true ||
+    Boolean(config.countsOnSubmit && (llmResult !== null || initialState !== null));
 
   return (
     <div
       ref={containerRef}
-      {...(id.startsWith("preview-") ? {} : checkpointAttrs(id, submitted))}
+      {...(id.startsWith("preview-") ? {} : checkpointAttrs(id, checkpointDone))}
       className={cn(
         readerBlockGrouped(groupPosition),
         "scroll-mt-24 transition-all duration-300",

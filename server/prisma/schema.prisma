@@ -265,6 +265,10 @@ enum CareerTier {
 
 model User {
   id            String       @id @default(cuid())
+  /// First-run answers (occupation, field, lookingFor, level) or { skipped: true }.
+  firstRun      Json?
+  /// When the learner finished or closed the first-run questions; null means not yet.
+  firstRunAt    DateTime?
   email         String       @unique
   emailVerified DateTime?
   name          String?

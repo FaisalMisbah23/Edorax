@@ -1,8 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import type { ComponentProps } from "react";
 import { apiFetch } from "@/lib/api-client";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
 import { playFeedback } from "@/lib/sound-feedback";
 import { PersonalizedNote, PersonalizedPromptText } from "@/components/learn/earlier-answers";
 import type { OpenQuestionBlockState } from "@/shared/api/blocks";
@@ -16,7 +16,6 @@ type Props = Omit<ComponentProps<typeof SharedOpenQuestionClient>, "personalized
 };
 
 export function OpenQuestionClient({ personalized, ...props }: Props) {
-  const router = useRouter();
   return (
     <SharedOpenQuestionClient
       {...props}
@@ -32,8 +31,7 @@ export function OpenQuestionClient({ personalized, ...props }: Props) {
           json: payload,
         })
       }
-      onComplete={() => router.refresh()}
-      onAttemptsExhausted={() => router.refresh()}
+      onComplete={notifyChapterProgressChanged}
       onFeedback={playFeedback}
     />
   );

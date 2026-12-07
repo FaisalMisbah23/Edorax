@@ -7,6 +7,9 @@
 //   { success: true, data }  |  { success: false, message, code, errors? }
 // `apiFetch` unwraps `data` and throws `ApiError` for anything else.
 
+import { CHAPTER_PROGRESS_UPDATED_HEADER } from "@/shared/api/chapters";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
+
 export type ApiFieldError = { field: string; message: string };
 
 export class ApiError extends Error {
@@ -61,7 +64,11 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
     headers: apiHeaders(init),
     body: json !== undefined ? JSON.stringify(json) : undefined,
   });
-  return parseApiResponse<T>(response);
+  const data = await parseApiResponse<T>(response);
+  if (response.headers?.get(CHAPTER_PROGRESS_UPDATED_HEADER) === "1") {
+    notifyChapterProgressChanged();
+  }
+  return data;
 }
 
 /** Retry safe reads once; never replay a potentially successful mutation. */

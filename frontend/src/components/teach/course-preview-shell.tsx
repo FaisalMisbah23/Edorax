@@ -136,6 +136,7 @@ export function CoursePreviewShell({
   prevChapter,
   nextChapter,
   initialView = "reader",
+  heroVideo = null,
   children,
 }: {
   course: PreviewCourseMeta;
@@ -145,6 +146,7 @@ export function CoursePreviewShell({
   prevChapter: PreviewChapterSummary | null;
   nextChapter: PreviewChapterSummary | null;
   initialView?: "reader" | "overview";
+  heroVideo?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -829,7 +831,7 @@ export function CoursePreviewShell({
                 style={{ "--reader-pt": focusMode ? "2.5rem" : "2rem" } as CSSProperties}
               >
                 <div className="mx-auto max-w-[40rem]">
-                  <header className="mb-10">
+                  <header className={heroVideo ? "mb-6" : "mb-10"}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-mono text-xs tabular-nums text-muted-foreground">
                         {activeChapter.lessonLabel}
@@ -877,7 +879,15 @@ export function CoursePreviewShell({
                       </p>
                     ) : null}
                   </header>
+                </div>
 
+                {heroVideo ? (
+                  <div className="mx-auto mb-8 w-full max-w-[40rem]">
+                    {heroVideo}
+                  </div>
+                ) : null}
+
+                <div className="mx-auto max-w-[40rem]">
                   <SharedChecklistProvider initialChecks={{}}>
                     <PredictRevealProvider gate={false} revealed={true}>
                       <article

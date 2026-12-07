@@ -3,6 +3,7 @@ import { prisma } from "../../db/prisma.js";
 import { LEAGUE_TIERS, type LeagueOutcome, type LeagueTier } from "../../shared/api/gamification.js";
 import { dateToDayKey, dayKeyToDate, shiftDayKey } from "../../shared/lib/local-date.js";
 import {
+  LEAGUE_TIER_LABELS,
   leagueDemotionZone,
   leaguePromotionZone,
   leagueWeeklyGoal,
@@ -15,6 +16,7 @@ import { currentLeaderboardWeek, loadListableLearners } from "./leaderboard.js";
 import { gamificationFeatures } from "./flags.js";
 import { LEAGUE_PROMOTION_CREDITS, creditKeys, earnCredits } from "./credits.js";
 import { LEAGUE_SHIELD_REWARD } from "../../shared/gamification/rewards.js";
+import { notifyLeaguePromoted, notifyLeagueProtected } from "../notifications/events.js";
 
 // Global weekly XP leagues. Every opted-in learner sits in one of ten tiers from Bronze to Diamond; at the
 // Monday 00:00 UTC reset the week's global XP ranks each tier. Learners can promote by finishing
@@ -95,7 +97,8 @@ export async function resetLeaguesForWeek(weekKey: Date): Promise<LeagueResetRes
 
     const placements: Prisma.LeaguePlacementCreateManyInput[] = [];
     const moves = new Map<LeagueTier, string[]>();
-    const promoted: string[] = [];
+    const promoted: { userId: string; toTier: LeagueTier; outcome: "PROMOTED" | "PROMOTED_TARGET" | "PROMOTED_BOTH" }[] = [];
+    const protectedLearners: { userId: string; tier: LeagueTier; outcome: "SHIELD_HELD" | "RECOVERY_HELD" }[] = [];
     const features = gamificationFeatures();
     for (const [tier, rows] of byTier) {
       rows.sort((a, b) => b.xp - a.xp || a.createdAt.getTime() - b.createdAt.getTime());
@@ -123,10 +126,17 @@ export async function resetLeaguesForWeek(weekKey: Date): Promise<LeagueResetRes
             tierAfter = prevLeagueTier(tier)!;
           }
         }
-        if (outcome === "PROMOTED" || outcome === "PROMOTED_TARGET" || outcome === "PROMOTED_BOTH") result.promoted += 1;
-        else if (outcome === "DEMOTED") result.demoted += 1;
-        else result.held += 1;
-        if (outcome === "PROMOTED" || outcome === "PROMOTED_TARGET" || outcome === "PROMOTED_BOTH") promoted.push(row.userId);
+        if (outcome === "PROMOTED" || outcome === "PROMOTED_TARGET" || outcome === "PROMOTED_BOTH") {
+          result.promoted += 1;
+          promoted.push({ userId: row.userId, toTier: tierAfter, outcome });
+        } else if (outcome === "DEMOTED") {
+          result.demoted += 1;
+        } else {
+          result.held += 1;
+          if (outcome === "SHIELD_HELD" || outcome === "RECOVERY_HELD") {
+            protectedLearners.push({ userId: row.userId, tier, outcome });
+          }
+        }
         placements.push({ userId: row.userId, weekKey, tier, rank, xp: row.xp, outcome });
         if (tierAfter !== tier) {
           const ids = moves.get(tierAfter) ?? [];
@@ -148,12 +158,35 @@ export async function resetLeaguesForWeek(weekKey: Date): Promise<LeagueResetRes
     if (placements.length > 0) {
       await tx.leaguePlacement.createMany({ data: placements });
     }
+    const weekKeyStr = dateToDayKey(weekKey);
     // A promoted learner earns Build Credits; keyed by week so each promotion pays once.
-    if (gamificationFeatures().credits && promoted.length > 0) {
-      const weekKeyStr = dateToDayKey(weekKey);
-      for (const userId of promoted) {
-        await earnCredits(tx, userId, creditKeys.leaguePromotion(weekKeyStr), LEAGUE_PROMOTION_CREDITS);
+    if (features.credits && promoted.length > 0) {
+      for (const item of promoted) {
+        await earnCredits(tx, item.userId, creditKeys.leaguePromotion(weekKeyStr), LEAGUE_PROMOTION_CREDITS);
       }
+    }
+    for (const item of promoted) {
+      await notifyLeaguePromoted(
+        {
+          userId: item.userId,
+          weekKey: weekKeyStr,
+          toTierLabel: LEAGUE_TIER_LABELS[item.toTier],
+          outcome: item.outcome,
+          creditsEarned: features.credits ? LEAGUE_PROMOTION_CREDITS : 0,
+        },
+        { tx }
+      );
+    }
+    for (const item of protectedLearners) {
+      await notifyLeagueProtected(
+        {
+          userId: item.userId,
+          weekKey: weekKeyStr,
+          tierLabel: LEAGUE_TIER_LABELS[item.tier],
+          outcome: item.outcome,
+        },
+        { tx }
+      );
     }
     return result;
   });

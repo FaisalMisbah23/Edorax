@@ -8,6 +8,7 @@ import {
 } from "@buildment/learning-ui/components/learn/checklist";
 import { playFeedback } from "@/lib/sound-feedback";
 import { saveChecklistItem } from "@/server/actions/progress";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
 
 export type { ChecklistItemData };
 export const Checklist = SharedChecklist;
@@ -30,6 +31,7 @@ export function ChecklistProvider({
     const result = await saveChecklistItem({ chapterId, itemId, checked });
     if (!result.ok) throw new Error(result.error);
     checks.current = { ...checks.current, [itemId]: checked };
+    notifyChapterProgressChanged();
   }, [chapterId]);
 
   return (
