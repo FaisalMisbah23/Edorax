@@ -21,8 +21,14 @@ import {
   type VoiceStartOptions,
   type VoiceTurnCallbacks,
 } from "@buildment/learning-ui/components/voice/VoiceAiSession";
-import { useGeminiLive } from "@buildment/learning-ui/lib/use-gemini-live";
+import { useGeminiLive, type VoiceRnnoiseAssets } from "@buildment/learning-ui/lib/use-gemini-live";
 import { VOICE_MODE_META, type VoiceMode } from "@/shared/voice/modes";
+
+const RNNOISE_ASSETS: VoiceRnnoiseAssets = {
+  workletUrl: "/vendor/rnnoise/rnnoiseWorklet.js",
+  wasmUrl: "/vendor/rnnoise/rnnoise.wasm",
+  simdWasmUrl: "/vendor/rnnoise/rnnoise_simd.wasm",
+};
 import type { VoiceBoard, VoiceLiveVoiceName, VoiceTurn } from "@/shared/voice/schema";
 import type { VoiceSessionView, VoiceStatusResponse } from "@/shared/voice/api";
 import { cn } from "@/lib/utils";
@@ -82,6 +88,7 @@ function VoiceAiWidgetInner({
   const [authRequired, setAuthRequired] = useState(false);
   const [session, setSession] = useState<VoiceSessionView | null>(null);
   const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
+  const [headphonesMode, setHeadphonesMode] = useState(false);
   const [livePending, setLivePending] = useState(false);
   const [sessionUsedLive, setSessionUsedLive] = useState(false);
   const [liveDropped, setLiveDropped] = useState(false);
@@ -127,6 +134,8 @@ function VoiceAiWidgetInner({
   }, []);
 
   const live = useGeminiLive({
+    rnnoiseAssets: RNNOISE_ASSETS,
+    headphonesMode,
     onBoard: (board) => {
       latestBoardRef.current = board;
       boardChangedRef.current = true;
@@ -480,6 +489,10 @@ function VoiceAiWidgetInner({
     [topic]
   );
 
+  const handleToggleHeadphonesMode = useCallback(() => {
+    setHeadphonesMode((prev) => !prev);
+  }, []);
+
   const liveController: VoiceLiveController | null = useMemo(() => {
     if (!live.connected && !live.connecting && !liveDropped) return null;
     return {
@@ -487,6 +500,8 @@ function VoiceAiWidgetInner({
       connecting: live.connecting,
       micActive: live.micActive,
       micStarting: live.micStarting,
+      noiseFilterActive: live.noiseFilterActive,
+      headphonesMode,
       awaitingReply: live.awaitingReply,
       speaking: live.speaking,
       isOpeningTurn: live.isOpeningTurn,
@@ -502,8 +517,9 @@ function VoiceAiWidgetInner({
       onSetMuted: live.setMuted,
       onInterrupt: live.interrupt,
       onReconnect: liveDropped ? handleReconnectLive : undefined,
+      onToggleHeadphonesMode: handleToggleHeadphonesMode,
     };
-  }, [handleReconnectLive, live, liveDropped]);
+  }, [handleReconnectLive, handleToggleHeadphonesMode, headphonesMode, live, liveDropped]);
 
   if (authRequired) {
     return (

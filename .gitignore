@@ -50,8 +50,9 @@ server/src/generated/
 .qwen/
 AGENTS.md
 
-# prebundled mermaid copied from node_modules (see frontend/scripts/copy-mermaid.mjs)
+# prebundled browser vendor assets copied from node_modules
 frontend/public/vendor/mermaid.min.js
+frontend/public/vendor/rnnoise/
 .gstack/
 
 # Local cross-agent handoff (not committed)

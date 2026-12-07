@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
+  Headphones,
   Keyboard,
   LayoutPanelLeft,
   Loader2,
@@ -11,6 +12,7 @@ import {
   MicOff,
   Radio,
   Send,
+  ShieldCheck,
   Square,
   Volume2,
   VolumeX,
@@ -46,6 +48,8 @@ export type VoiceLiveController = {
   connecting: boolean;
   micActive: boolean;
   micStarting?: boolean;
+  noiseFilterActive?: boolean;
+  headphonesMode?: boolean;
   awaitingReply?: boolean;
   speaking: boolean;
   isOpeningTurn?: boolean;
@@ -61,6 +65,7 @@ export type VoiceLiveController = {
   onSetMuted: (muted: boolean) => void;
   onInterrupt: () => void;
   onReconnect?: () => void;
+  onToggleHeadphonesMode?: () => void;
 };
 
 export type VoiceAiSessionProps = {
@@ -741,6 +746,12 @@ export function VoiceAiSession({
                 {stageKind === "listening" && currentAudioLevel >= 0.12 ? (
                   <span className="text-[11px] font-semibold text-primary">Voice detected</span>
                 ) : null}
+                {isLive && live?.noiseFilterActive ? (
+                  <span className="inline-flex items-center gap-1 border border-border bg-card px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                    <ShieldCheck className="size-3 text-primary" aria-hidden />
+                    Voice Focus
+                  </span>
+                ) : null}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{statusHint}</p>
               {handsFree && !isLive ? (
@@ -970,6 +981,25 @@ export function VoiceAiSession({
                 className="min-h-11 text-xs"
               >
                 {handsFree ? "Hands-free on" : "Hands-free"}
+              </Button>
+            ) : null}
+
+            {isLive && live?.onToggleHeadphonesMode ? (
+              <Button
+                type="button"
+                variant={live.headphonesMode ? "secondary" : "outline"}
+                size="sm"
+                onClick={live.onToggleHeadphonesMode}
+                aria-pressed={Boolean(live.headphonesMode)}
+                title={
+                  live.headphonesMode
+                    ? "Headphones mode active: instant soft interruption"
+                    : "Speakers mode active: extra echo protection for laptop speakers"
+                }
+                className="min-h-11 text-xs"
+              >
+                <Headphones className="size-4" aria-hidden />
+                {live.headphonesMode ? "Headphones" : "Speakers"}
               </Button>
             ) : null}
 

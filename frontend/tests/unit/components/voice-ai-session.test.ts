@@ -159,6 +159,8 @@ describe("VoiceAiSession", () => {
         connected: true,
         connecting: false,
         micActive: true,
+        noiseFilterActive: true,
+        headphonesMode: false,
         speaking: false,
         muted: false,
         audioLevel: 0.5,
@@ -170,9 +172,12 @@ describe("VoiceAiSession", () => {
         onSendText: noop,
         onSetMuted: noop,
         onInterrupt: noop,
+        onToggleHeadphonesMode: noop,
       },
     });
     expect(activeLiveHtml).toContain("Live");
+    expect(activeLiveHtml).toContain("Voice Focus");
+    expect(activeLiveHtml).toContain("Speakers");
     expect(activeLiveHtml).toContain('data-testid="voice-call-stage"');
     expect(activeLiveHtml).toContain('data-testid="voice-waveform"');
     expect(activeLiveHtml).toContain("Listening to you");
