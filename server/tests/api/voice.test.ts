@@ -366,7 +366,7 @@ describe("Voice AI API", () => {
       expect(primaryBody).toContain('"targetTokens":16000');
       expect(primaryBody).toContain('"endOfSpeechSensitivity":"END_SENSITIVITY_LOW"');
       expect(primaryBody).toContain('"prefixPaddingMs":300');
-      expect(primaryBody).toContain('"silenceDurationMs":1600');
+      expect(primaryBody).toContain('"silenceDurationMs":2200');
       expect(primaryBody).toContain('"mode":"smart"');
       expect(primaryBody).toContain('"languageCodes":["en-PK","en-IN","en-US"]');
       expect(transcribeBody).toContain('"model":"models/gemini-3.5-transcribe-live"');
