@@ -352,9 +352,11 @@ describe("Voice AI API", () => {
       const lastFetchInit = fetchMock.mock.calls.at(-1)?.[1] as { body?: string } | undefined;
       expect(lastFetchInit?.body).toContain('"handle":"resume-handle-abc123"');
       expect(lastFetchInit?.body).toContain('"contextWindowCompression"');
+      expect(lastFetchInit?.body).toContain('"triggerTokens":32000');
+      expect(lastFetchInit?.body).toContain('"targetTokens":16000');
       expect(lastFetchInit?.body).toContain('"endOfSpeechSensitivity":"END_SENSITIVITY_LOW"');
       expect(lastFetchInit?.body).toContain('"prefixPaddingMs":300');
-      expect(lastFetchInit?.body).toContain('"silenceDurationMs":850');
+      expect(lastFetchInit?.body).toContain('"silenceDurationMs":2000');
       expect(lastFetchInit?.body).toContain('"mode":"smart"');
       expect(lastFetchInit?.body).toContain('"languageCodes":["en-US"]');
 

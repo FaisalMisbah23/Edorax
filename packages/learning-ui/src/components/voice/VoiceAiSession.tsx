@@ -51,6 +51,7 @@ export type VoiceLiveController = {
   noiseFilterActive?: boolean;
   headphonesMode?: boolean;
   noisyRoom?: boolean;
+  userSpeaking?: boolean;
   awaitingReply?: boolean;
   speaking: boolean;
   isOpeningTurn?: boolean;
@@ -58,6 +59,7 @@ export type VoiceLiveController = {
   audioLevel: number;
   aiAudioLevel?: number;
   liveUserText: string;
+  liveUserInterim?: boolean;
   liveAssistantText: string;
   error: string | null;
   onStartMic: (deviceId?: string) => Promise<boolean>;
@@ -621,7 +623,7 @@ export function VoiceAiSession({
           : isListening
             ? liveTapToTalk
               ? "Speak clearly, then tap the mic or press Space to send."
-              : "Speak naturally and take pauses. The tutor waits until you finish."
+              : "Speak naturally. Long answers get extra pause time, or tap Done speaking when finished."
             : "Mic is muted. Click Unmute or press Space to speak, or type below."
       : isListening
         ? handsFree
@@ -856,16 +858,31 @@ export function VoiceAiSession({
           })}
 
           {/* Live / pending learner speech bubble */}
-          {liveUserCaption ? (
+          {liveUserCaption || (isLive && Boolean(live?.userSpeaking) && !isSpeaking && !isAwaitingReply) ? (
             <div className="flex flex-col items-end" data-testid="voice-live-user">
               <div className="max-w-[88%] border-2 border-primary bg-secondary px-3.5 py-2.5 text-sm leading-relaxed text-secondary-foreground">
                 <div className="mb-1 flex items-center gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-primary">You</span>
-                  <span className="bg-primary px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground">
-                    {isListening ? "Live" : "Heard"}
+                  <span className="inline-flex items-center gap-1 bg-primary px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground">
+                    {isLive && (live?.liveUserInterim || live?.userSpeaking) ? (
+                      <>
+                        <span className="size-1.5 rounded-full bg-brand-yellow motion-safe:animate-pulse" aria-hidden />
+                        Speaking live
+                      </>
+                    ) : isListening ? (
+                      "Live"
+                    ) : (
+                      "Heard"
+                    )}
                   </span>
                 </div>
-                <p>{liveUserCaption}</p>
+                {liveUserCaption ? (
+                  <p className={cn(isLive && live?.liveUserInterim ? "text-secondary-foreground/85" : "")}>
+                    {liveUserCaption}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">Listening to your answer...</p>
+                )}
               </div>
             </div>
           ) : null}
@@ -987,7 +1004,12 @@ export function VoiceAiSession({
               </Button>
             ) : null}
 
-            {isLive && live?.onSendNow && liveUserCaption && !isSpeaking && !isAwaitingReply && !session.limitReached ? (
+            {isLive &&
+            live?.onSendNow &&
+            (Boolean(live.userSpeaking) || Boolean(liveUserCaption)) &&
+            !isSpeaking &&
+            !isAwaitingReply &&
+            !session.limitReached ? (
               <Button
                 type="button"
                 variant="secondary"

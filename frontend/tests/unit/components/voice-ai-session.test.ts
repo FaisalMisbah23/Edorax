@@ -162,10 +162,12 @@ describe("VoiceAiSession", () => {
         noiseFilterActive: true,
         headphonesMode: false,
         noisyRoom: true,
+        userSpeaking: true,
         speaking: false,
         muted: false,
         audioLevel: 0.5,
         liveUserText: "Can you explain reverse proxies?",
+        liveUserInterim: true,
         liveAssistantText: "Sure, a reverse proxy sits in front of your app servers.",
         error: null,
         onStartMic: async () => true,
@@ -179,10 +181,38 @@ describe("VoiceAiSession", () => {
       },
     });
     expect(activeLiveHtml).toContain("Live");
+    expect(activeLiveHtml).toContain("Speaking live");
     expect(activeLiveHtml).toContain("Voice Focus");
     expect(activeLiveHtml).toContain("Speakers");
     expect(activeLiveHtml).toContain("Noisy room");
     expect(activeLiveHtml).toContain("Done speaking");
+
+    // Even before liveUserText arrives, userSpeaking immediately shows the live bubble and Done speaking button.
+    const earlySpeakingHtml = renderSession({
+      session: makeSession(),
+      live: {
+        connected: true,
+        connecting: false,
+        micActive: true,
+        userSpeaking: true,
+        speaking: false,
+        muted: false,
+        audioLevel: 0.4,
+        liveUserText: "",
+        liveAssistantText: "",
+        error: null,
+        onStartMic: async () => true,
+        onStopMic: noop,
+        onSendNow: noop,
+        onSendText: noop,
+        onSetMuted: noop,
+        onInterrupt: noop,
+      },
+    });
+    expect(earlySpeakingHtml).toContain('data-testid="voice-live-user"');
+    expect(earlySpeakingHtml).toContain("Speaking live");
+    expect(earlySpeakingHtml).toContain("Listening to your answer...");
+    expect(earlySpeakingHtml).toContain("Done speaking");
     expect(activeLiveHtml).toContain('data-testid="voice-call-stage"');
     expect(activeLiveHtml).toContain('data-testid="voice-waveform"');
     expect(activeLiveHtml).toContain("Listening to you");

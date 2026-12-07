@@ -180,11 +180,14 @@ export async function mintVoiceLiveToken(
         startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
         endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
         prefixPaddingMs: 300,
-        silenceDurationMs: 850,
+        silenceDurationMs: 2000,
       },
     },
     contextWindowCompression: {
-      slidingWindow: {},
+      triggerTokens: 32000,
+      slidingWindow: {
+        targetTokens: 16000,
+      },
     },
     sessionResumption: input.resumeHandle ? { handle: input.resumeHandle } : {},
     inputAudioTranscription: {
