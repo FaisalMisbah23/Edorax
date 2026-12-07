@@ -74,6 +74,9 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     this.gateOpen = false;
     this.hangoverFrames = 0;
     this.bargeInStreak = 0;
+    this.speechFramesInTurn = 0;
+    this.postSpeechSilenceFrames = 0;
+    this.awaitingServerReply = false;
     this.preRoll = [];
     this.maxPreRollFrames = 3;
 
@@ -82,16 +85,23 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       if (data.type === "active") {
         this.active = Boolean(data.value);
         if (!this.active) {
-          this.flush();
+          this.flush(false);
+        } else {
+          this.awaitingServerReply = false;
+          this.speechFramesInTurn = 0;
+          this.postSpeechSilenceFrames = 0;
         }
       } else if (data.type === "flush") {
-        this.flush();
+        this.flush(Boolean(data.pauseUntilSpeech));
       } else if (data.type === "aiSpeaking") {
         const next = Boolean(data.value);
         if (this.aiSpeaking && !next) {
           this.reverbCooldownFrames = 4;
         }
         this.aiSpeaking = next;
+        this.awaitingServerReply = false;
+        this.speechFramesInTurn = 0;
+        this.postSpeechSilenceFrames = 0;
         if (next && !this.headphonesMode) {
           this.gateOpen = false;
           this.hangoverFrames = 0;
@@ -125,8 +135,11 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       }
 
       if (this.bargeInStreak >= 2) {
+        this.awaitingServerReply = false;
         this.gateOpen = true;
         this.hangoverFrames = 3;
+        this.speechFramesInTurn = Math.max(this.speechFramesInTurn, 2);
+        this.postSpeechSilenceFrames = 0;
         this.reverbCooldownFrames = 0;
         // Flush trailing pre-roll so deliberate barge-in words are never clipped.
         for (const buffered of this.preRoll) {
@@ -147,12 +160,15 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     }
 
     const speechThreshold = this.noisyRoom
-      ? Math.max(0.042, this.noiseFloor * 4.5)
-      : Math.max(0.015, this.noiseFloor * 2.5);
+      ? Math.max(0.032, this.noiseFloor * 4.0)
+      : Math.max(0.009, this.noiseFloor * 2.2);
     if (rms >= speechThreshold) {
       const justOpened = !this.gateOpen;
+      this.awaitingServerReply = false;
       this.gateOpen = true;
       this.hangoverFrames = 3;
+      this.speechFramesInTurn += 1;
+      this.postSpeechSilenceFrames = 0;
       if (justOpened && this.preRoll.length > 0) {
         for (const buffered of this.preRoll) {
           this.port.postMessage({ pcm: buffered.buffer, level: Math.min(1, rms * 8) }, [buffered.buffer]);
@@ -178,10 +194,33 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     if (this.preRoll.length > this.maxPreRollFrames) {
       this.preRoll.shift();
     }
+
+    // Hybrid client VAD: after >= 200ms real speech and 900ms clean silence, explicitly signal end of turn
+    // and pause empty silence frames until speech resumes or the tutor starts replying.
+    if (this.speechFramesInTurn >= 2) {
+      this.postSpeechSilenceFrames += 1;
+      if (this.postSpeechSilenceFrames >= 9) {
+        this.speechFramesInTurn = 0;
+        this.postSpeechSilenceFrames = 0;
+        this.awaitingServerReply = true;
+        this.port.postMessage({ speechEnded: true, level: 0 });
+        return;
+      }
+    } else if (this.speechFramesInTurn > 0) {
+      this.postSpeechSilenceFrames += 1;
+      if (this.postSpeechSilenceFrames >= 4) {
+        this.speechFramesInTurn = 0;
+        this.postSpeechSilenceFrames = 0;
+      }
+    }
+
+    if (this.awaitingServerReply) {
+      return;
+    }
     this.emitSilenceFrame();
   }
 
-  flush() {
+  flush(pauseUntilSpeech = false) {
     this.acc = 0;
     this.accCount = 0;
     this.phase = 0;
@@ -189,6 +228,9 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     this.gateOpen = false;
     this.hangoverFrames = 0;
     this.bargeInStreak = 0;
+    this.speechFramesInTurn = 0;
+    this.postSpeechSilenceFrames = 0;
+    this.awaitingServerReply = pauseUntilSpeech;
     if (this.outIdx > 0) {
       const partial = this.out.slice(0, this.outIdx);
       const rms = this.sampleCount > 0 ? Math.sqrt(this.sumSq / this.sampleCount) : 0;
@@ -559,6 +601,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const assistantTurnBufRef = useRef("");
   const isOpeningTurnRef = useRef(false);
   const openingProtocolDoneRef = useRef(false);
+  const pendingToolReplyRef = useRef(false);
   const resumeHandleRef = useRef<string | null>(null);
   const rotatingRef = useRef(false);
 
@@ -983,7 +1026,15 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
         }
 
-        // Gentle speech dynamics compressor: levels foreground speech without pumping quiet room noise like browser AGC.
+        // Clean +5dB makeup gain after RNNoise strips room noise, then gentle dynamics compression
+        // so soft questions stay clear without browser AGC pumping distant background voices.
+        if (typeof ctx.createGain === "function") {
+          const makeupGain = ctx.createGain();
+          makeupGain.gain.value = 1.8;
+          tailNode.connect(makeupGain);
+          tailNode = makeupGain;
+        }
+
         if (typeof ctx.createDynamicsCompressor === "function") {
           const compressor = ctx.createDynamicsCompressor();
           compressor.threshold.value = -24;
@@ -995,7 +1046,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           tailNode = compressor;
         }
 
-        // Stage 4: Adaptive foreground speech gate + 300ms pre-roll + boxcar 16kHz downsampler.
+        // Stage 4: Adaptive foreground speech gate + 300ms pre-roll + Hybrid VAD + boxcar 16kHz downsampler.
         const blob = new Blob([PCM_CAPTURE_WORKLET_CODE], { type: "application/javascript" });
         const url = URL.createObjectURL(blob);
         captureWorkletUrlRef.current = url;
@@ -1005,9 +1056,18 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         const worklet = new AudioWorkletNode(ctx, "edorax-pcm-processor");
         captureWorkletRef.current = worklet;
 
-        worklet.port.onmessage = (event: MessageEvent<{ pcm?: ArrayBuffer; level: number; flushed?: boolean }>) => {
+        worklet.port.onmessage = (
+          event: MessageEvent<{ pcm?: ArrayBuffer; level: number; flushed?: boolean; speechEnded?: boolean }>
+        ) => {
           setAudioLevel(event.data.level);
           const socket = wsRef.current;
+          if (event.data.speechEnded) {
+            if (!speakingRef.current && socket && socket.readyState === WebSocket.OPEN) {
+              setAwaitingReply(true);
+              socket.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+            }
+            return;
+          }
           if (event.data.pcm && socket && socket.readyState === WebSocket.OPEN) {
             const b64 = bytesToBase64(new Uint8Array(event.data.pcm));
             socket.send(
@@ -1059,7 +1119,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     [initMicPipeline]
   );
 
-  // Immediately flushes trailing PCM and signals end-of-turn while keeping the live mic open.
+  // Immediately flushes trailing PCM, pauses empty silence frames, and signals end-of-turn while keeping the live mic open.
   const sendNow = useCallback(() => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -1067,7 +1127,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     const worklet = captureWorkletRef.current;
     if (worklet) {
       pendingStreamEndRef.current = true;
-      worklet.port.postMessage({ type: "flush" });
+      worklet.port.postMessage({ type: "flush", pauseUntilSpeech: true });
       return;
     }
     ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
@@ -1141,6 +1201,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       assistantTurnBufRef.current = "";
       isOpeningTurnRef.current = false;
       openingProtocolDoneRef.current = false;
+      pendingToolReplyRef.current = false;
       rotatingRef.current = false;
       setIsOpeningTurn(false);
       setModelResponding(false);
@@ -1259,6 +1320,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
 
           if (msg.toolCall?.functionCalls?.length) {
+            pendingToolReplyRef.current = true;
+            setAwaitingReply(true);
             const functionResponses = msg.toolCall.functionCalls.map((call) => {
               if (call.name === "update_board" && call.args) {
                 const board = normalizeBoardFromToolArgs(call.args);
@@ -1280,12 +1343,13 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             clearPlayback(false);
             setModelResponding(false);
             setAwaitingReply(false);
+            pendingToolReplyRef.current = false;
+            assistantTurnBufRef.current = "";
+            setLiveAssistantText("");
             if (isOpeningTurnRef.current) {
               isOpeningTurnRef.current = false;
               openingProtocolDoneRef.current = false;
               setIsOpeningTurn(false);
-              assistantTurnBufRef.current = "";
-              setLiveAssistantText("");
             }
           }
 
@@ -1304,6 +1368,11 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           if (content.modelTurn?.parts) {
             for (const part of content.modelTurn.parts) {
               if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
+                pendingToolReplyRef.current = false;
+                if (!speakingRef.current) {
+                  speakingRef.current = true;
+                  captureWorkletRef.current?.port.postMessage({ type: "aiSpeaking", value: true });
+                }
                 setAwaitingReply(false);
                 setModelResponding(true);
                 enqueuePcm24k(part.inlineData.data);
@@ -1312,6 +1381,11 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
 
           if (content.outputTranscription?.text) {
+            pendingToolReplyRef.current = false;
+            if (!speakingRef.current) {
+              speakingRef.current = true;
+              captureWorkletRef.current?.port.postMessage({ type: "aiSpeaking", value: true });
+            }
             setAwaitingReply(false);
             setModelResponding(true);
             assistantTurnBufRef.current = appendTranscriptPiece(
@@ -1322,12 +1396,20 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
 
           if (content.turnComplete) {
+            const userFinal = userTurnBufRef.current.trim();
+            const assistantFinal = assistantTurnBufRef.current.trim();
+
+            // Gemini 3.8 Live emits an empty turnComplete right after an async toolCall before speaking.
+            // Keep Tutor thinking active until the post-tool spoken reply actually starts.
+            if (!assistantFinal && pendingToolReplyRef.current) {
+              setModelResponding(false);
+              return;
+            }
+
+            pendingToolReplyRef.current = false;
             setAwaitingReply(false);
             setModelResponding(false);
             signalPlaybackTurnComplete();
-
-            const userFinal = userTurnBufRef.current.trim();
-            const assistantFinal = assistantTurnBufRef.current.trim();
 
             if (isOpeningTurnRef.current) {
               openingProtocolDoneRef.current = true;

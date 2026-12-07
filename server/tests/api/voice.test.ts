@@ -354,7 +354,7 @@ describe("Voice AI API", () => {
       expect(lastFetchInit?.body).toContain('"contextWindowCompression"');
       expect(lastFetchInit?.body).toContain('"endOfSpeechSensitivity":"END_SENSITIVITY_LOW"');
       expect(lastFetchInit?.body).toContain('"prefixPaddingMs":300');
-      expect(lastFetchInit?.body).toContain('"silenceDurationMs":1000');
+      expect(lastFetchInit?.body).toContain('"silenceDurationMs":850');
       expect(lastFetchInit?.body).toContain('"mode":"smart"');
       expect(lastFetchInit?.body).toContain('"languageCodes":["en-US"]');
 

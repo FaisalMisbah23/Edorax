@@ -187,20 +187,26 @@ export function VoiceHubClient({
     }
     return MODE_PRESETS[initialMode][0]!.id;
   });
-  const [customTopic, setCustomTopic] = useState("");
+  const [customTopicDraft, setCustomTopicDraft] = useState("");
+  const [appliedCustomTopic, setAppliedCustomTopic] = useState("");
 
   const activePreset = presets.find((p) => p.id === presetId) ?? presets[0]!;
-  const effectiveTopic = customTopic.trim() || activePreset.topic;
-  const effectiveTitle = customTopic.trim()
-    ? `${VOICE_MODE_META[mode].label}: ${customTopic.trim().slice(0, 60)}`
+  const effectiveTopic = appliedCustomTopic || activePreset.topic;
+  const effectiveTitle = appliedCustomTopic
+    ? `${VOICE_MODE_META[mode].label}: ${appliedCustomTopic.slice(0, 60)}`
     : activePreset.title;
-  const effectiveOpening = customTopic.trim() ? undefined : activePreset.opening;
-  const effectiveBoard = customTopic.trim() ? null : (activePreset.initialBoard ?? null);
+  const effectiveOpening = appliedCustomTopic ? undefined : activePreset.opening;
+  const effectiveBoard = appliedCustomTopic ? null : (activePreset.initialBoard ?? null);
+
+  const applyCustomTopic = () => {
+    setAppliedCustomTopic(customTopicDraft.trim());
+  };
 
   const handleModeChange = (nextMode: VoiceMode) => {
     setMode(nextMode);
     setPresetId(MODE_PRESETS[nextMode][0]!.id);
-    setCustomTopic("");
+    setCustomTopicDraft("");
+    setAppliedCustomTopic("");
   };
 
   return (
@@ -236,14 +242,15 @@ export function VoiceHubClient({
       <div className="flex flex-col gap-3 border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Topic presets">
           {presets.map((preset) => {
-            const selected = !customTopic.trim() && preset.id === activePreset.id;
+            const selected = !appliedCustomTopic && preset.id === activePreset.id;
             return (
               <button
                 key={preset.id}
                 type="button"
                 onClick={() => {
                   setPresetId(preset.id);
-                  setCustomTopic("");
+                  setCustomTopicDraft("");
+                  setAppliedCustomTopic("");
                 }}
                 aria-pressed={selected}
                 className={cn(
@@ -259,20 +266,34 @@ export function VoiceHubClient({
           })}
         </div>
 
-        <div className="flex items-center gap-2 sm:w-72">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            applyCustomTopic();
+          }}
+          className="flex items-center gap-2 sm:w-80"
+        >
           <label htmlFor="voice-custom-topic" className="sr-only">
             Or enter any topic
           </label>
           <input
             id="voice-custom-topic"
             type="text"
-            value={customTopic}
-            onChange={(e) => setCustomTopic(e.target.value)}
+            value={customTopicDraft}
+            onChange={(e) => setCustomTopicDraft(e.target.value)}
+            onBlur={applyCustomTopic}
             placeholder="Or type any topic..."
             maxLength={140}
             className="min-h-10 w-full border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
           />
-        </div>
+          <button
+            type="submit"
+            disabled={customTopicDraft.trim() === appliedCustomTopic}
+            className="min-h-10 shrink-0 border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-foreground disabled:opacity-50"
+          >
+            Apply
+          </button>
+        </form>
       </div>
 
       {/* Reusable Voice AI Session */}

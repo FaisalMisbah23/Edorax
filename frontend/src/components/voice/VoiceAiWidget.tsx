@@ -226,7 +226,7 @@ function VoiceAiWidgetInner({
         .then((updated) => {
           setSession(updated);
           if (updated.limitReached) {
-            live.disconnect();
+            live.stopMic(false);
           }
         })
         .catch(() => {
@@ -239,6 +239,13 @@ function VoiceAiWidgetInner({
     liveConnectRef.current = live.connect;
     liveStartMicRef.current = live.startMic;
   }, [live]);
+
+  // Wait for the tutor's closing sentence to finish playing before disconnecting on turn limit.
+  useEffect(() => {
+    if (session?.limitReached && live.connected && !live.speaking) {
+      live.disconnect();
+    }
+  }, [live, session?.limitReached]);
 
   useEffect(() => {
     let active = true;
@@ -260,6 +267,10 @@ function VoiceAiWidgetInner({
     return () => {
       active = false;
       turnAbortRef.current?.abort();
+      const current = sessionRef.current;
+      if (current && current.status === "ACTIVE" && current.turnCount === 0 && !finishingRef.current) {
+        void abandonVoiceSession(current.id).catch(() => {});
+      }
     };
   }, []);
 
@@ -320,9 +331,16 @@ function VoiceAiWidgetInner({
           // Instant 0ms activation of the already-settled live mic pipeline.
           void live.startMic();
         } else {
+          if (tryLive) {
+            live.disconnect();
+          }
           setLivePending(false);
         }
       } catch (caught) {
+        if (tryLive) {
+          await micPrepPromise.catch(() => false);
+          live.disconnect();
+        }
         setLivePending(false);
         if (caught instanceof ApiError && caught.status === 401) {
           setAuthRequired(true);

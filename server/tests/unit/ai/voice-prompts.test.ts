@@ -82,8 +82,10 @@ describe("voice prompt builders", () => {
     ).toBe("Custom opening line.");
   });
 
-  it("includes strict no-self-answering turn-taking and board tool guidance in live system prompts", () => {
+  it("includes strict no-self-answering turn-taking, direct-answer-first, and board tool guidance in live system prompts", () => {
     const livePrompt = buildVoiceLiveSystemPrompt(baseCtx({ mode: "learn-new" }));
+    expect(livePrompt).toContain("Always directly answer the learner's specific question");
+    expect(livePrompt).toContain("Always answer what the learner actually asked first");
     expect(livePrompt).toContain("NEVER answer your own question");
     expect(livePrompt).toContain("STOP speaking immediately and wait silently");
     expect(livePrompt).toContain("update_board");
@@ -188,6 +190,7 @@ describe("parseVoiceSummary", () => {
 
     const msgs = buildVoiceSummaryMessages(baseCtx({ mode: "scenario" }), transcript);
     expect(msgs[0]!.content).toContain('"decisions"');
+    expect(msgs[0]!.content).not.toContain("Always directly answer");
     expect(msgs[1]!.content).toContain("<transcript>");
   });
 });
