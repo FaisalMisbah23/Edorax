@@ -402,9 +402,33 @@ function VoiceAiWidgetInner({
   const handleFinish = useCallback(async () => {
     if (!session) return;
     finishingRef.current = true;
-    setFinishing(true);
     live.disconnect();
     turnAbortRef.current?.abort();
+
+    // If the learner has not completed a turn yet, end cleanly right away without requiring a response.
+    if (!session.canFinish) {
+      if (session.status === "ACTIVE") {
+        void abandonVoiceSession(session.id).catch(() => {});
+      }
+      setSession(null);
+      sessionRef.current = null;
+      latestBoardRef.current = null;
+      boardChangedRef.current = false;
+      lastResumeHandleRef.current = null;
+      autoReconnectTriedRef.current = false;
+      setLivePending(false);
+      setSessionUsedLive(false);
+      setLiveDropped(false);
+      setStreamingText("");
+      setError(null);
+      setBusy(false);
+      setFinishing(false);
+      finishingRef.current = false;
+      refreshStatus();
+      return;
+    }
+
+    setFinishing(true);
     setBusy(true);
     setError(null);
     try {
@@ -418,7 +442,7 @@ function VoiceAiWidgetInner({
       setFinishing(false);
       setBusy(false);
     }
-  }, [live, onComplete, session]);
+  }, [live, onComplete, refreshStatus, session]);
 
   const handleRestart = useCallback(() => {
     finishingRef.current = false;

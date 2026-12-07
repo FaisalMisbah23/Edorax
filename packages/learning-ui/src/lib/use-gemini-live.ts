@@ -104,23 +104,25 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
 registerProcessor("edorax-pcm-processor", EdoraxPcmProcessor);
 `;
 
-// Dedicated real-time ring-buffer playback worklet with 150ms initial jitter gate,
-// 100ms underflow re-prime recovery, 24kHz->hardware linear resampler, click-free fades,
-// and 25Hz output RMS level metering for reactive visuals.
+// Dedicated real-time ring-buffer playback worklet with 43.6s ring capacity (zero burst overflow),
+// adaptive jitter buffering (500ms initial -> 900ms/1300ms underflow recovery -> decays to 350ms),
+// 24kHz->hardware linear resampler, click-free fades, and 25Hz output RMS level metering.
 const PCM_PLAYBACK_WORKLET_CODE = `
 class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.size = 131072;
+    this.size = 1048576;
     this.mask = this.size - 1;
     this.buf = new Float32Array(this.size);
     this.readIdx = 0;
     this.writeIdx = 0;
     this.frac = 0;
     this.sourceRate = 24000;
-    this.preBufferSamples = 3600;
-    this.reprimeSamples = 2400;
-    this.watermark = this.preBufferSamples;
+    this.minBaseWatermark = 8400;
+    this.maxBaseWatermark = 21600;
+    this.baseWatermark = 12000;
+    this.watermark = this.baseWatermark;
+    this.underflowsThisTurn = 0;
     this.priming = true;
     this.turnComplete = false;
     this.fadingOut = false;
@@ -148,9 +150,7 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
         if (this.priming && this.available() > 0) {
           this.priming = false;
         } else if (this.available() === 0 && !this.fadingOut) {
-          this.resetHard();
-          this.emitZeroLevel();
-          this.port.postMessage({ type: "drained" });
+          this.finishTurnCleanly();
         }
       } else if (data.type === "clear") {
         if (!this.priming && this.available() > 0 && this.gain > 0.001) {
@@ -179,11 +179,21 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
     }
   }
 
+  finishTurnCleanly() {
+    if (this.underflowsThisTurn === 0) {
+      this.baseWatermark = Math.max(this.minBaseWatermark, this.baseWatermark - 2400);
+    }
+    this.resetHard();
+    this.emitZeroLevel();
+    this.port.postMessage({ type: "drained" });
+  }
+
   resetHard() {
     this.readIdx = 0;
     this.writeIdx = 0;
     this.frac = 0;
-    this.watermark = this.preBufferSamples;
+    this.underflowsThisTurn = 0;
+    this.watermark = this.baseWatermark;
     this.priming = true;
     this.turnComplete = false;
     this.fadingOut = false;
@@ -223,13 +233,13 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
           this.resetHard();
           this.emitZeroLevel();
         } else if (this.turnComplete) {
-          this.resetHard();
-          this.emitZeroLevel();
-          this.port.postMessage({ type: "drained" });
+          this.finishTurnCleanly();
         } else {
-          // Mid-turn underflow recovery: pause and re-prime 100ms before resuming cleanly.
+          // Adaptive mid-turn underflow recovery: escalate cushion (900ms -> 1300ms) so rest of reply plays unbroken.
+          this.underflowsThisTurn += 1;
+          this.baseWatermark = Math.min(this.maxBaseWatermark, this.baseWatermark + 4800);
+          this.watermark = this.underflowsThisTurn === 1 ? 21600 : 31200;
           this.priming = true;
-          this.watermark = this.reprimeSamples;
           this.gain = 0;
           this.frac = 0;
           this.emitZeroLevel();
@@ -644,6 +654,21 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
               mediaDestRef.current = mediaDest;
               loopbackPc1Ref.current = localPc1;
               loopbackPc2Ref.current = localPc2;
+              const localDest = mediaDest;
+              localPc2.oniceconnectionstatechange = () => {
+                if (
+                  (localPc2.iceConnectionState === "failed" || localPc2.iceConnectionState === "disconnected") &&
+                  playCtxRef.current === ctx &&
+                  playbackNodeRef.current === node
+                ) {
+                  try {
+                    node.disconnect(localDest);
+                    node.connect(ctx.destination);
+                  } catch {
+                    // Ignore failover errors.
+                  }
+                }
+              };
             } else {
               try {
                 node.disconnect(mediaDest);

@@ -141,7 +141,8 @@ export function VoiceAiSession({
   const streamedCurrentTurnRef = useRef(false);
   const lastSpokenKeyRef = useRef<string | null>(null);
   const textInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const timelineEndRef = useRef<HTMLDivElement | null>(null);
+  const timelineContainerRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
 
   const speaker = useVoiceSpeaker({ fetchAudio: fetchTtsAudio });
 
@@ -277,9 +278,12 @@ export function VoiceAiSession({
     return -1;
   }, [session]);
 
-  // Auto-scroll live conversation timeline to newest message.
+  // Scroll only the inner timeline container (never hijacks outer page scroll),
+  // and pause auto-scroll while the learner is reading older messages above.
   useEffect(() => {
-    timelineEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const el = timelineContainerRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
   }, [session?.transcript.length, liveUserCaption, liveAssistantCaption, isAwaitingReply]);
 
   const handleMicToggle = async () => {
@@ -739,12 +743,6 @@ export function VoiceAiSession({
                 ) : null}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{statusHint}</p>
-              {stageKind === "listening" && liveUserCaption ? (
-                <p className="mt-1 truncate text-xs font-medium text-foreground">
-                  <span className="font-bold text-primary">Hearing: </span>
-                  {liveUserCaption}
-                </p>
-              ) : null}
               {handsFree && !isLive ? (
                 <p className="mt-1 text-[11px] font-medium text-muted-foreground" data-testid="voice-handsfree-tip">
                   Tip: Use headphones in hands-free mode to avoid speaker echo.
@@ -791,6 +789,11 @@ export function VoiceAiSession({
 
         {/* Always-visible chronological live conversation timeline */}
         <div
+          ref={timelineContainerRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
+          }}
           role="log"
           aria-live="polite"
           aria-label="Live conversation"
@@ -905,8 +908,6 @@ export function VoiceAiSession({
               ) : null}
             </div>
           ) : null}
-
-          <div ref={timelineEndRef} />
         </div>
 
         {/* Control bar */}
@@ -1046,11 +1047,11 @@ export function VoiceAiSession({
             variant={session.limitReached ? "default" : "outline"}
             size="sm"
             onClick={() => void onFinish()}
-            disabled={busy}
+            disabled={busy && session.canFinish}
             className="min-h-11"
           >
             <CheckCircle2 className="size-4" aria-hidden />
-            {session.canFinish ? meta.finishCta : "End session"}
+            {session.canFinish ? meta.finishCta : "End call"}
           </Button>
         </div>
 

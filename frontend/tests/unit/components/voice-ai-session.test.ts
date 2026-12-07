@@ -109,6 +109,9 @@ describe("VoiceAiSession", () => {
     expect(html).toContain('data-testid="voice-board"');
     expect(html).toContain("Request path");
     expect(html).toContain("<textarea");
+    const zeroTurnHtml = renderSession({ session: makeSession({ turnCount: 0, canFinish: false }) });
+    expect(zeroTurnHtml).toContain("End call");
+
     expect(html).toContain(VOICE_MODE_META["learn-new"].finishCta);
   });
 
