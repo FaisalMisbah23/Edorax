@@ -1,5 +1,6 @@
 import { Star } from "lucide-react";
 import { StarRating } from "@/components/learn/star-rating";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 
 export type CourseReviewsView = {
@@ -11,6 +12,8 @@ export type CourseReviewsView = {
     rating: number;
     review: string;
     reviewer: string;
+    /** Absent from an older server: the initial is shown. */
+    reviewerImage?: string | null;
     createdAt: string;
   }>;
   total: number;
@@ -73,12 +76,12 @@ export function CourseReviews({ reviews }: { reviews: CourseReviewsView }) {
         <ul className="divide-y border-t">
           {reviews.items.map((item) => (
             <li key={item.id} className="flex gap-3 p-5 sm:gap-4 sm:px-7 sm:py-6">
-              <span
-                className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold uppercase text-primary"
-                aria-hidden
-              >
-                {item.reviewer.trim().charAt(0) || "?"}
-              </span>
+              <Avatar className="size-10 shrink-0">
+                <AvatarImage src={item.reviewerImage ?? undefined} alt="" referrerPolicy="no-referrer" />
+                <AvatarFallback className="bg-primary/15 text-sm font-semibold uppercase text-primary">
+                  {item.reviewer.trim().charAt(0) || "?"}
+                </AvatarFallback>
+              </Avatar>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                   <span className="text-sm font-semibold">{item.reviewer}</span>
