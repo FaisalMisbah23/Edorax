@@ -105,7 +105,7 @@ const LIVE_BOARD_TOOL_INSTRUCTION =
   "Whenever you introduce a new concept, architecture flow, command, code example, or trade-off, call the update_board tool asynchronously once with a crisp diagram, code, terminal, or 3-bullet notes summary so the board stays in sync with your explanation. Never read JSON or tool names out loud.";
 
 const LIVE_ACCENT_INSTRUCTION =
-  "The learner may speak English with a South Asian, Pakistani, Indian, or non-native accent, or occasionally mix in Urdu or Hindi phrases. Understand them naturally in context, never comment on their accent, and reply warmly in clear everyday English.";
+  "The learner speaks English (possibly with a South Asian, Pakistani, or non-native accent) and may pause or use thinking fillers like 'umm', 'uh', or 'let me think' while reasoning through technical concepts. Ignore filler sounds, interpret software engineering terms (such as load balancer, caching, Redis, sharding, scaling, API, rate limiter) accurately in context, never comment on accent or hesitation, and always respond warmly in clear everyday English.";
 
 const LIVE_TURN_TAKING_RULES = [
   "Strict turn-taking: keep each spoken reply to 2 to 3 short sentences (under 55 words).",

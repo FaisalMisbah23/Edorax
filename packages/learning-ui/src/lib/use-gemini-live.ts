@@ -22,6 +22,7 @@ export type UseGeminiLiveOptions = {
   onSessionRotate?: (resumeHandle: string) => void;
   rnnoiseAssets?: VoiceRnnoiseAssets;
   headphonesMode?: boolean;
+  noisyRoom?: boolean;
 };
 
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -67,6 +68,7 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     this.active = false;
     this.aiSpeaking = false;
     this.headphonesMode = false;
+    this.noisyRoom = false;
     this.reverbCooldownFrames = 0;
     this.noiseFloor = 0.008;
     this.gateOpen = false;
@@ -97,6 +99,8 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
         }
       } else if (data.type === "headphones") {
         this.headphonesMode = Boolean(data.value);
+      } else if (data.type === "noisyRoom") {
+        this.noisyRoom = Boolean(data.value);
       }
     };
   }
@@ -122,7 +126,7 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
 
       if (this.bargeInStreak >= 2) {
         this.gateOpen = true;
-        this.hangoverFrames = 12;
+        this.hangoverFrames = 3;
         this.reverbCooldownFrames = 0;
         // Flush trailing pre-roll so deliberate barge-in words are never clipped.
         for (const buffered of this.preRoll) {
@@ -142,11 +146,13 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       return;
     }
 
-    const speechThreshold = Math.max(0.016, this.noiseFloor * 2.6);
+    const speechThreshold = this.noisyRoom
+      ? Math.max(0.042, this.noiseFloor * 4.5)
+      : Math.max(0.015, this.noiseFloor * 2.5);
     if (rms >= speechThreshold) {
       const justOpened = !this.gateOpen;
       this.gateOpen = true;
-      this.hangoverFrames = 12;
+      this.hangoverFrames = 3;
       if (justOpened && this.preRoll.length > 0) {
         for (const buffered of this.preRoll) {
           this.port.postMessage({ pcm: buffered.buffer, level: Math.min(1, rms * 8) }, [buffered.buffer]);
@@ -251,7 +257,7 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
     this.writeIdx = 0;
     this.frac = 0;
     this.sourceRate = 24000;
-    this.startBufferSamples = 4320;
+    this.startBufferSamples = 5280;
     this.priming = true;
     this.turnComplete = false;
     this.fadingOut = false;
@@ -520,6 +526,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const connectSeqRef = useRef(0);
   const mutedRef = useRef(false);
   const headphonesModeRef = useRef(Boolean(options.headphonesMode));
+  const noisyRoomRef = useRef(Boolean(options.noisyRoom));
+  const speakingRef = useRef(false);
   const rnnoiseAssetsRef = useRef(options.rnnoiseAssets);
   const onTurnCompleteRef = useRef(options.onTurnComplete);
   const onBoardRef = useRef(options.onBoard);
@@ -564,14 +572,20 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     rnnoiseAssetsRef.current = options.rnnoiseAssets;
   }, [options.onTurnComplete, options.onBoard, options.onDisconnect, options.onSessionRotate, options.rnnoiseAssets]);
 
-  // Keep capture worklet synced with Speakers vs Headphones mode.
+  // Keep capture worklet synced with Speakers vs Headphones and Quiet vs Noisy room mode.
   useEffect(() => {
     headphonesModeRef.current = Boolean(options.headphonesMode);
     captureWorkletRef.current?.port.postMessage({ type: "headphones", value: headphonesModeRef.current });
   }, [options.headphonesMode]);
 
+  useEffect(() => {
+    noisyRoomRef.current = Boolean(options.noisyRoom);
+    captureWorkletRef.current?.port.postMessage({ type: "noisyRoom", value: noisyRoomRef.current });
+  }, [options.noisyRoom]);
+
   // Keep capture worklet synced with real-time AI speaker state for echo protection.
   useEffect(() => {
+    speakingRef.current = speaking;
     captureWorkletRef.current?.port.postMessage({ type: "aiSpeaking", value: speaking });
   }, [speaking]);
 
@@ -858,14 +872,16 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     }
   }, []);
 
-  const startMic = useCallback(
-    async (deviceId?: string): Promise<boolean> => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
-      setError(null);
-      setAwaitingReply(false);
+  const initMicPipeline = useCallback(
+    async (deviceId: string | undefined, startActive: boolean): Promise<boolean> => {
+      if (startActive) {
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        setError(null);
+        setAwaitingReply(false);
+      }
 
-      // Fast path: reuse warm 4-stage capture pipeline with 0ms startup latency when device has not changed.
+      // Fast path: reuse already-settled 4-stage capture pipeline with 0ms startup latency.
       if (
         captureWorkletRef.current &&
         streamRef.current &&
@@ -876,27 +892,31 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           await captureCtxRef.current.resume().catch(() => {});
         }
         pendingStreamEndRef.current = false;
+        captureWorkletRef.current.port.postMessage({ type: "aiSpeaking", value: speakingRef.current });
         captureWorkletRef.current.port.postMessage({ type: "headphones", value: headphonesModeRef.current });
-        captureWorkletRef.current.port.postMessage({ type: "active", value: true });
-        setMicActive(true);
+        captureWorkletRef.current.port.postMessage({ type: "noisyRoom", value: noisyRoomRef.current });
+        captureWorkletRef.current.port.postMessage({ type: "active", value: startActive });
+        setMicActive(startActive);
         return true;
       }
 
       teardownMic();
-      setMicStarting(true);
+      if (startActive) setMicStarting(true);
 
       try {
+        const useRnnoise = Boolean(rnnoiseAssetsRef.current);
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
+            // Avoid double noise suppression when RNNoise WASM runs, and keep AGC off so pauses never boost distant voices.
+            noiseSuppression: !useRnnoise,
+            autoGainControl: false,
             channelCount: 1,
             sampleRate: 48_000,
             ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
           },
         });
-        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        if (startActive && (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN)) {
           for (const track of stream.getTracks()) track.stop();
           setMicStarting(false);
           return false;
@@ -937,7 +957,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         source.connect(highPass);
         highPass.connect(lowPass);
 
-        // Stage 3: Real-time neural noise suppression (RNNoise WASM at 48kHz, graceful fallback if absent).
+        // Stage 3: Single-stage neural noise suppression (RNNoise WASM at 48kHz, graceful fallback if absent).
         let tailNode: AudioNode = lowPass;
         const assets = rnnoiseAssetsRef.current;
         if (assets && ctx.sampleRate === 48_000) {
@@ -949,7 +969,6 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
                 const rnnoiseNode = new AudioWorkletNode(ctx, RNNOISE_PROCESSOR_ID, {
                   processorOptions: {
                     maxChannels: 1,
-                    // Pass a clean copy because AudioWorklet transfers/clones the buffer.
                     wasmBinary: wasmBinary.slice(0),
                   },
                 });
@@ -960,9 +979,20 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
               }
             }
           } catch {
-            // Fall back smoothly to bandpass + foreground voice gate.
             setNoiseFilterActive(false);
           }
+        }
+
+        // Gentle speech dynamics compressor: levels foreground speech without pumping quiet room noise like browser AGC.
+        if (typeof ctx.createDynamicsCompressor === "function") {
+          const compressor = ctx.createDynamicsCompressor();
+          compressor.threshold.value = -24;
+          compressor.knee.value = 20;
+          compressor.ratio.value = 4;
+          compressor.attack.value = 0.005;
+          compressor.release.value = 0.15;
+          tailNode.connect(compressor);
+          tailNode = compressor;
         }
 
         // Stage 4: Adaptive foreground speech gate + 300ms pre-roll + boxcar 16kHz downsampler.
@@ -1000,19 +1030,48 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         };
 
         tailNode.connect(worklet);
+        worklet.port.postMessage({ type: "aiSpeaking", value: speakingRef.current });
         worklet.port.postMessage({ type: "headphones", value: headphonesModeRef.current });
-        worklet.port.postMessage({ type: "active", value: true });
+        worklet.port.postMessage({ type: "noisyRoom", value: noisyRoomRef.current });
+        worklet.port.postMessage({ type: "active", value: startActive });
         setMicStarting(false);
-        setMicActive(true);
+        setMicActive(startActive);
         return true;
       } catch {
         teardownMic();
-        setError("Could not access the microphone. Allow mic permissions or type your response below.");
+        if (startActive) {
+          setError("Could not access the microphone. Allow mic permissions or type your response below.");
+        }
         return false;
       }
     },
     [teardownMic]
   );
+
+  // Pre-opens mic hardware + RNNoise paused BEFORE opening greeting starts so OS audio never re-clocks mid-greeting.
+  const prepareMic = useCallback(
+    (deviceId?: string): Promise<boolean> => initMicPipeline(deviceId, false),
+    [initMicPipeline]
+  );
+
+  const startMic = useCallback(
+    (deviceId?: string): Promise<boolean> => initMicPipeline(deviceId, true),
+    [initMicPipeline]
+  );
+
+  // Immediately flushes trailing PCM and signals end-of-turn while keeping the live mic open.
+  const sendNow = useCallback(() => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    setAwaitingReply(true);
+    const worklet = captureWorkletRef.current;
+    if (worklet) {
+      pendingStreamEndRef.current = true;
+      worklet.port.postMessage({ type: "flush" });
+      return;
+    }
+    ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+  }, []);
 
   const sendText = useCallback(
     (text: string) => {
@@ -1173,6 +1232,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             setConnected(true);
             finishConnect(true);
             if (hasOpening) {
+              speakingRef.current = true;
+              captureWorkletRef.current?.port.postMessage({ type: "aiSpeaking", value: true });
               setAwaitingReply(true);
               ws.send(
                 JSON.stringify({
@@ -1365,10 +1426,12 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       liveAssistantText,
       error,
       primeAudio,
+      prepareMic,
       connect,
       disconnect,
       startMic,
       stopMic,
+      sendNow,
       sendText,
       setMuted,
       interrupt,
@@ -1390,7 +1453,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       micStarting,
       muted,
       noiseFilterActive,
+      prepareMic,
       primeAudio,
+      sendNow,
       sendText,
       setMuted,
       speaking,

@@ -89,6 +89,7 @@ function VoiceAiWidgetInner({
   const [session, setSession] = useState<VoiceSessionView | null>(null);
   const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
   const [headphonesMode, setHeadphonesMode] = useState(false);
+  const [noisyRoom, setNoisyRoom] = useState(false);
   const [livePending, setLivePending] = useState(false);
   const [sessionUsedLive, setSessionUsedLive] = useState(false);
   const [liveDropped, setLiveDropped] = useState(false);
@@ -136,6 +137,7 @@ function VoiceAiWidgetInner({
   const live = useGeminiLive({
     rnnoiseAssets: RNNOISE_ASSETS,
     headphonesMode,
+    noisyRoom,
     onBoard: (board) => {
       latestBoardRef.current = board;
       boardChangedRef.current = true;
@@ -187,6 +189,8 @@ function VoiceAiWidgetInner({
     onTurnComplete: ({ userText, assistantText }) => {
       const current = sessionRef.current;
       if (!current || current.status !== "ACTIVE") return;
+      // Ignore stray empty-user completions before the learner has taken a turn so opening never duplicates.
+      if (!userText && current.turnCount === 0) return;
       const nowIso = new Date().toISOString();
       const boardToSync = boardChangedRef.current ? latestBoardRef.current : undefined;
       boardChangedRef.current = false;
@@ -264,9 +268,11 @@ function VoiceAiWidgetInner({
       if (startingRef.current) return;
       startingRef.current = true;
       const tryLive = !options?.textOnly && Boolean(status?.liveAvailable);
-      // Unlock playback AudioContext synchronously inside the click gesture before any await.
+      // Unlock playback AudioContext and settle mic hardware BEFORE opening greeting starts.
+      let micPrepPromise: Promise<boolean> = Promise.resolve(false);
       if (tryLive) {
         void live.primeAudio();
+        micPrepPromise = live.prepareMic();
         setLivePending(true);
       }
       setBusy(true);
@@ -294,10 +300,12 @@ function VoiceAiWidgetInner({
 
         let liveReady = false;
         if (tryLive) {
+          // Ensure mic/RNNoise hardware has finished opening before greeting audio starts (avoids Linux audio re-clocking).
+          await micPrepPromise.catch(() => false);
           for (let attempt = 0; attempt < 2 && !liveReady; attempt += 1) {
             try {
               const liveToken = await requestVoiceLiveToken(created.id, voiceName);
-              liveReady = await live.connect(liveToken);
+              liveReady = await live.connect(liveToken, { preserveMic: true });
             } catch {
               liveReady = false;
             }
@@ -309,7 +317,7 @@ function VoiceAiWidgetInner({
         setSession(created);
         if (liveReady) {
           setSessionUsedLive(true);
-          // Start full-duplex live mic automatically so learners can speak and interrupt naturally right away.
+          // Instant 0ms activation of the already-settled live mic pipeline.
           void live.startMic();
         } else {
           setLivePending(false);
@@ -493,6 +501,10 @@ function VoiceAiWidgetInner({
     setHeadphonesMode((prev) => !prev);
   }, []);
 
+  const handleToggleNoisyRoom = useCallback(() => {
+    setNoisyRoom((prev) => !prev);
+  }, []);
+
   const liveController: VoiceLiveController | null = useMemo(() => {
     if (!live.connected && !live.connecting && !liveDropped) return null;
     return {
@@ -502,6 +514,7 @@ function VoiceAiWidgetInner({
       micStarting: live.micStarting,
       noiseFilterActive: live.noiseFilterActive,
       headphonesMode,
+      noisyRoom,
       awaitingReply: live.awaitingReply,
       speaking: live.speaking,
       isOpeningTurn: live.isOpeningTurn,
@@ -513,13 +526,15 @@ function VoiceAiWidgetInner({
       error: live.error,
       onStartMic: live.startMic,
       onStopMic: live.stopMic,
+      onSendNow: live.sendNow,
       onSendText: live.sendText,
       onSetMuted: live.setMuted,
       onInterrupt: live.interrupt,
       onReconnect: liveDropped ? handleReconnectLive : undefined,
       onToggleHeadphonesMode: handleToggleHeadphonesMode,
+      onToggleNoisyRoom: handleToggleNoisyRoom,
     };
-  }, [handleReconnectLive, handleToggleHeadphonesMode, headphonesMode, live, liveDropped]);
+  }, [handleReconnectLive, handleToggleHeadphonesMode, handleToggleNoisyRoom, headphonesMode, live, liveDropped, noisyRoom]);
 
   if (authRequired) {
     return (

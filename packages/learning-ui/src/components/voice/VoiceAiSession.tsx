@@ -50,6 +50,7 @@ export type VoiceLiveController = {
   micStarting?: boolean;
   noiseFilterActive?: boolean;
   headphonesMode?: boolean;
+  noisyRoom?: boolean;
   awaitingReply?: boolean;
   speaking: boolean;
   isOpeningTurn?: boolean;
@@ -61,11 +62,13 @@ export type VoiceLiveController = {
   error: string | null;
   onStartMic: (deviceId?: string) => Promise<boolean>;
   onStopMic: (notifyStreamEnd?: boolean) => void;
+  onSendNow?: () => void;
   onSendText: (text: string) => void;
   onSetMuted: (muted: boolean) => void;
   onInterrupt: () => void;
   onReconnect?: () => void;
   onToggleHeadphonesMode?: () => void;
+  onToggleNoisyRoom?: () => void;
 };
 
 export type VoiceAiSessionProps = {
@@ -984,6 +987,19 @@ export function VoiceAiSession({
               </Button>
             ) : null}
 
+            {isLive && live?.onSendNow && liveUserCaption && !isSpeaking && !isAwaitingReply && !session.limitReached ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={live.onSendNow}
+                className="min-h-11 text-xs font-bold"
+              >
+                <Send className="size-3.5" aria-hidden />
+                Done speaking
+              </Button>
+            ) : null}
+
             {isLive && live?.onToggleHeadphonesMode ? (
               <Button
                 type="button"
@@ -1000,6 +1016,25 @@ export function VoiceAiSession({
               >
                 <Headphones className="size-4" aria-hidden />
                 {live.headphonesMode ? "Headphones" : "Speakers"}
+              </Button>
+            ) : null}
+
+            {isLive && live?.onToggleNoisyRoom ? (
+              <Button
+                type="button"
+                variant={live.noisyRoom ? "secondary" : "outline"}
+                size="sm"
+                onClick={live.onToggleNoisyRoom}
+                aria-pressed={Boolean(live.noisyRoom)}
+                title={
+                  live.noisyRoom
+                    ? "Noisy room filter active: ignores distant voices and ambient chatter"
+                    : "Standard room sensitivity: switch to Noisy room if others are talking nearby"
+                }
+                className="min-h-11 text-xs"
+              >
+                <ShieldCheck className="size-4" aria-hidden />
+                {live.noisyRoom ? "Noisy room" : "Quiet room"}
               </Button>
             ) : null}
 
