@@ -468,6 +468,7 @@ function VoiceAiWidgetInner({
       isOpeningTurn: live.isOpeningTurn,
       muted: live.muted,
       audioLevel: live.audioLevel,
+      aiAudioLevel: live.aiAudioLevel,
       liveUserText: live.liveUserText,
       liveAssistantText: live.liveAssistantText,
       error: live.error,

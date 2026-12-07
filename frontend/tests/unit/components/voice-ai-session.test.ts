@@ -170,6 +170,11 @@ describe("VoiceAiSession", () => {
       },
     });
     expect(activeLiveHtml).toContain("Live");
+    expect(activeLiveHtml).toContain('data-testid="voice-call-stage"');
+    expect(activeLiveHtml).toContain('data-testid="voice-waveform"');
+    expect(activeLiveHtml).toContain("Listening to you");
+    expect(activeLiveHtml).toContain("Voice detected");
+    expect(activeLiveHtml).toContain("Mute mic");
     expect(activeLiveHtml).toContain('data-testid="voice-timeline"');
     expect(activeLiveHtml).toContain('data-testid="voice-live-user"');
     expect(activeLiveHtml).toContain('data-testid="voice-live-assistant"');
@@ -197,7 +202,7 @@ describe("VoiceAiSession", () => {
         onInterrupt: noop,
       },
     });
-    expect(thinkingLiveHtml).toContain("Thinking...");
+    expect(thinkingLiveHtml).toContain("Tutor thinking");
     expect(thinkingLiveHtml).toContain("Formulating reply...");
 
     // During opening greeting playback, suppress the duplicate incoming bubble so greeting appears once.
@@ -212,6 +217,7 @@ describe("VoiceAiSession", () => {
         isOpeningTurn: true,
         muted: false,
         audioLevel: 0,
+        aiAudioLevel: 0.7,
         liveUserText: "",
         liveAssistantText: "Hi, what do you already know about load balancers?",
         error: null,
@@ -223,9 +229,11 @@ describe("VoiceAiSession", () => {
       },
     });
     expect(openingLiveHtml).not.toContain('data-testid="voice-live-assistant"');
-    expect(openingLiveHtml).toContain("Speaking");
+    expect(openingLiveHtml).toContain("Tutor speaking");
+    expect(openingLiveHtml).toContain('aria-label="Tutor voice level"');
     expect(openingLiveHtml).not.toContain("Your turn");
     expect(openingLiveHtml).toContain("Tap-to-talk");
+    expect(openingLiveHtml).not.toMatch(/[\u2014\u2013]/);
     const greetingMatches = openingLiveHtml.match(/Hi, what do you already know about load balancers\?/g) ?? [];
     expect(greetingMatches).toHaveLength(1);
 

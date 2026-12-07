@@ -178,9 +178,9 @@ export async function mintVoiceLiveToken(
     realtimeInputConfig: {
       automaticActivityDetection: {
         startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
-        endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+        endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
         prefixPaddingMs: 300,
-        silenceDurationMs: 900,
+        silenceDurationMs: 1600,
       },
     },
     contextWindowCompression: {

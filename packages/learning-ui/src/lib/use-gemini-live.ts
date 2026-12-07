@@ -104,8 +104,9 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
 registerProcessor("edorax-pcm-processor", EdoraxPcmProcessor);
 `;
 
-// Dedicated real-time ring-buffer playback worklet with 100ms jitter gate, 24kHz->hardware resampler,
-// and click-free fade-in / fade-out ramps on barge-in.
+// Dedicated real-time ring-buffer playback worklet with 150ms initial jitter gate,
+// 100ms underflow re-prime recovery, 24kHz->hardware linear resampler, click-free fades,
+// and 25Hz output RMS level metering for reactive visuals.
 const PCM_PLAYBACK_WORKLET_CODE = `
 class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -117,13 +118,19 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
     this.writeIdx = 0;
     this.frac = 0;
     this.sourceRate = 24000;
-    this.preBufferSamples = 2400;
+    this.preBufferSamples = 3600;
+    this.reprimeSamples = 2400;
+    this.watermark = this.preBufferSamples;
     this.priming = true;
     this.turnComplete = false;
     this.fadingOut = false;
     this.gain = 0;
     this.fadeInStep = 1 / Math.max(1, Math.round(sampleRate * 0.015));
     this.fadeOutStep = 1 / Math.max(1, Math.round(sampleRate * 0.025));
+    this.levelSumSq = 0;
+    this.levelCount = 0;
+    this.levelEmitEvery = Math.max(128, Math.round(sampleRate * 0.04));
+    this.lastLevelNonZero = false;
 
     this.port.onmessage = (event) => {
       const data = event.data || {};
@@ -133,7 +140,7 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
         }
         this.turnComplete = false;
         this.pushSamples(data.samples);
-        if (this.priming && this.available() >= this.preBufferSamples) {
+        if (this.priming && this.available() >= this.watermark) {
           this.priming = false;
         }
       } else if (data.type === "turnComplete") {
@@ -141,9 +148,8 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
         if (this.priming && this.available() > 0) {
           this.priming = false;
         } else if (this.available() === 0 && !this.fadingOut) {
-          this.priming = true;
-          this.turnComplete = false;
-          this.gain = 0;
+          this.resetHard();
+          this.emitZeroLevel();
           this.port.postMessage({ type: "drained" });
         }
       } else if (data.type === "clear") {
@@ -151,9 +157,11 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
           this.fadingOut = true;
         } else {
           this.resetHard();
+          this.emitZeroLevel();
         }
       } else if (data.type === "reset") {
         this.resetHard();
+        this.emitZeroLevel();
       }
     };
   }
@@ -162,10 +170,20 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
     return (this.writeIdx - this.readIdx) & this.mask;
   }
 
+  emitZeroLevel() {
+    this.levelSumSq = 0;
+    this.levelCount = 0;
+    if (this.lastLevelNonZero) {
+      this.lastLevelNonZero = false;
+      this.port.postMessage({ type: "level", value: 0 });
+    }
+  }
+
   resetHard() {
     this.readIdx = 0;
     this.writeIdx = 0;
     this.frac = 0;
+    this.watermark = this.preBufferSamples;
     this.priming = true;
     this.turnComplete = false;
     this.fadingOut = false;
@@ -191,6 +209,7 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
     if (this.priming) {
       ch0.fill(0);
       for (let c = 1; c < out.length; c += 1) out[c].fill(0);
+      this.emitZeroLevel();
       return true;
     }
 
@@ -202,12 +221,18 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
       if (avail < 1) {
         if (this.fadingOut) {
           this.resetHard();
+          this.emitZeroLevel();
         } else if (this.turnComplete) {
+          this.resetHard();
+          this.emitZeroLevel();
+          this.port.postMessage({ type: "drained" });
+        } else {
+          // Mid-turn underflow recovery: pause and re-prime 100ms before resuming cleanly.
           this.priming = true;
-          this.turnComplete = false;
+          this.watermark = this.reprimeSamples;
           this.gain = 0;
           this.frac = 0;
-          this.port.postMessage({ type: "drained" });
+          this.emitZeroLevel();
         }
         break;
       }
@@ -226,21 +251,28 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
         }
       }
 
+      let outSample = 0;
       if (this.fadingOut) {
         this.gain = Math.max(0, this.gain - this.fadeOutStep);
-        ch0[i] = sample * this.gain;
+        outSample = sample * this.gain;
+        ch0[i] = outSample;
         written = i + 1;
         if (this.gain <= 0) {
           this.resetHard();
+          this.emitZeroLevel();
           break;
         }
       } else {
         if (this.gain < 1) {
           this.gain = Math.min(1, this.gain + this.fadeInStep);
         }
-        ch0[i] = sample * this.gain;
+        outSample = sample * this.gain;
+        ch0[i] = outSample;
         written = i + 1;
       }
+
+      this.levelSumSq += outSample * outSample;
+      this.levelCount += 1;
     }
 
     if (written < ch0.length) {
@@ -248,6 +280,17 @@ class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
     }
     for (let c = 1; c < out.length; c += 1) {
       out[c].set(ch0);
+    }
+
+    if (this.levelCount >= this.levelEmitEvery) {
+      const rms = Math.sqrt(this.levelSumSq / this.levelCount);
+      const normalized = Math.min(1, rms * 6);
+      this.levelSumSq = 0;
+      this.levelCount = 0;
+      if (normalized > 0.005 || this.lastLevelNonZero) {
+        this.lastLevelNonZero = normalized > 0.005;
+        this.port.postMessage({ type: "level", value: normalized });
+      }
     }
     return true;
   }
@@ -343,6 +386,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const [isOpeningTurn, setIsOpeningTurn] = useState(false);
   const [muted, setMutedState] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [aiAudioLevel, setAiAudioLevel] = useState(0);
   const [liveUserText, setLiveUserText] = useState("");
   const [liveAssistantText, setLiveAssistantText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -363,11 +407,15 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const activeDeviceIdRef = useRef<string | undefined>(undefined);
   const pendingStreamEndRef = useRef(false);
 
-  // Real-time ring-buffer playback refs (preserved across reconnects; torn down on disconnect)
+  // Real-time ring-buffer playback + local WebRTC AEC loopback refs
   const playCtxRef = useRef<AudioContext | null>(null);
   const playbackNodeRef = useRef<AudioWorkletNode | null>(null);
   const playbackWorkletUrlRef = useRef<string | null>(null);
   const playbackInitPromiseRef = useRef<Promise<void> | null>(null);
+  const mediaDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const loopbackPc1Ref = useRef<RTCPeerConnection | null>(null);
+  const loopbackPc2Ref = useRef<RTCPeerConnection | null>(null);
+  const loopbackAudioElRef = useRef<HTMLAudioElement | null>(null);
   const pendingPlaybackChunksRef = useRef<Float32Array[]>([]);
   const pendingTurnCompleteSignalRef = useRef(false);
   const fallbackPlaybackRef = useRef(false);
@@ -419,6 +467,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       }
       clearFallbackPlayback();
       setAudioPlaying(false);
+      setAiAudioLevel(0);
     },
     [clearFallbackPlayback]
   );
@@ -461,7 +510,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
   /**
    * Unlocks the playback AudioContext synchronously inside a user click gesture
-   * and pre-loads the ring-buffer AudioWorklet so the opening greeting never skips.
+   * at the native OS hardware rate, loads the ring-buffer AudioWorklet, and routes
+   * output through a zero-network local WebRTC RTCPeerConnection loopback so Chromium's
+   * native hardware Acoustic Echo Cancellation subtracts AI speech from the mic.
    */
   const primeAudio = useCallback((): Promise<void> => {
     if (typeof window === "undefined") return Promise.resolve();
@@ -471,13 +522,23 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
     if (!playCtxRef.current || playCtxRef.current.state === "closed") {
       try {
-        playCtxRef.current = new AudioCtx({ sampleRate: 24_000 });
+        // Use native hardware sample rate (48kHz on Linux) with balanced latency to prevent Linux PipeWire/Pulse glitches.
+        playCtxRef.current = new AudioCtx({ latencyHint: "balanced" });
       } catch {
         playCtxRef.current = new AudioCtx();
       }
       playbackNodeRef.current = null;
       playbackInitPromiseRef.current = null;
       fallbackPlaybackRef.current = false;
+    }
+
+    // Create the loopback <audio> sink synchronously while user-gesture activation is active.
+    if (!loopbackAudioElRef.current && typeof Audio !== "undefined") {
+      const el = new Audio();
+      el.autoplay = true;
+      el.muted = mutedRef.current;
+      el.setAttribute("playsinline", "true");
+      loopbackAudioElRef.current = el;
     }
 
     const ctx = playCtxRef.current;
@@ -511,13 +572,104 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           numberOfOutputs: 1,
           outputChannelCount: [2],
         });
-        node.port.onmessage = (event: MessageEvent<{ type?: string }>) => {
+        node.port.onmessage = (event: MessageEvent<{ type?: string; value?: number }>) => {
           if (event.data?.type === "drained") {
             setAudioPlaying(false);
+            setAiAudioLevel(0);
             finishOpeningIfReady();
+          } else if (event.data?.type === "level" && typeof event.data.value === "number") {
+            setAiAudioLevel(event.data.value);
           }
         };
-        node.connect(ctx.destination);
+
+        // Route playback through a local RTCPeerConnection loopback so Chromium applies native AEC to Web Audio.
+        let routedViaWebRtc = false;
+        const audioEl = loopbackAudioElRef.current;
+        if (
+          audioEl &&
+          typeof RTCPeerConnection !== "undefined" &&
+          typeof ctx.createMediaStreamDestination === "function"
+        ) {
+          let pc1: RTCPeerConnection | null = null;
+          let pc2: RTCPeerConnection | null = null;
+          let mediaDest: MediaStreamAudioDestinationNode | null = null;
+          try {
+            mediaDest = ctx.createMediaStreamDestination();
+            node.connect(mediaDest);
+
+            pc1 = new RTCPeerConnection();
+            pc2 = new RTCPeerConnection();
+            const localPc1 = pc1;
+            const localPc2 = pc2;
+
+            localPc1.onicecandidate = (e) => {
+              if (e.candidate) void localPc2.addIceCandidate(e.candidate).catch(() => {});
+            };
+            localPc2.onicecandidate = (e) => {
+              if (e.candidate) void localPc1.addIceCandidate(e.candidate).catch(() => {});
+            };
+
+            const trackReady = new Promise<boolean>((resolve) => {
+              let done = false;
+              const finish = (ok: boolean) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                resolve(ok);
+              };
+              const timer = setTimeout(() => finish(false), 1500);
+              localPc2.ontrack = (ev) => {
+                audioEl.srcObject = ev.streams[0] ?? new MediaStream([ev.track]);
+                audioEl.muted = mutedRef.current;
+                void audioEl
+                  .play()
+                  .then(() => finish(true))
+                  .catch(() => finish(false));
+              };
+            });
+
+            for (const track of mediaDest.stream.getAudioTracks()) {
+              localPc1.addTrack(track, mediaDest.stream);
+            }
+
+            const offer = await localPc1.createOffer();
+            await localPc1.setLocalDescription(offer);
+            await localPc2.setRemoteDescription(offer);
+            const answer = await localPc2.createAnswer();
+            await localPc2.setLocalDescription(answer);
+            await localPc1.setRemoteDescription(answer);
+
+            routedViaWebRtc = await trackReady;
+            if (routedViaWebRtc && playCtxRef.current === ctx) {
+              mediaDestRef.current = mediaDest;
+              loopbackPc1Ref.current = localPc1;
+              loopbackPc2Ref.current = localPc2;
+            } else {
+              try {
+                node.disconnect(mediaDest);
+              } catch {
+                // Ignore disconnect errors.
+              }
+              localPc1.close();
+              localPc2.close();
+            }
+          } catch {
+            if (mediaDest) {
+              try {
+                node.disconnect(mediaDest);
+              } catch {
+                // Ignore disconnect errors.
+              }
+            }
+            pc1?.close();
+            pc2?.close();
+            routedViaWebRtc = false;
+          }
+        }
+
+        if (!routedViaWebRtc) {
+          node.connect(ctx.destination);
+        }
         playbackNodeRef.current = node;
 
         // Flush any chunks that arrived while the worklet module was loading.
@@ -595,6 +747,39 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         // Ignore cleanup errors.
       }
       playbackNodeRef.current = null;
+    }
+    if (mediaDestRef.current) {
+      try {
+        mediaDestRef.current.disconnect();
+      } catch {
+        // Ignore cleanup errors.
+      }
+      mediaDestRef.current = null;
+    }
+    if (loopbackPc1Ref.current) {
+      try {
+        loopbackPc1Ref.current.close();
+      } catch {
+        // Ignore close errors.
+      }
+      loopbackPc1Ref.current = null;
+    }
+    if (loopbackPc2Ref.current) {
+      try {
+        loopbackPc2Ref.current.close();
+      } catch {
+        // Ignore close errors.
+      }
+      loopbackPc2Ref.current = null;
+    }
+    if (loopbackAudioElRef.current) {
+      try {
+        loopbackAudioElRef.current.pause();
+        loopbackAudioElRef.current.srcObject = null;
+      } catch {
+        // Ignore media cleanup errors.
+      }
+      loopbackAudioElRef.current = null;
     }
     if (playbackWorkletUrlRef.current) {
       URL.revokeObjectURL(playbackWorkletUrlRef.current);
@@ -789,6 +974,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     (next: boolean) => {
       mutedRef.current = next;
       setMutedState(next);
+      if (loopbackAudioElRef.current) {
+        loopbackAudioElRef.current.muted = next;
+      }
       if (next) clearPlayback(false);
     },
     [clearPlayback]
@@ -1113,6 +1301,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       isOpeningTurn,
       muted,
       audioLevel,
+      aiAudioLevel,
       liveUserText,
       liveAssistantText,
       error,
@@ -1126,6 +1315,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       interrupt,
     }),
     [
+      aiAudioLevel,
       audioLevel,
       awaitingReply,
       connect,

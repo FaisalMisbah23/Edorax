@@ -51,6 +51,7 @@ export type VoiceLiveController = {
   isOpeningTurn?: boolean;
   muted: boolean;
   audioLevel: number;
+  aiAudioLevel?: number;
   liveUserText: string;
   liveAssistantText: string;
   error: string | null;
@@ -264,6 +265,7 @@ export function VoiceAiSession({
   const isMuted = isLive ? Boolean(live?.muted) : speaker.muted;
   const isAwaitingReply = isLive ? Boolean(live?.awaitingReply) : busy;
   const currentAudioLevel = isLive ? (live?.audioLevel ?? 0) : voiceInput.audioLevel;
+  const currentAiAudioLevel = isLive ? (live?.aiAudioLevel ?? 0) : 0;
   const liveUserCaption = (isLive ? live?.liveUserText : voiceInput.liveTranscript || pendingUserText)?.trim() || "";
   const liveAssistantCaption = (isLive ? live?.liveAssistantText : streamingText)?.trim() || "";
 
@@ -547,10 +549,30 @@ export function VoiceAiSession({
     );
   }
 
-  // 3. Active session UI with clear chronological visual hierarchy.
-  const orbActive = isListening || isSpeaking;
+  // 3. Active session UI with a reactive Live Call Stage and chronological timeline.
   const isMicStarting = Boolean(live?.micStarting);
   const working = isAwaitingReply || voiceInput.transcribing || Boolean(live?.connecting) || isMicStarting;
+  const stageKind =
+    live?.connecting || isMicStarting
+      ? "connecting"
+      : session.limitReached
+        ? "limit"
+        : isLive
+          ? isSpeaking
+            ? "speaking"
+            : isAwaitingReply
+              ? "thinking"
+              : isListening
+                ? "listening"
+                : "muted"
+          : isListening
+            ? "listening"
+            : voiceInput.transcribing || isAwaitingReply
+              ? "thinking"
+              : isSpeaking
+                ? "speaking"
+                : "ready";
+
   const statusLabel = live?.connecting
     ? "Connecting live..."
     : isMicStarting
@@ -559,20 +581,20 @@ export function VoiceAiSession({
         ? "Session limit reached"
         : isLive
           ? isSpeaking
-            ? "Speaking"
+            ? "Tutor speaking"
             : isAwaitingReply
-              ? "Thinking..."
+              ? "Tutor thinking"
               : isListening
-                ? "Listening"
+                ? "Listening to you"
                 : "Mic muted"
           : isListening
-            ? "Listening..."
+            ? "Listening to you"
             : voiceInput.transcribing
               ? "Transcribing..."
               : isAwaitingReply
                 ? "Thinking..."
                 : isSpeaking
-                  ? "Speaking..."
+                  ? "Tutor speaking"
                   : "Your turn";
 
   const statusHint = isMicStarting
@@ -583,12 +605,12 @@ export function VoiceAiSession({
           ? "Tap Mic or Stop anytime to interrupt."
           : "Live call active. Speak anytime to interrupt."
         : isAwaitingReply
-          ? "Tutor is replying..."
+          ? "Got your point. Tutor is replying..."
           : isListening
             ? liveTapToTalk
               ? "Speak clearly, then tap the mic or press Space to send."
-              : "Live call active. Speak naturally whenever you are ready."
-            : "Mic is muted. Tap the mic or press Space to unmute, or type below."
+              : "Speak naturally and take pauses. The tutor waits until you finish."
+            : "Mic is muted. Click Unmute or press Space to speak, or type below."
       : isListening
         ? handsFree
           ? "Speak naturally; pause and the tutor replies right away."
@@ -597,7 +619,15 @@ export function VoiceAiSession({
           ? "Preparing your tutor's response..."
           : isSpeaking
             ? "Tap Mic or Stop anytime to interrupt."
-            : "Tap the mic or press Space to speak, or click the keyboard icon to type.";
+            : "Tap the mic or press Space to speak, or click Type below.";
+
+  const waveBarWeights = [0.42, 0.78, 1.0, 0.86, 0.96, 0.7, 0.48];
+  const activeWaveLevel =
+    stageKind === "speaking"
+      ? Math.max(0.22, currentAiAudioLevel)
+      : stageKind === "listening"
+        ? Math.max(0.14, currentAudioLevel)
+        : 0;
 
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
   const activeError = error ?? live?.error ?? voiceInput.error;
@@ -646,49 +676,116 @@ export function VoiceAiSession({
           </div>
         </div>
 
-        {/* Compact Voice Status Strip */}
-        <div className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-3">
-          <div
-            className={cn(
-              "flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors",
-              orbActive ? "ring-3 ring-brand-yellow ring-offset-2 ring-offset-background" : "border-2 border-foreground"
-            )}
-            aria-hidden
-          >
-            {working ? (
-              <Loader2 className="size-5 motion-safe:animate-spin" />
-            ) : isListening ? (
-              <Mic className="size-5" />
-            ) : isSpeaking ? (
-              <Volume2 className="size-5" />
-            ) : (
-              <Radio className="size-5" />
-            )}
-          </div>
+        {/* Reactive Live Call Stage */}
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-4 border-b border-border border-l-4 px-4 py-3.5 transition-colors",
+            stageKind === "speaking"
+              ? "border-l-brand-yellow bg-background"
+              : stageKind === "listening"
+                ? "border-l-primary bg-secondary/40"
+                : stageKind === "muted"
+                  ? "border-l-destructive bg-destructive/5"
+                  : "border-l-border bg-background"
+          )}
+          data-testid="voice-call-stage"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div
+              className={cn(
+                "flex size-11 shrink-0 items-center justify-center rounded-full border-2 transition-colors",
+                stageKind === "speaking"
+                  ? "border-foreground bg-brand-yellow text-foreground"
+                  : stageKind === "listening"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : stageKind === "muted"
+                      ? "border-destructive bg-destructive text-destructive-foreground"
+                      : "border-border bg-card text-foreground"
+              )}
+              aria-hidden
+            >
+              {working ? (
+                <Loader2 className="size-5 motion-safe:animate-spin" />
+              ) : stageKind === "speaking" ? (
+                <Volume2 className="size-5" />
+              ) : stageKind === "listening" ? (
+                <Mic className="size-5" />
+              ) : stageKind === "muted" ? (
+                <MicOff className="size-5" />
+              ) : (
+                <Radio className="size-5" />
+              )}
+            </div>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-foreground" aria-live="polite">
-                {statusLabel}
-              </span>
-              {isListening && (isLive || voiceInput.usingRecorder) ? (
-                <div
-                  className="h-2 w-28 overflow-hidden border border-border bg-secondary"
-                  aria-label="Microphone level"
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={cn(
+                    "px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider",
+                    stageKind === "speaking"
+                      ? "bg-brand-yellow text-foreground"
+                      : stageKind === "listening"
+                        ? "bg-primary text-primary-foreground"
+                        : stageKind === "muted"
+                          ? "bg-destructive text-destructive-foreground"
+                          : "bg-secondary text-secondary-foreground"
+                  )}
+                  aria-live="polite"
                 >
-                  <div
-                    className="h-full bg-primary transition-[width] duration-75"
-                    style={{ width: `${Math.max(8, Math.round(currentAudioLevel * 100))}%` }}
-                  />
-                </div>
+                  {statusLabel}
+                </span>
+                {stageKind === "listening" && currentAudioLevel >= 0.12 ? (
+                  <span className="text-[11px] font-semibold text-primary">Voice detected</span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">{statusHint}</p>
+              {stageKind === "listening" && liveUserCaption ? (
+                <p className="mt-1 truncate text-xs font-medium text-foreground">
+                  <span className="font-bold text-primary">Hearing: </span>
+                  {liveUserCaption}
+                </p>
+              ) : null}
+              {handsFree && !isLive ? (
+                <p className="mt-1 text-[11px] font-medium text-muted-foreground" data-testid="voice-handsfree-tip">
+                  Tip: Use headphones in hands-free mode to avoid speaker echo.
+                </p>
               ) : null}
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">{statusHint}</p>
-            {handsFree ? (
-              <p className="mt-1 text-[11px] font-medium text-muted-foreground" data-testid="voice-handsfree-tip">
-                Tip: Use headphones in hands-free mode to avoid speaker echo.
-              </p>
-            ) : null}
+          </div>
+
+          {/* 7-bar reactive audio equalizer (Cobalt for your voice, Marker Yellow for tutor) */}
+          <div
+            className="flex h-10 shrink-0 items-center gap-1 border border-border bg-card px-2.5"
+            aria-label={stageKind === "speaking" ? "Tutor voice level" : "Microphone level"}
+            data-testid="voice-waveform"
+          >
+            {waveBarWeights.map((weight, idx) => {
+              const barHeight =
+                stageKind === "speaking" || stageKind === "listening"
+                  ? Math.max(6, Math.min(32, Math.round(6 + activeWaveLevel * 28 * weight)))
+                  : stageKind === "thinking" || stageKind === "connecting"
+                    ? Math.round(8 + (idx % 3) * 5)
+                    : 6;
+              return (
+                <span
+                  key={idx}
+                  aria-hidden
+                  className={cn(
+                    "w-1.5 transition-[height,background-color] duration-75",
+                    stageKind === "speaking"
+                      ? "bg-brand-yellow"
+                      : stageKind === "listening"
+                        ? "bg-primary"
+                        : stageKind === "thinking" || stageKind === "connecting"
+                          ? "bg-muted-foreground/60 motion-safe:animate-pulse"
+                          : stageKind === "muted"
+                            ? "bg-destructive/40"
+                            : "bg-border"
+                  )}
+                  style={{ height: `${barHeight}px` }}
+                />
+              );
+            })}
           </div>
         </div>
 
@@ -821,12 +918,13 @@ export function VoiceAiSession({
                 onClick={() => void handleMicToggle()}
                 disabled={session.limitReached || isMicStarting || Boolean(live?.connecting)}
                 variant={isListening ? "default" : "destructive"}
-                size="icon"
+                size="sm"
                 aria-label={isListening ? "Mute microphone" : "Unmute microphone"}
                 title={isListening ? "Mute mic (Space)" : "Unmute mic (Space)"}
-                className="size-12 rounded-full"
+                className="min-h-11 px-3.5 text-xs font-bold"
               >
-                {isListening ? <Mic className="size-5" aria-hidden /> : <MicOff className="size-5" aria-hidden />}
+                {isListening ? <Mic className="size-4" aria-hidden /> : <MicOff className="size-4" aria-hidden />}
+                {isListening ? "Mute mic" : "Unmute mic"}
               </Button>
             ) : (
               <Button
@@ -840,12 +938,13 @@ export function VoiceAiSession({
                   (!isLive && busy && !isListening)
                 }
                 variant={isListening ? "destructive" : "default"}
-                size="icon"
+                size="sm"
                 aria-label={isListening ? "Stop and send voice answer" : "Start speaking"}
                 title={isListening ? "Stop and send" : "Speak"}
-                className="size-12 rounded-full"
+                className="min-h-11 px-3.5 text-xs font-bold"
               >
-                {isListening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+                {isListening ? <MicOff className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />}
+                {isListening ? "Send voice" : "Speak"}
               </Button>
             )}
 
@@ -876,14 +975,15 @@ export function VoiceAiSession({
             <Button
               type="button"
               variant="outline"
-              size="icon"
+              size="sm"
               onClick={handleMuteToggle}
               aria-label={isMuted ? "Unmute AI voice" : "Mute AI voice"}
               aria-pressed={isMuted}
-              title={isMuted ? "Unmute" : "Mute"}
-              className="size-12 rounded-full"
+              title={isMuted ? "Unmute AI" : "Mute AI"}
+              className="min-h-11 text-xs"
             >
-              {isMuted ? <VolumeX className="size-5" aria-hidden /> : <Volume2 className="size-5" aria-hidden />}
+              {isMuted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
+              <span className="hidden sm:inline">{isMuted ? "Unmute AI" : "Mute AI"}</span>
             </Button>
 
             {isSpeaking || (!isLive && busy) ? (
@@ -903,14 +1003,15 @@ export function VoiceAiSession({
             <Button
               type="button"
               variant={showComposer ? "secondary" : "outline"}
-              size="icon"
+              size="sm"
               onClick={() => setComposerOpen((open) => !open)}
               aria-label="Toggle text input"
               aria-pressed={showComposer}
               title="Type answer"
-              className="size-12 rounded-full"
+              className="min-h-11 text-xs"
             >
-              <Keyboard className="size-5" aria-hidden />
+              <Keyboard className="size-4" aria-hidden />
+              <span className="hidden sm:inline">Type</span>
             </Button>
 
             {(isLive || voiceInput.usingRecorder) && voiceInput.devices.length > 1 ? (
