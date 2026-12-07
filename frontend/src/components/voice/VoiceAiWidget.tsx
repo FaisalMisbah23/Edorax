@@ -90,6 +90,7 @@ function VoiceAiWidgetInner({
   const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
   const [headphonesMode, setHeadphonesMode] = useState(false);
   const [noisyRoom, setNoisyRoom] = useState(false);
+  const [livePreviewEnabled, setLivePreviewEnabled] = useState(true);
   const [livePending, setLivePending] = useState(false);
   const [sessionUsedLive, setSessionUsedLive] = useState(false);
   const [liveDropped, setLiveDropped] = useState(false);
@@ -138,6 +139,7 @@ function VoiceAiWidgetInner({
     rnnoiseAssets: RNNOISE_ASSETS,
     headphonesMode,
     noisyRoom,
+    livePreviewEnabled,
     onBoard: (board) => {
       latestBoardRef.current = board;
       boardChangedRef.current = true;
@@ -523,6 +525,10 @@ function VoiceAiWidgetInner({
     setNoisyRoom((prev) => !prev);
   }, []);
 
+  const handleToggleLivePreview = useCallback(() => {
+    setLivePreviewEnabled((prev) => !prev);
+  }, []);
+
   const liveController: VoiceLiveController | null = useMemo(() => {
     if (!live.connected && !live.connecting && !liveDropped) return null;
     return {
@@ -533,6 +539,7 @@ function VoiceAiWidgetInner({
       noiseFilterActive: live.noiseFilterActive,
       headphonesMode,
       noisyRoom,
+      livePreviewEnabled,
       userSpeaking: live.userSpeaking,
       awaitingReply: live.awaitingReply,
       speaking: live.speaking,
@@ -553,8 +560,19 @@ function VoiceAiWidgetInner({
       onReconnect: liveDropped ? handleReconnectLive : undefined,
       onToggleHeadphonesMode: handleToggleHeadphonesMode,
       onToggleNoisyRoom: handleToggleNoisyRoom,
+      onToggleLivePreview: handleToggleLivePreview,
     };
-  }, [handleReconnectLive, handleToggleHeadphonesMode, handleToggleNoisyRoom, headphonesMode, live, liveDropped, noisyRoom]);
+  }, [
+    handleReconnectLive,
+    handleToggleHeadphonesMode,
+    handleToggleLivePreview,
+    handleToggleNoisyRoom,
+    headphonesMode,
+    live,
+    liveDropped,
+    livePreviewEnabled,
+    noisyRoom,
+  ]);
 
   if (authRequired) {
     return (

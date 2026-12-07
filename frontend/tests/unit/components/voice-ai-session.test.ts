@@ -162,6 +162,7 @@ describe("VoiceAiSession", () => {
         noiseFilterActive: true,
         headphonesMode: false,
         noisyRoom: true,
+        livePreviewEnabled: true,
         userSpeaking: true,
         speaking: false,
         muted: false,
@@ -178,6 +179,7 @@ describe("VoiceAiSession", () => {
         onInterrupt: noop,
         onToggleHeadphonesMode: noop,
         onToggleNoisyRoom: noop,
+        onToggleLivePreview: noop,
       },
     });
     expect(activeLiveHtml).toContain("Live");
@@ -185,6 +187,7 @@ describe("VoiceAiSession", () => {
     expect(activeLiveHtml).toContain("Voice Focus");
     expect(activeLiveHtml).toContain("Speakers");
     expect(activeLiveHtml).toContain("Noisy room");
+    expect(activeLiveHtml).toContain("Live captions");
     expect(activeLiveHtml).toContain("Done speaking");
 
     // Even before liveUserText arrives, userSpeaking immediately shows the live bubble and Done speaking button.
@@ -323,7 +326,10 @@ describe("VoiceAiSession", () => {
         onReconnect: noop,
       },
     });
+    expect(reconnectHtml).toContain("Live paused");
     expect(reconnectHtml).toContain("Reconnect live");
+    expect(reconnectHtml).not.toContain("Hands-free");
+    expect(reconnectHtml).not.toContain('aria-label="Start speaking"');
   });
 });
 

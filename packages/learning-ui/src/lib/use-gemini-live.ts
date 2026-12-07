@@ -23,11 +23,11 @@ export type UseGeminiLiveOptions = {
   rnnoiseAssets?: VoiceRnnoiseAssets;
   headphonesMode?: boolean;
   noisyRoom?: boolean;
+  livePreviewEnabled?: boolean;
 };
 
 const CONNECT_TIMEOUT_MS = 15_000;
 const REPLY_WATCHDOG_MS = 18_000;
-const STT_FINALIZE_WAIT_MS = 750;
 const RNNOISE_PROCESSOR_ID = "@sapphi-red/web-noise-suppressor/rnnoise";
 const WASM_SIMD_PROBE = new Uint8Array([
   0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11,
@@ -86,9 +86,8 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     this.gateOpen = false;
     this.hangoverFrames = 0;
     this.bargeInStreak = 0;
-    this.speechFramesInTurn = 0;
-    this.postSpeechSilenceFrames = 0;
-    this.silencePauseFrames = 0;
+    this.speechStreak = 0;
+    this.idleSilenceFrames = 0;
     this.userSpeaking = false;
     this.preRoll = [];
     this.maxPreRollFrames = 3;
@@ -98,29 +97,30 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       if (data.type === "active") {
         this.active = Boolean(data.value);
         if (!this.active) {
-          this.flush(false);
+          this.flush();
         } else {
-          this.silencePauseFrames = 0;
-          this.speechFramesInTurn = 0;
-          this.postSpeechSilenceFrames = 0;
+          this.speechStreak = 0;
+          this.idleSilenceFrames = 0;
           this.userSpeaking = false;
         }
       } else if (data.type === "flush") {
-        this.flush(Boolean(data.pauseUntilSpeech));
+        this.flush();
       } else if (data.type === "aiSpeaking") {
         const next = Boolean(data.value);
         if (this.aiSpeaking && !next) {
           this.reverbCooldownFrames = 6;
         }
         this.aiSpeaking = next;
-        this.silencePauseFrames = 0;
-        this.speechFramesInTurn = 0;
-        this.postSpeechSilenceFrames = 0;
+        this.speechStreak = 0;
+        this.idleSilenceFrames = 0;
         this.userSpeaking = false;
-        if (next && !this.headphonesMode) {
+        if (next) {
           this.gateOpen = false;
           this.hangoverFrames = 0;
           this.bargeInStreak = 0;
+          if (!this.headphonesMode) {
+            this.preRoll = [];
+          }
         }
       } else if (data.type === "headphones") {
         this.headphonesMode = Boolean(data.value);
@@ -132,49 +132,76 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
 
   emitSilenceFrame() {
     const silence = new Int16Array(this.chunkSamples);
-    this.port.postMessage({ pcm: silence.buffer, level: 0, userSpeaking: this.userSpeaking }, [silence.buffer]);
+    this.port.postMessage(
+      { pcm: silence.buffer, level: 0, userSpeaking: this.userSpeaking, isSpeechFrame: false },
+      [silence.buffer]
+    );
+  }
+
+  isVocalSpectrum(frameInt16) {
+    let crossings = 0;
+    for (let k = 1; k < frameInt16.length; k += 1) {
+      if ((frameInt16[k - 1] >= 0) !== (frameInt16[k] >= 0)) {
+        crossings += 1;
+      }
+    }
+    const zcr = crossings / frameInt16.length;
+    // Human vocal formants at 16kHz sit in 0.025..0.45 ZCR; laptop chassis thumps (<0.02) and hiss (>0.47) are rejected.
+    return zcr >= 0.025 && zcr <= 0.45;
   }
 
   emitGatedFrame(frameInt16, rms) {
-    const echoProtected = !this.headphonesMode && (this.aiSpeaking || this.reverbCooldownFrames > 0);
+    const speakerLocked = !this.headphonesMode && (this.aiSpeaking || this.reverbCooldownFrames > 0);
     if (this.reverbCooldownFrames > 0 && !this.aiSpeaking) {
       this.reverbCooldownFrames -= 1;
     }
 
-    if (echoProtected) {
-      const bargeThreshold = Math.max(0.085, this.noiseFloor * 6.5);
-      if (rms >= bargeThreshold) {
+    // Strict Speakers mode lock: NEVER allow acoustic barge-in while tutor speaks or speaker reverb decays.
+    // Laptop lifts, desk bumps, and speaker echo can never cut off the tutor or pretend you spoke.
+    if (speakerLocked) {
+      this.bargeInStreak = 0;
+      this.speechStreak = 0;
+      this.gateOpen = false;
+      this.hangoverFrames = 0;
+      this.userSpeaking = false;
+      this.preRoll = [];
+      this.emitSilenceFrame();
+      return;
+    }
+
+    const vocal = this.isVocalSpectrum(frameInt16);
+
+    // Headphones mode barge-in: requires >= 400ms sustained high-energy vocal-band speech (rejects laptop bumps).
+    if (this.headphonesMode && this.aiSpeaking) {
+      const bargeThreshold = Math.max(0.065, this.noiseFloor * 5.0);
+      if (rms >= bargeThreshold && vocal) {
         this.bargeInStreak += 1;
       } else {
         this.bargeInStreak = 0;
       }
 
-      if (this.bargeInStreak >= 2) {
-        this.silencePauseFrames = 0;
+      if (this.bargeInStreak >= 4) {
         this.noiseFloorFreezeFrames = 0;
         this.gateOpen = true;
         this.hangoverFrames = 5;
-        this.speechFramesInTurn = Math.max(this.speechFramesInTurn, 2);
-        this.postSpeechSilenceFrames = 0;
+        this.speechStreak = 4;
+        this.idleSilenceFrames = 0;
         this.userSpeaking = true;
-        this.reverbCooldownFrames = 0;
         this.port.postMessage({ bargeIn: true, level: Math.min(1, rms * 8), userSpeaking: true });
-        // Flush trailing pre-roll so deliberate barge-in words are never clipped.
         for (const buffered of this.preRoll) {
           this.port.postMessage(
-            { pcm: buffered.buffer, level: Math.min(1, rms * 8), userSpeaking: true },
+            { pcm: buffered.buffer, level: Math.min(1, rms * 8), userSpeaking: true, isSpeechFrame: true },
             [buffered.buffer]
           );
         }
         this.preRoll = [];
         this.port.postMessage(
-          { pcm: frameInt16.buffer, level: Math.min(1, rms * 8), userSpeaking: true },
+          { pcm: frameInt16.buffer, level: Math.min(1, rms * 8), userSpeaking: true, isSpeechFrame: true },
           [frameInt16.buffer]
         );
         return;
       }
 
-      // Keep rolling pre-roll silently while emitting pure digital silence to Gemini.
       this.preRoll.push(frameInt16);
       if (this.preRoll.length > this.maxPreRollFrames) {
         this.preRoll.shift();
@@ -185,39 +212,48 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
 
     const speechThreshold = this.noisyRoom
       ? Math.max(0.032, this.noiseFloor * 3.8)
-      : Math.max(0.009, this.noiseFloor * 2.2);
-    if (rms >= speechThreshold) {
-      const justOpened = !this.gateOpen;
-      this.silencePauseFrames = 0;
-      this.noiseFloorFreezeFrames = 0;
-      this.gateOpen = true;
-      this.hangoverFrames = 5;
-      this.speechFramesInTurn += 1;
-      this.postSpeechSilenceFrames = 0;
-      if (this.speechFramesInTurn >= 2) {
-        this.userSpeaking = true;
-      }
-      if (justOpened && this.preRoll.length > 0) {
-        for (const buffered of this.preRoll) {
-          this.port.postMessage(
-            { pcm: buffered.buffer, level: Math.min(1, rms * 8), userSpeaking: this.userSpeaking },
-            [buffered.buffer]
-          );
+      : Math.max(0.010, this.noiseFloor * 2.2);
+    if (rms >= speechThreshold && vocal) {
+      this.speechStreak += 1;
+      this.idleSilenceFrames = 0;
+      // Require 200ms (>=2 vocal frames) to open the gate so 100ms clicks/bumps never open the mic.
+      if (this.gateOpen || this.speechStreak >= 2) {
+        const justOpened = !this.gateOpen;
+        this.noiseFloorFreezeFrames = 0;
+        this.gateOpen = true;
+        this.hangoverFrames = 5;
+        if (this.speechStreak >= 3) {
+          this.userSpeaking = true;
         }
-        this.preRoll = [];
+        if (justOpened && this.preRoll.length > 0) {
+          for (const buffered of this.preRoll) {
+            this.port.postMessage(
+              { pcm: buffered.buffer, level: Math.min(1, rms * 8), userSpeaking: this.userSpeaking, isSpeechFrame: true },
+              [buffered.buffer]
+            );
+          }
+          this.preRoll = [];
+        }
+        this.port.postMessage(
+          { pcm: frameInt16.buffer, level: Math.min(1, rms * 8), userSpeaking: this.userSpeaking, isSpeechFrame: true },
+          [frameInt16.buffer]
+        );
+        return;
       }
-      this.port.postMessage(
-        { pcm: frameInt16.buffer, level: Math.min(1, rms * 8), userSpeaking: this.userSpeaking },
-        [frameInt16.buffer]
-      );
+      this.preRoll.push(frameInt16);
+      if (this.preRoll.length > this.maxPreRollFrames) {
+        this.preRoll.shift();
+      }
+      this.emitSilenceFrame();
       return;
     }
 
+    this.speechStreak = 0;
     if (this.gateOpen) {
       if (this.hangoverFrames > 0) {
         this.hangoverFrames -= 1;
         this.port.postMessage(
-          { pcm: frameInt16.buffer, level: Math.min(1, rms * 6), userSpeaking: this.userSpeaking },
+          { pcm: frameInt16.buffer, level: Math.min(1, rms * 6), userSpeaking: this.userSpeaking, isSpeechFrame: true },
           [frameInt16.buffer]
         );
         return;
@@ -226,8 +262,7 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       this.noiseFloorFreezeFrames = 5;
     }
 
-    // Track quiet ambient room noise floor with a strict ceiling and post-speech freeze
-    // so decaying speech tails never ratchet up the threshold over 3-4 turns.
+    // Track quiet ambient room noise floor with a strict ceiling and post-speech freeze.
     const maxNoiseFloor = this.noisyRoom ? 0.022 : 0.012;
     if (this.noiseFloorFreezeFrames > 0) {
       this.noiseFloorFreezeFrames -= 1;
@@ -239,35 +274,18 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       this.preRoll.shift();
     }
 
-    // Adaptive Turn-Length Patience: short questions (<3.5s) finish after 1.4s clean silence,
-    // while long explanations (>=3.5s) get 2.5s clean silence so mid-thought pauses never cut off answers.
-    if (this.speechFramesInTurn >= 2) {
-      this.postSpeechSilenceFrames += 1;
-      const requiredSilenceFrames = this.speechFramesInTurn >= 35 ? 25 : 14;
-      if (this.postSpeechSilenceFrames >= requiredSilenceFrames) {
-        this.speechFramesInTurn = 0;
-        this.postSpeechSilenceFrames = 0;
+    // Keep continuous 0x0000 silence streaming so gemini-3.8-live server VAD handles long pauses cleanly.
+    if (this.userSpeaking) {
+      this.idleSilenceFrames += 1;
+      if (this.idleSilenceFrames >= 12) {
         this.userSpeaking = false;
-        this.silencePauseFrames = 3;
-        this.port.postMessage({ speechEnded: true, level: 0, userSpeaking: false });
-        return;
+        this.idleSilenceFrames = 0;
       }
-    } else if (this.speechFramesInTurn > 0) {
-      this.postSpeechSilenceFrames += 1;
-      if (this.postSpeechSilenceFrames >= 4) {
-        this.speechFramesInTurn = 0;
-        this.postSpeechSilenceFrames = 0;
-      }
-    }
-
-    if (this.silencePauseFrames > 0) {
-      this.silencePauseFrames -= 1;
-      return;
     }
     this.emitSilenceFrame();
   }
 
-  flush(pauseBriefly = false) {
+  flush() {
     this.acc = 0;
     this.accCount = 0;
     this.phase = 0;
@@ -275,10 +293,9 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     this.gateOpen = false;
     this.hangoverFrames = 0;
     this.bargeInStreak = 0;
-    this.speechFramesInTurn = 0;
-    this.postSpeechSilenceFrames = 0;
+    this.speechStreak = 0;
+    this.idleSilenceFrames = 0;
     this.userSpeaking = false;
-    this.silencePauseFrames = pauseBriefly ? 3 : 0;
     if (this.outIdx > 0) {
       const partial = this.out.slice(0, this.outIdx);
       const rms = this.sampleCount > 0 ? Math.sqrt(this.sumSq / this.sampleCount) : 0;
@@ -667,13 +684,14 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const sttReadyRef = useRef(false);
   const sttCommittedPartsRef = useRef<string[]>([]);
   const sttInterimRef = useRef("");
-  const sttWaitingFinalRef = useRef(false);
-  const sttFinalizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sttMirrorTailRef = useRef(0);
+  const sttMirrorActiveRef = useRef(false);
   const replyWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const connectSeqRef = useRef(0);
   const mutedRef = useRef(false);
   const headphonesModeRef = useRef(Boolean(options.headphonesMode));
   const noisyRoomRef = useRef(Boolean(options.noisyRoom));
+  const livePreviewEnabledRef = useRef(options.livePreviewEnabled ?? true);
   const speakingRef = useRef(false);
   const awaitingReplyRef = useRef(false);
   const userSpeakingRef = useRef(false);
@@ -733,10 +751,28 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     captureWorkletRef.current?.port.postMessage({ type: "noisyRoom", value: noisyRoomRef.current });
   }, [options.noisyRoom]);
 
+  useEffect(() => {
+    livePreviewEnabledRef.current = options.livePreviewEnabled ?? true;
+    if (!livePreviewEnabledRef.current) {
+      sttCommittedPartsRef.current = [];
+      sttInterimRef.current = "";
+      setLivePreviewText("");
+    }
+  }, [options.livePreviewEnabled]);
+
   // Keep capture worklet synced with real-time AI speaker state for echo protection.
   useEffect(() => {
     speakingRef.current = speaking;
     captureWorkletRef.current?.port.postMessage({ type: "aiSpeaking", value: speaking });
+    // Flush and clear the read-only live preview socket whenever the tutor starts speaking.
+    if (speaking && sttMirrorActiveRef.current) {
+      sttMirrorActiveRef.current = false;
+      sttMirrorTailRef.current = 0;
+      const stt = sttWsRef.current;
+      if (sttReadyRef.current && stt && stt.readyState === WebSocket.OPEN) {
+        stt.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+      }
+    }
   }, [speaking]);
 
   useEffect(() => {
@@ -764,11 +800,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   }, [clearReplyWatchdog]);
 
   const resetSttTurnBuffer = useCallback(() => {
-    if (sttFinalizeTimerRef.current) {
-      clearTimeout(sttFinalizeTimerRef.current);
-      sttFinalizeTimerRef.current = null;
-    }
-    sttWaitingFinalRef.current = false;
+    sttMirrorTailRef.current = 0;
+    sttMirrorActiveRef.current = false;
     sttCommittedPartsRef.current = [];
     sttInterimRef.current = "";
     setLivePreviewText("");
@@ -792,73 +825,14 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     }
   }, [resetSttTurnBuffer]);
 
-  // Commits the accumulated gemini-3.5-transcribe-live transcript into gemini-3.8-live via
-  // explicit clientContent (turnComplete=true), guaranteeing a spoken reply without proactive silent turns.
-  const commitSttToTutor = useCallback(() => {
-    if (sttFinalizeTimerRef.current) {
-      clearTimeout(sttFinalizeTimerRef.current);
-      sttFinalizeTimerRef.current = null;
-    }
-    sttWaitingFinalRef.current = false;
-
-    const finalUserText = joinSttParts(sttCommittedPartsRef.current, sttInterimRef.current);
-    sttCommittedPartsRef.current = [];
-    sttInterimRef.current = "";
-    setLivePreviewText("");
-    userSpeakingRef.current = false;
-    setUserSpeaking(false);
-
-    if (finalUserText.length < 2) {
-      awaitingReplyRef.current = false;
-      setAwaitingReply(false);
-      return;
-    }
-
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-
-    setError(null);
-    if (isOpeningTurnRef.current) {
-      isOpeningTurnRef.current = false;
-      openingProtocolDoneRef.current = false;
-      setIsOpeningTurn(false);
-      assistantTurnBufRef.current = "";
-      setLiveAssistantText("");
-    }
-    userTurnBufRef.current = finalUserText;
-    setLiveUserText(finalUserText);
-    awaitingReplyRef.current = true;
-    setAwaitingReply(true);
-    armReplyWatchdog();
-    ws.send(
-      JSON.stringify({
-        clientContent: {
-          turns: [{ role: "user", parts: [{ text: finalUserText }] }],
-          turnComplete: true,
-        },
-      })
-    );
-  }, [armReplyWatchdog]);
-
-  const triggerSttTurnEnd = useCallback(() => {
+  // Explicit manual end-of-turn signal (used only when learner clicks Done speaking or Tap-to-talk Send).
+  const sendExplicitTurnEnd = useCallback(() => {
     const stt = sttWsRef.current;
-    if (sttReadyRef.current && stt && stt.readyState === WebSocket.OPEN) {
-      if (sttWaitingFinalRef.current) return;
-      const hasAnySpeech =
-        sttCommittedPartsRef.current.length > 0 ||
-        sttInterimRef.current.trim().length > 0 ||
-        userSpeakingRef.current;
-      if (!hasAnySpeech) return;
-      sttWaitingFinalRef.current = true;
+    if (sttMirrorActiveRef.current && sttReadyRef.current && stt && stt.readyState === WebSocket.OPEN) {
+      sttMirrorActiveRef.current = false;
+      sttMirrorTailRef.current = 0;
       stt.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
-      if (sttFinalizeTimerRef.current) clearTimeout(sttFinalizeTimerRef.current);
-      sttFinalizeTimerRef.current = setTimeout(() => {
-        commitSttToTutor();
-      }, STT_FINALIZE_WAIT_MS);
-      return;
     }
-
-    // Fallback: direct single-socket audio end-of-turn when transcribe socket is unavailable.
     const ws = wsRef.current;
     if (!speakingRef.current && ws && ws.readyState === WebSocket.OPEN) {
       awaitingReplyRef.current = true;
@@ -866,7 +840,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       armReplyWatchdog();
       ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
     }
-  }, [armReplyWatchdog, commitSttToTutor]);
+  }, [armReplyWatchdog]);
 
   const finishOpeningIfReady = useCallback(() => {
     if (isOpeningTurnRef.current && openingProtocolDoneRef.current) {
@@ -1148,10 +1122,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       }
 
       if (notifyStreamEnd) {
-        triggerSttTurnEnd();
+        sendExplicitTurnEnd();
       }
     },
-    [triggerSttTurnEnd]
+    [sendExplicitTurnEnd]
   );
 
   const initMicPipeline = useCallback(
@@ -1224,11 +1198,11 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           await ctx.resume();
         }
 
-        // Stage 2: Voice bandpass (100Hz HP removes fan/AC hum, 7.5kHz LP removes hiss/aliasing).
+        // Stage 2: Voice bandpass (160Hz HP strips laptop chassis handling thumps & fan hum, 7.5kHz LP strips hiss).
         const source = ctx.createMediaStreamSource(stream);
         const highPass = ctx.createBiquadFilter();
         highPass.type = "highpass";
-        highPass.frequency.value = 100;
+        highPass.frequency.value = 160;
         highPass.Q.value = 0.7;
 
         const lowPass = ctx.createBiquadFilter();
@@ -1265,11 +1239,11 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
         }
 
-        // Clean +5dB makeup gain after RNNoise strips room noise, then gentle dynamics compression
-        // so soft questions stay clear without browser AGC pumping distant background voices.
+        // Clean +3.5dB makeup gain after RNNoise strips room noise, then gentle dynamics compression
+        // so soft speech stays clear while laptop bumps stay well below speech thresholds.
         if (typeof ctx.createGain === "function") {
           const makeupGain = ctx.createGain();
-          makeupGain.gain.value = 1.8;
+          makeupGain.gain.value = 1.5;
           tailNode.connect(makeupGain);
           tailNode = makeupGain;
         }
@@ -1285,7 +1259,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           tailNode = compressor;
         }
 
-        // Stage 4: Adaptive foreground speech gate + 300ms pre-roll + Hybrid VAD + boxcar 16kHz downsampler.
+        // Stage 4: Capped noise-floor gate + ZCR speech classifier + 300ms pre-roll + boxcar 16kHz downsampler.
         const blob = new Blob([PCM_CAPTURE_WORKLET_CODE], { type: "application/javascript" });
         const url = URL.createObjectURL(blob);
         captureWorkletUrlRef.current = url;
@@ -1300,9 +1274,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             pcm?: ArrayBuffer;
             level: number;
             flushed?: boolean;
-            speechEnded?: boolean;
             userSpeaking?: boolean;
             bargeIn?: boolean;
+            isSpeechFrame?: boolean;
           }>
         ) => {
           setAudioLevel(event.data.level);
@@ -1324,62 +1298,50 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           if (typeof event.data.userSpeaking === "boolean" && event.data.userSpeaking !== userSpeakingRef.current) {
             userSpeakingRef.current = event.data.userSpeaking;
             setUserSpeaking(event.data.userSpeaking);
-            // If learner resumes speaking during the short STT finalize settle window, keep capturing!
-            if (event.data.userSpeaking && sttWaitingFinalRef.current) {
-              sttWaitingFinalRef.current = false;
-              if (sttFinalizeTimerRef.current) {
-                clearTimeout(sttFinalizeTimerRef.current);
-                sttFinalizeTimerRef.current = null;
-              }
-            }
-          }
-          if (event.data.speechEnded) {
-            userSpeakingRef.current = false;
-            setUserSpeaking(false);
-            if (!speakingRef.current) {
-              triggerSttTurnEnd();
-            }
-            return;
           }
 
-          const sttSocket = sttWsRef.current;
-          const useDualStt = sttReadyRef.current && sttSocket && sttSocket.readyState === WebSocket.OPEN;
           if (event.data.pcm) {
-            if (useDualStt) {
-              // Forward clean PCM to gemini-3.5-transcribe-live ONLY when learner can speak (never tutor echo).
-              if (!speakingRef.current && !awaitingReplyRef.current && !sttWaitingFinalRef.current) {
-                const b64 = bytesToBase64(new Uint8Array(event.data.pcm));
-                sttSocket.send(
-                  JSON.stringify({
-                    realtimeInput: {
-                      audio: {
-                        data: b64,
-                        mimeType: "audio/pcm;rate=16000",
-                      },
-                    },
-                  })
-                );
-              }
-            } else {
-              const socket = wsRef.current;
-              if (socket && socket.readyState === WebSocket.OPEN) {
-                const b64 = bytesToBase64(new Uint8Array(event.data.pcm));
-                socket.send(
-                  JSON.stringify({
-                    realtimeInput: {
-                      audio: {
-                        data: b64,
-                        mimeType: "audio/pcm;rate=16000",
-                      },
-                    },
-                  })
-                );
+            const b64 = bytesToBase64(new Uint8Array(event.data.pcm));
+            const payload = JSON.stringify({
+              realtimeInput: {
+                audio: {
+                  data: b64,
+                  mimeType: "audio/pcm;rate=16000",
+                },
+              },
+            });
+
+            // PRIMARY: always stream continuous denoised 16kHz PCM directly to gemini-3.8-live
+            // so the tutor hears your real voice natively with full topic context and never idle-disconnects.
+            const socket = wsRef.current;
+            if (socket && socket.readyState === WebSocket.OPEN) {
+              socket.send(payload);
+            }
+
+            // READ-ONLY PREVIEW MIRROR: optionally mirror validated learner speech to gemini-3.5-transcribe-live
+            // strictly for visual preview while speaking (never sent to tutor or saved to DB).
+            const sttSocket = sttWsRef.current;
+            if (
+              livePreviewEnabledRef.current &&
+              sttReadyRef.current &&
+              sttSocket &&
+              sttSocket.readyState === WebSocket.OPEN &&
+              !speakingRef.current &&
+              !awaitingReplyRef.current
+            ) {
+              if (event.data.isSpeechFrame) {
+                sttMirrorTailRef.current = 10;
+                sttMirrorActiveRef.current = true;
+                sttSocket.send(payload);
+              } else if (sttMirrorTailRef.current > 0) {
+                sttMirrorTailRef.current -= 1;
+                sttSocket.send(payload);
               }
             }
           }
           if (event.data.flushed && pendingStreamEndRef.current) {
             pendingStreamEndRef.current = false;
-            triggerSttTurnEnd();
+            sendExplicitTurnEnd();
           }
         };
 
@@ -1399,7 +1361,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         return false;
       }
     },
-    [clearPlayback, clearReplyWatchdog, teardownMic, triggerSttTurnEnd]
+    [clearPlayback, clearReplyWatchdog, sendExplicitTurnEnd, teardownMic]
   );
 
   // Pre-opens mic hardware + RNNoise paused BEFORE opening greeting starts so OS audio never re-clocks mid-greeting.
@@ -1413,7 +1375,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     [initMicPipeline]
   );
 
-  // Immediately flushes trailing PCM and commits the current live transcript to the tutor while keeping the mic open.
+  // Immediately flushes trailing PCM and signals end-of-turn directly to gemini-3.8-live while keeping the mic open.
   const sendNow = useCallback(() => {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -1422,11 +1384,11 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     const worklet = captureWorkletRef.current;
     if (worklet) {
       pendingStreamEndRef.current = true;
-      worklet.port.postMessage({ type: "flush", pauseUntilSpeech: true });
+      worklet.port.postMessage({ type: "flush" });
       return;
     }
-    triggerSttTurnEnd();
-  }, [triggerSttTurnEnd]);
+    sendExplicitTurnEnd();
+  }, [sendExplicitTurnEnd]);
 
   const sendText = useCallback(
     (text: string) => {
@@ -1598,20 +1560,18 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             const sc = sttMsg.serverContent;
             if (!sc) return;
             if (sc.interimInputTranscription?.text) {
-              if (speakingRef.current || awaitingReplyRef.current) return;
+              if (!livePreviewEnabledRef.current || speakingRef.current || awaitingReplyRef.current) return;
               sttInterimRef.current = sc.interimInputTranscription.text;
               setLivePreviewText(joinSttParts(sttCommittedPartsRef.current, sttInterimRef.current));
             }
             if (sc.inputTranscription?.text) {
+              if (!livePreviewEnabledRef.current) return;
               const seg = sc.inputTranscription.text.trim();
               if (seg && sttCommittedPartsRef.current.at(-1) !== seg) {
                 sttCommittedPartsRef.current.push(seg);
               }
               sttInterimRef.current = "";
               setLivePreviewText(joinSttParts(sttCommittedPartsRef.current, ""));
-              if (sttWaitingFinalRef.current) {
-                commitSttToTutor();
-              }
             }
           };
 
@@ -1897,7 +1857,6 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       clearPlayback,
       clearReplyWatchdog,
       closeSttSocket,
-      commitSttToTutor,
       enqueuePcm24k,
       finishOpeningIfReady,
       primeAudio,
@@ -1910,8 +1869,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
   useEffect(() => disconnect, [disconnect]);
 
-  const displayedLiveUserText = liveUserText || livePreviewText;
-  const liveUserInterim = !liveUserText && Boolean(livePreviewText);
+  const previewAllowed = options.livePreviewEnabled ?? true;
+  const displayedLiveUserText = liveUserText || (previewAllowed ? livePreviewText : "");
+  const liveUserInterim = !liveUserText && previewAllowed && Boolean(livePreviewText);
 
   return useMemo(
     () => ({

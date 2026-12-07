@@ -51,6 +51,7 @@ export type VoiceLiveController = {
   noiseFilterActive?: boolean;
   headphonesMode?: boolean;
   noisyRoom?: boolean;
+  livePreviewEnabled?: boolean;
   userSpeaking?: boolean;
   awaitingReply?: boolean;
   speaking: boolean;
@@ -71,6 +72,7 @@ export type VoiceLiveController = {
   onReconnect?: () => void;
   onToggleHeadphonesMode?: () => void;
   onToggleNoisyRoom?: () => void;
+  onToggleLivePreview?: () => void;
 };
 
 export type VoiceAiSessionProps = {
@@ -137,7 +139,8 @@ export function VoiceAiSession({
   const compact = variant === "drawer" || variant === "inline";
   const isSplit = variant === "split";
   const isLive = Boolean(live?.connected);
-  const localSpeakerDisabled = suppressLocalSpeaker || isLive || Boolean(live?.connecting);
+  const isLiveDropped = Boolean(live && !live.connected && !live.connecting && live.onReconnect);
+  const localSpeakerDisabled = suppressLocalSpeaker || isLive || isLiveDropped || Boolean(live?.connecting);
 
   const [handsFree, setHandsFree] = useState(false);
   const [liveTapToTalk, setLiveTapToTalk] = useState(false);
@@ -199,7 +202,7 @@ export function VoiceAiSession({
   });
 
   // Automatically open text composer when browser lacks speech/mic support in cascaded mode.
-  const showComposer = composerOpen || (!isLive && !voiceInput.supported);
+  const showComposer = composerOpen || (!isLive && !isLiveDropped && !voiceInput.supported);
 
   // Strict single-audio-owner guard: stop local TTS immediately whenever Live is active or pending.
   useEffect(() => {
@@ -571,21 +574,23 @@ export function VoiceAiSession({
       ? "connecting"
       : session.limitReached
         ? "limit"
-        : isLive
-          ? isSpeaking
-            ? "speaking"
-            : isAwaitingReply
-              ? "thinking"
-              : isListening
-                ? "listening"
-                : "muted"
-          : isListening
-            ? "listening"
-            : voiceInput.transcribing || isAwaitingReply
-              ? "thinking"
-              : isSpeaking
-                ? "speaking"
-                : "ready";
+        : isLiveDropped
+          ? "muted"
+          : isLive
+            ? isSpeaking
+              ? "speaking"
+              : isAwaitingReply
+                ? "thinking"
+                : isListening
+                  ? "listening"
+                  : "muted"
+            : isListening
+              ? "listening"
+              : voiceInput.transcribing || isAwaitingReply
+                ? "thinking"
+                : isSpeaking
+                  ? "speaking"
+                  : "ready";
 
   const statusLabel = live?.connecting
     ? "Connecting live..."
@@ -593,47 +598,53 @@ export function VoiceAiSession({
       ? "Opening mic..."
       : session.limitReached
         ? "Session limit reached"
-        : isLive
-          ? isSpeaking
-            ? "Tutor speaking"
-            : isAwaitingReply
-              ? "Tutor thinking"
-              : isListening
-                ? "Listening to you"
-                : "Mic muted"
-          : isListening
-            ? "Listening to you"
-            : voiceInput.transcribing
-              ? "Transcribing..."
+        : isLiveDropped
+          ? "Live paused"
+          : isLive
+            ? isSpeaking
+              ? "Tutor speaking"
               : isAwaitingReply
-                ? "Thinking..."
-                : isSpeaking
-                  ? "Tutor speaking"
-                  : "Your turn";
+                ? "Tutor thinking"
+                : isListening
+                  ? "Listening to you"
+                  : "Mic muted"
+            : isListening
+              ? "Listening to you"
+              : voiceInput.transcribing
+                ? "Transcribing..."
+                : isAwaitingReply
+                  ? "Thinking..."
+                  : isSpeaking
+                    ? "Tutor speaking"
+                    : "Your turn";
 
   const statusHint = isMicStarting
     ? "Initializing microphone..."
-    : isLive
-      ? isSpeaking
-        ? liveTapToTalk
-          ? "Tap Mic or Stop anytime to interrupt."
-          : "Live call active. Speak anytime to interrupt."
-        : isAwaitingReply
-          ? "Got your point. Tutor is replying..."
-          : isListening
-            ? liveTapToTalk
-              ? "Speak clearly, then tap the mic or press Space to send."
-              : "Speak naturally. Long answers get extra pause time, or tap Done speaking when finished."
-            : "Mic is muted. Click Unmute or press Space to speak, or type below."
-      : isListening
-        ? handsFree
-          ? "Speak naturally; pause and the tutor replies right away."
-          : "Speak clearly, then tap the mic or press Space to send."
-        : isAwaitingReply
-          ? "Preparing your tutor's response..."
-          : isSpeaking
-            ? "Tap Mic or Stop anytime to interrupt."
-            : "Tap the mic or press Space to speak, or click Type below.";
+    : isLiveDropped
+      ? "Live voice connection paused. Tap Reconnect live to continue."
+      : isLive
+        ? isSpeaking
+          ? liveTapToTalk
+            ? "Tap Stop anytime to interrupt."
+            : live?.headphonesMode
+              ? "Live call active. Speak clearly or tap Stop to interrupt."
+              : "Tutor is speaking. Tap Stop anytime to interrupt."
+          : isAwaitingReply
+            ? "Got your point. Tutor is replying..."
+            : isListening
+              ? liveTapToTalk
+                ? "Speak clearly, then tap the mic or press Space to send."
+                : "Speak naturally. Take pauses while explaining, or tap Done speaking when finished."
+              : "Mic is muted. Click Unmute or press Space to speak, or type below."
+        : isListening
+          ? handsFree
+            ? "Speak naturally; pause and the tutor replies right away."
+            : "Speak clearly, then tap the mic or press Space to send."
+          : isAwaitingReply
+            ? "Preparing your tutor's response..."
+            : isSpeaking
+              ? "Tap Mic or Stop anytime to interrupt."
+              : "Tap the mic or press Space to speak, or click Type below.";
 
   const waveBarWeights = [0.42, 0.78, 1.0, 0.86, 0.96, 0.7, 0.48];
   const activeWaveLevel =
@@ -944,7 +955,18 @@ export function VoiceAiSession({
         {/* Control bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            {isLive && !liveTapToTalk ? (
+            {isLiveDropped && live?.onReconnect ? (
+              <Button
+                type="button"
+                onClick={live.onReconnect}
+                disabled={session.limitReached}
+                size="sm"
+                className="min-h-11 px-3.5 text-xs font-bold"
+              >
+                <Radio className="size-4" aria-hidden />
+                Reconnect live
+              </Button>
+            ) : isLive && !liveTapToTalk ? (
               <Button
                 type="button"
                 onClick={() => void handleMicToggle()}
@@ -991,7 +1013,7 @@ export function VoiceAiSession({
               >
                 {liveTapToTalk ? "Tap-to-talk on" : "Tap-to-talk"}
               </Button>
-            ) : voiceInput.supported ? (
+            ) : !isLiveDropped && voiceInput.supported ? (
               <Button
                 type="button"
                 variant={handsFree ? "secondary" : "outline"}
@@ -1057,6 +1079,21 @@ export function VoiceAiSession({
               >
                 <ShieldCheck className="size-4" aria-hidden />
                 {live.noisyRoom ? "Noisy room" : "Quiet room"}
+              </Button>
+            ) : null}
+
+            {isLive && live?.onToggleLivePreview ? (
+              <Button
+                type="button"
+                variant={live.livePreviewEnabled ? "secondary" : "outline"}
+                size="sm"
+                onClick={live.onToggleLivePreview}
+                aria-pressed={Boolean(live.livePreviewEnabled)}
+                title="Toggle live preview captions while speaking (final transcript always comes from the live tutor)"
+                className="min-h-11 text-xs"
+              >
+                <MessageSquareText className="size-4" aria-hidden />
+                {live.livePreviewEnabled ? "Live captions" : "Final captions"}
               </Button>
             ) : null}
 

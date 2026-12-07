@@ -22,6 +22,61 @@ import { loadOwnedVoiceSession, loadTrustedVoiceContext, toVoiceSessionView } fr
 const LIVE_TOKEN_TIMEOUT_MS = 15_000;
 const LIVE_TOKEN_TTL_MS = 15 * 60 * 1000;
 const LIVE_TRANSCRIBE_MODEL = "gemini-3.5-transcribe-live";
+const LIVE_LANGUAGE_CODES = ["en-PK", "en-IN", "en-US"] as const;
+const CORE_VOICE_VOCABULARY = [
+  "load balancer",
+  "load balancers",
+  "caching",
+  "Redis",
+  "horizontal scaling",
+  "vertical scaling",
+  "database",
+  "PostgreSQL",
+  "sharding",
+  "replication",
+  "microservices",
+  "rate limiter",
+  "latency",
+  "throughput",
+  "reverse proxy",
+  "health check",
+  "failover",
+  "bottleneck",
+  "idempotency",
+  "ACID",
+  "SQL",
+  "CDN",
+  "DNS",
+  "HTTP",
+  "REST",
+  "API",
+  "RAG",
+  "servers",
+  "traffic",
+  "Edorax",
+] as const;
+
+function buildVoiceCustomVocabulary(title: string, topic: string | null): string[] {
+  const seen = new Set<string>();
+  const vocab: string[] = [];
+  const pushTerm = (term: string) => {
+    const cleaned = term.trim();
+    if (cleaned.length < 2) return;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    vocab.push(cleaned);
+  };
+  for (const term of CORE_VOICE_VOCABULARY) pushTerm(term);
+  const rawContext = `${title} ${topic ?? ""}`;
+  for (const token of rawContext.split(/[^a-zA-Z0-9_-]+/)) {
+    if (token.length >= 3 && vocab.length < 60) {
+      pushTerm(token);
+    }
+  }
+  return vocab;
+}
+
 const LIVE_WS_BASE_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 
@@ -181,7 +236,7 @@ export async function mintVoiceLiveToken(
         startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
         endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
         prefixPaddingMs: 300,
-        silenceDurationMs: 2000,
+        silenceDurationMs: 1600,
       },
     },
     contextWindowCompression: {
@@ -193,7 +248,7 @@ export async function mintVoiceLiveToken(
     sessionResumption: input.resumeHandle ? { handle: input.resumeHandle } : {},
     inputAudioTranscription: {
       mode: "smart",
-      languageCodes: ["en-US"],
+      languageCodes: [...LIVE_LANGUAGE_CODES],
     },
     outputAudioTranscription: {},
   };
@@ -211,7 +266,8 @@ export async function mintVoiceLiveToken(
     },
     inputAudioTranscription: {
       mode: "verbatim",
-      languageCodes: ["en-US"],
+      languageCodes: [...LIVE_LANGUAGE_CODES],
+      customVocabulary: buildVoiceCustomVocabulary(row.title, row.topic),
     },
   };
 
