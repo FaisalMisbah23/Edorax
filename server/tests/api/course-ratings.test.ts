@@ -114,7 +114,11 @@ describe("/api/v1/courses/:courseSlug/rating", () => {
     const reviews = await request(app).get(`/api/v1/catalog/${fx.course.slug}/reviews`);
     expect(reviews.status).toBe(200);
     expect(reviews.body.data).toMatchObject({ count: 1, average: 5 });
-    expect(reviews.body.data.items[0]).toMatchObject({ rating: 5, reviewer: "Test L." });
+    // A review shows the full name on the account and the profile picture, or null without one.
+    expect(reviews.body.data.items[0]).toMatchObject({ rating: 5, reviewer: "Test Learner", reviewerImage: null });
+    await prisma.user.update({ where: { id: fx.learner.id }, data: { image: "https://example.com/learner.png" } });
+    const withPicture = await request(app).get(`/api/v1/catalog/${fx.course.slug}/reviews`);
+    expect(withPicture.body.data.items[0]).toMatchObject({ reviewer: "Test Learner", reviewerImage: "https://example.com/learner.png" });
 
     // Editing must replace, not add a second rating.
     const updated = await request(app)
