@@ -23,6 +23,8 @@ export type VoiceLiveTokenResponse = {
   token: string;
   model: string;
   wsUrl: string;
+  transcribeModel?: string;
+  transcribeWsUrl?: string;
   voiceName: string;
   expiresAt: string;
   openingPrompt: string;

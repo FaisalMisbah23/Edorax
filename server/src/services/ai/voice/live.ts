@@ -21,6 +21,7 @@ import { loadOwnedVoiceSession, loadTrustedVoiceContext, toVoiceSessionView } fr
 
 const LIVE_TOKEN_TIMEOUT_MS = 15_000;
 const LIVE_TOKEN_TTL_MS = 15 * 60 * 1000;
+const LIVE_TRANSCRIBE_MODEL = "gemini-3.5-transcribe-live";
 const LIVE_WS_BASE_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 
@@ -200,20 +201,52 @@ export async function mintVoiceLiveToken(
     setupPayload.tools = [{ functionDeclarations: [UPDATE_BOARD_TOOL] }];
   }
 
-  let res: Response;
-  try {
-    res = await fetchWithRetry(fetchImpl, "https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": cred.apiKey,
+  const transcribeSetupPayload: Record<string, unknown> = {
+    model: `models/${LIVE_TRANSCRIBE_MODEL}`,
+    generationConfig: {
+      responseModalities: ["TEXT"],
+      speechConfig: {
+        voiceConfig: {},
       },
-      body: JSON.stringify({
-        uses: 1,
-        expireTime: expiresAt,
-        bidiGenerateContentSetup: setupPayload,
+    },
+    inputAudioTranscription: {
+      mode: "verbatim",
+      languageCodes: ["en-US"],
+    },
+  };
+
+  let res: Response;
+  let transcribeRes: Response | null = null;
+  try {
+    const [primaryResult, transcribeResult] = await Promise.all([
+      fetchWithRetry(fetchImpl, "https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": cred.apiKey,
+        },
+        body: JSON.stringify({
+          uses: 1,
+          expireTime: expiresAt,
+          bidiGenerateContentSetup: setupPayload,
+        }),
       }),
-    });
+      fetchImpl("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": cred.apiKey,
+        },
+        signal: AbortSignal.timeout(LIVE_TOKEN_TIMEOUT_MS),
+        body: JSON.stringify({
+          uses: 1,
+          expireTime: expiresAt,
+          bidiGenerateContentSetup: transcribeSetupPayload,
+        }),
+      }).catch(() => null),
+    ]);
+    res = primaryResult;
+    transcribeRes = transcribeResult;
   } catch (err) {
     if (cred.reservationId) await releasePlatformCall(cred.reservationId);
     throw err;
@@ -232,11 +265,24 @@ export async function mintVoiceLiveToken(
     throw new AppError("Live voice token response was incomplete.", 502, "VOICE_LIVE_UNAVAILABLE");
   }
 
+  let transcribeToken: string | undefined;
+  if (transcribeRes?.ok) {
+    const parsedStt = (await transcribeRes.json().catch(() => null)) as { name?: string } | null;
+    const candidate = parsedStt?.name?.trim();
+    if (candidate) transcribeToken = candidate;
+  }
+
   const openingLine = view.transcript[0]?.content ?? meta.openingFallback;
   return {
     token,
     model,
     wsUrl: `${LIVE_WS_BASE_URL}?access_token=${encodeURIComponent(token)}`,
+    ...(transcribeToken
+      ? {
+          transcribeModel: LIVE_TRANSCRIBE_MODEL,
+          transcribeWsUrl: `${LIVE_WS_BASE_URL}?access_token=${encodeURIComponent(transcribeToken)}`,
+        }
+      : {}),
     voiceName,
     expiresAt,
     openingPrompt: input.resumeHandle

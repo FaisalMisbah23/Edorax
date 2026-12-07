@@ -325,6 +325,9 @@ describe("Voice AI API", () => {
       fetchMock.mockResolvedValueOnce(
         jsonResp(200, { name: "auth_tokens/mock-ephemeral-token-123" })
       );
+      fetchMock.mockResolvedValueOnce(
+        jsonResp(200, { name: "auth_tokens/mock-transcribe-token-123" })
+      );
       const tokenRes = await authed(
         request(app).post(`/api/v1/voice/sessions/${liveSessionId}/live-token`).send({ voiceName: "Puck" })
       );
@@ -332,8 +335,10 @@ describe("Voice AI API", () => {
       expect(tokenRes.body.data).toMatchObject({
         token: "auth_tokens/mock-ephemeral-token-123",
         voiceName: "Puck",
+        transcribeModel: "gemini-3.5-transcribe-live",
       });
       expect(tokenRes.body.data.wsUrl).toContain("BidiGenerateContentConstrained");
+      expect(tokenRes.body.data.transcribeWsUrl).toContain("mock-transcribe-token-123");
       expect(tokenRes.body.data.openingPrompt.length).toBeGreaterThan(0);
       expect(JSON.stringify(tokenRes.body)).not.toContain("secret-live-gemini-key-9999");
       expect(JSON.stringify(tokenRes.body)).not.toContain("SECRET-VOICE-RUBRIC-4455");
@@ -342,6 +347,9 @@ describe("Voice AI API", () => {
       fetchMock.mockResolvedValueOnce(
         jsonResp(200, { name: "auth_tokens/mock-ephemeral-token-resumed" })
       );
+      fetchMock.mockResolvedValueOnce(
+        jsonResp(200, { name: "auth_tokens/mock-transcribe-token-resumed" })
+      );
       const resumeRes = await authed(
         request(app)
           .post(`/api/v1/voice/sessions/${liveSessionId}/live-token`)
@@ -349,16 +357,21 @@ describe("Voice AI API", () => {
       );
       expect(resumeRes.status).toBe(200);
       expect(resumeRes.body.data.openingPrompt).toBe("");
-      const lastFetchInit = fetchMock.mock.calls.at(-1)?.[1] as { body?: string } | undefined;
-      expect(lastFetchInit?.body).toContain('"handle":"resume-handle-abc123"');
-      expect(lastFetchInit?.body).toContain('"contextWindowCompression"');
-      expect(lastFetchInit?.body).toContain('"triggerTokens":32000');
-      expect(lastFetchInit?.body).toContain('"targetTokens":16000');
-      expect(lastFetchInit?.body).toContain('"endOfSpeechSensitivity":"END_SENSITIVITY_LOW"');
-      expect(lastFetchInit?.body).toContain('"prefixPaddingMs":300');
-      expect(lastFetchInit?.body).toContain('"silenceDurationMs":2000');
-      expect(lastFetchInit?.body).toContain('"mode":"smart"');
-      expect(lastFetchInit?.body).toContain('"languageCodes":["en-US"]');
+      const recentCalls = fetchMock.mock.calls.slice(-2);
+      const primaryBody = (recentCalls[0]?.[1] as { body?: string } | undefined)?.body ?? "";
+      const transcribeBody = (recentCalls[1]?.[1] as { body?: string } | undefined)?.body ?? "";
+      expect(primaryBody).toContain('"handle":"resume-handle-abc123"');
+      expect(primaryBody).toContain('"contextWindowCompression"');
+      expect(primaryBody).toContain('"triggerTokens":32000');
+      expect(primaryBody).toContain('"targetTokens":16000');
+      expect(primaryBody).toContain('"endOfSpeechSensitivity":"END_SENSITIVITY_LOW"');
+      expect(primaryBody).toContain('"prefixPaddingMs":300');
+      expect(primaryBody).toContain('"silenceDurationMs":2000');
+      expect(primaryBody).toContain('"mode":"smart"');
+      expect(primaryBody).toContain('"languageCodes":["en-US"]');
+      expect(transcribeBody).toContain('"model":"models/gemini-3.5-transcribe-live"');
+      expect(transcribeBody).toContain('"mode":"verbatim"');
+      expect(transcribeBody).toContain('"languageCodes":["en-US"]');
 
       // Sync finalized live turns and board update into DB
       const syncRes = await authed(
