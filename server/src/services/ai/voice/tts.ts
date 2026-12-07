@@ -89,7 +89,7 @@ export async function synthesizeVoiceSpeech(
       }>;
     } | null;
 
-    const inline = body?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    const inline = body?.candidates?.[0]?.content?.parts?.find((part) => part.inlineData?.data)?.inlineData;
     if (!inline?.data) {
       throw new AppError("Voice synthesis returned no audio.", 502, "TTS_UNAVAILABLE");
     }

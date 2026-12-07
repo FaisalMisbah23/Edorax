@@ -224,8 +224,55 @@ describe("VoiceAiSession", () => {
     });
     expect(openingLiveHtml).not.toContain('data-testid="voice-live-assistant"');
     expect(openingLiveHtml).toContain("Speaking");
+    expect(openingLiveHtml).not.toContain("Your turn");
+    expect(openingLiveHtml).toContain("Tap-to-talk");
     const greetingMatches = openingLiveHtml.match(/Hi, what do you already know about load balancers\?/g) ?? [];
     expect(greetingMatches).toHaveLength(1);
+
+    const micStartingHtml = renderSession({
+      session: makeSession(),
+      live: {
+        connected: true,
+        connecting: false,
+        micActive: false,
+        micStarting: true,
+        speaking: false,
+        muted: false,
+        audioLevel: 0,
+        liveUserText: "",
+        liveAssistantText: "",
+        error: null,
+        onStartMic: async () => true,
+        onStopMic: noop,
+        onSendText: noop,
+        onSetMuted: noop,
+        onInterrupt: noop,
+      },
+    });
+    expect(micStartingHtml).toContain("Opening mic...");
+
+    const reconnectHtml = renderSession({
+      session: makeSession(),
+      error: "Live voice connection dropped.",
+      live: {
+        connected: false,
+        connecting: false,
+        micActive: false,
+        speaking: false,
+        muted: false,
+        audioLevel: 0,
+        liveUserText: "",
+        liveAssistantText: "",
+        error: null,
+        onStartMic: async () => true,
+        onStopMic: noop,
+        onSendText: noop,
+        onSetMuted: noop,
+        onInterrupt: noop,
+        onReconnect: noop,
+      },
+    });
+    expect(reconnectHtml).toContain("Reconnect live");
   });
 });
 

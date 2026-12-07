@@ -12,16 +12,14 @@ export type GeminiLiveTurnPair = {
 export type UseGeminiLiveOptions = {
   onTurnComplete?: (pair: GeminiLiveTurnPair) => void;
   onBoard?: (board: VoiceBoard) => void;
-  onDisconnect?: (reason?: string) => void;
+  onDisconnect?: (reason?: string, resumeHandle?: string | null) => void;
   onSessionRotate?: (resumeHandle: string) => void;
 };
 
-const ECHO_BLACKOUT_MS = 250;
-const BARGE_IN_FADE_SEC = 0.04;
-const SPEECH_LEVEL_THRESHOLD = 0.16;
-const BARGE_IN_LEVEL_THRESHOLD = 0.45;
+const CONNECT_TIMEOUT_MS = 15_000;
 
-const PCM_WORKLET_CODE = `
+// Anti-aliased boxcar downsampler: averages every hardware->16kHz window to remove >8kHz noise aliasing.
+const PCM_CAPTURE_WORKLET_CODE = `
 class EdoraxPcmProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -30,6 +28,8 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
     this.out = new Int16Array(this.chunkSamples);
     this.outIdx = 0;
     this.phase = 0;
+    this.acc = 0;
+    this.accCount = 0;
     this.sumSq = 0;
     this.sampleCount = 0;
     this.active = false;
@@ -47,6 +47,9 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
   }
 
   flush() {
+    this.acc = 0;
+    this.accCount = 0;
+    this.phase = 0;
     if (this.outIdx > 0) {
       const partial = this.out.slice(0, this.outIdx);
       const rms = this.sampleCount > 0 ? Math.sqrt(this.sumSq / this.sampleCount) : 0;
@@ -56,6 +59,8 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       this.sampleCount = 0;
       this.port.postMessage({ pcm: partial.buffer, level: Math.min(1, rms * 8), flushed: true }, [partial.buffer]);
     } else {
+      this.sumSq = 0;
+      this.sampleCount = 0;
       this.port.postMessage({ flushed: true, level: 0 });
     }
   }
@@ -70,32 +75,184 @@ class EdoraxPcmProcessor extends AudioWorkletProcessor {
       const v = channel[i];
       this.sumSq += v * v;
       this.sampleCount += 1;
-    }
+      this.acc += v;
+      this.accCount += 1;
+      this.phase += 1;
 
-    while (this.phase < channel.length) {
-      const idx = Math.floor(this.phase);
-      const frac = this.phase - idx;
-      const s0 = channel[idx] || 0;
-      const s1 = channel[idx + 1] !== undefined ? channel[idx + 1] : s0;
-      const sample = s0 + (s1 - s0) * frac;
-      const clamped = Math.max(-1, Math.min(1, sample));
-      this.out[this.outIdx++] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-      if (this.outIdx >= this.chunkSamples) {
-        const rms = this.sampleCount > 0 ? Math.sqrt(this.sumSq / this.sampleCount) : 0;
-        const copy = this.out;
-        this.out = new Int16Array(this.chunkSamples);
-        this.outIdx = 0;
-        this.sumSq = 0;
-        this.sampleCount = 0;
-        this.port.postMessage({ pcm: copy.buffer, level: Math.min(1, rms * 8) }, [copy.buffer]);
+      while (this.phase >= ratio) {
+        const avg = this.accCount > 0 ? this.acc / this.accCount : v;
+        const clamped = Math.max(-1, Math.min(1, avg));
+        this.out[this.outIdx++] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+        this.acc = 0;
+        this.accCount = 0;
+        this.phase -= ratio;
+
+        if (this.outIdx >= this.chunkSamples) {
+          const rms = this.sampleCount > 0 ? Math.sqrt(this.sumSq / this.sampleCount) : 0;
+          const copy = this.out;
+          this.out = new Int16Array(this.chunkSamples);
+          this.outIdx = 0;
+          this.sumSq = 0;
+          this.sampleCount = 0;
+          this.port.postMessage({ pcm: copy.buffer, level: Math.min(1, rms * 8) }, [copy.buffer]);
+        }
       }
-      this.phase += ratio;
     }
-    this.phase -= channel.length;
     return true;
   }
 }
 registerProcessor("edorax-pcm-processor", EdoraxPcmProcessor);
+`;
+
+// Dedicated real-time ring-buffer playback worklet with 100ms jitter gate, 24kHz->hardware resampler,
+// and click-free fade-in / fade-out ramps on barge-in.
+const PCM_PLAYBACK_WORKLET_CODE = `
+class EdoraxPlaybackProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.size = 131072;
+    this.mask = this.size - 1;
+    this.buf = new Float32Array(this.size);
+    this.readIdx = 0;
+    this.writeIdx = 0;
+    this.frac = 0;
+    this.sourceRate = 24000;
+    this.preBufferSamples = 2400;
+    this.priming = true;
+    this.turnComplete = false;
+    this.fadingOut = false;
+    this.gain = 0;
+    this.fadeInStep = 1 / Math.max(1, Math.round(sampleRate * 0.015));
+    this.fadeOutStep = 1 / Math.max(1, Math.round(sampleRate * 0.025));
+
+    this.port.onmessage = (event) => {
+      const data = event.data || {};
+      if (data.type === "append" && data.samples) {
+        if (this.fadingOut) {
+          this.resetHard();
+        }
+        this.turnComplete = false;
+        this.pushSamples(data.samples);
+        if (this.priming && this.available() >= this.preBufferSamples) {
+          this.priming = false;
+        }
+      } else if (data.type === "turnComplete") {
+        this.turnComplete = true;
+        if (this.priming && this.available() > 0) {
+          this.priming = false;
+        } else if (this.available() === 0 && !this.fadingOut) {
+          this.priming = true;
+          this.turnComplete = false;
+          this.gain = 0;
+          this.port.postMessage({ type: "drained" });
+        }
+      } else if (data.type === "clear") {
+        if (!this.priming && this.available() > 0 && this.gain > 0.001) {
+          this.fadingOut = true;
+        } else {
+          this.resetHard();
+        }
+      } else if (data.type === "reset") {
+        this.resetHard();
+      }
+    };
+  }
+
+  available() {
+    return (this.writeIdx - this.readIdx) & this.mask;
+  }
+
+  resetHard() {
+    this.readIdx = 0;
+    this.writeIdx = 0;
+    this.frac = 0;
+    this.priming = true;
+    this.turnComplete = false;
+    this.fadingOut = false;
+    this.gain = 0;
+  }
+
+  pushSamples(samples) {
+    for (let i = 0; i < samples.length; i += 1) {
+      const nextWrite = (this.writeIdx + 1) & this.mask;
+      if (nextWrite === this.readIdx) {
+        this.readIdx = (this.readIdx + 1) & this.mask;
+      }
+      this.buf[this.writeIdx] = samples[i];
+      this.writeIdx = nextWrite;
+    }
+  }
+
+  process(inputs, outputs) {
+    const out = outputs[0];
+    if (!out || out.length === 0) return true;
+    const ch0 = out[0];
+
+    if (this.priming) {
+      ch0.fill(0);
+      for (let c = 1; c < out.length; c += 1) out[c].fill(0);
+      return true;
+    }
+
+    const step = this.sourceRate / sampleRate;
+    let written = 0;
+
+    for (let i = 0; i < ch0.length; i += 1) {
+      const avail = this.available();
+      if (avail < 1) {
+        if (this.fadingOut) {
+          this.resetHard();
+        } else if (this.turnComplete) {
+          this.priming = true;
+          this.turnComplete = false;
+          this.gain = 0;
+          this.frac = 0;
+          this.port.postMessage({ type: "drained" });
+        }
+        break;
+      }
+
+      const s0 = this.buf[this.readIdx];
+      const s1 = avail > 1 ? this.buf[(this.readIdx + 1) & this.mask] : s0;
+      const sample = s0 + (s1 - s0) * this.frac;
+
+      this.frac += step;
+      while (this.frac >= 1) {
+        this.frac -= 1;
+        this.readIdx = (this.readIdx + 1) & this.mask;
+        if (this.readIdx === this.writeIdx) {
+          this.frac = 0;
+          break;
+        }
+      }
+
+      if (this.fadingOut) {
+        this.gain = Math.max(0, this.gain - this.fadeOutStep);
+        ch0[i] = sample * this.gain;
+        written = i + 1;
+        if (this.gain <= 0) {
+          this.resetHard();
+          break;
+        }
+      } else {
+        if (this.gain < 1) {
+          this.gain = Math.min(1, this.gain + this.fadeInStep);
+        }
+        ch0[i] = sample * this.gain;
+        written = i + 1;
+      }
+    }
+
+    if (written < ch0.length) {
+      ch0.fill(0, written);
+    }
+    for (let c = 1; c < out.length; c += 1) {
+      out[c].set(ch0);
+    }
+    return true;
+  }
+}
+registerProcessor("edorax-playback-processor", EdoraxPlaybackProcessor);
 `;
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -107,13 +264,21 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function base64ToBytes(b64: string): Uint8Array {
+function base64ToFloat32Pcm(b64: string): Float32Array | null {
   const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
+  const byteLen = binary.length;
+  const sampleCount = Math.floor(byteLen / 2);
+  if (sampleCount === 0) return null;
+  const bytes = new Uint8Array(byteLen);
+  for (let i = 0; i < byteLen; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  return bytes;
+  const pcm16 = new Int16Array(bytes.buffer, bytes.byteOffset, sampleCount);
+  const float32 = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i += 1) {
+    float32[i] = pcm16[i] / 32768;
+  }
+  return float32;
 }
 
 function normalizeBoardFromToolArgs(rawArgs: Record<string, unknown>): VoiceBoard | null {
@@ -171,8 +336,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [micActive, setMicActive] = useState(false);
+  const [micStarting, setMicStarting] = useState(false);
   const [awaitingReply, setAwaitingReply] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
+  const [modelResponding, setModelResponding] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
   const [isOpeningTurn, setIsOpeningTurn] = useState(false);
   const [muted, setMutedState] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -191,25 +358,27 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
   // Warm mic capture refs
   const streamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
-  const workletNodeRef = useRef<AudioWorkletNode | null>(null);
-  const workletUrlRef = useRef<string | null>(null);
+  const captureWorkletRef = useRef<AudioWorkletNode | null>(null);
+  const captureWorkletUrlRef = useRef<string | null>(null);
   const activeDeviceIdRef = useRef<string | undefined>(undefined);
   const pendingStreamEndRef = useRef(false);
 
-  // 24kHz playback refs
+  // Real-time ring-buffer playback refs (preserved across reconnects; torn down on disconnect)
   const playCtxRef = useRef<AudioContext | null>(null);
-  const masterGainRef = useRef<GainNode | null>(null);
-  const nextPlayTimeRef = useRef(0);
-  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
-  const speakingRef = useRef(false);
+  const playbackNodeRef = useRef<AudioWorkletNode | null>(null);
+  const playbackWorkletUrlRef = useRef<string | null>(null);
+  const playbackInitPromiseRef = useRef<Promise<void> | null>(null);
+  const pendingPlaybackChunksRef = useRef<Float32Array[]>([]);
+  const pendingTurnCompleteSignalRef = useRef(false);
+  const fallbackPlaybackRef = useRef(false);
+  const fallbackNextTimeRef = useRef(0);
+  const fallbackSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
-  // Turn-taking, echo blackout, and session resumption refs
+  // Protocol & transcript refs
   const userTurnBufRef = useRef("");
   const assistantTurnBufRef = useRef("");
   const isOpeningTurnRef = useRef(false);
-  const userActedSinceLastReplyRef = useRef(false);
-  const speechFrameCountRef = useRef(0);
-  const echoBlackoutUntilRef = useRef(0);
+  const openingProtocolDoneRef = useRef(false);
   const resumeHandleRef = useRef<string | null>(null);
   const rotatingRef = useRef(false);
 
@@ -220,47 +389,16 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     onSessionRotateRef.current = options.onSessionRotate;
   }, [options.onTurnComplete, options.onBoard, options.onDisconnect, options.onSessionRotate]);
 
-  const clearPlayback = useCallback((immediate = false) => {
-    const sources = Array.from(activeSourcesRef.current);
-    activeSourcesRef.current.clear();
-    nextPlayTimeRef.current = 0;
-    speakingRef.current = false;
-    setSpeaking(false);
-
-    const ctx = playCtxRef.current;
-    const oldGain = masterGainRef.current;
-    masterGainRef.current = null;
-
-    if (!immediate && ctx && ctx.state === "running" && oldGain && sources.length > 0) {
-      const now = ctx.currentTime;
-      try {
-        oldGain.gain.cancelScheduledValues(now);
-        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
-        oldGain.gain.linearRampToValueAtTime(0, now + BARGE_IN_FADE_SEC);
-      } catch {
-        // Ignore ramp errors on closing context.
-      }
-      for (const source of sources) {
-        source.onended = null;
-      }
-      setTimeout(() => {
-        for (const source of sources) {
-          try {
-            source.stop();
-          } catch {
-            // Ignore already-stopped nodes.
-          }
-        }
-        try {
-          oldGain.disconnect();
-        } catch {
-          // Ignore disconnect errors.
-        }
-      }, Math.ceil(BARGE_IN_FADE_SEC * 1000) + 5);
-      return;
+  const finishOpeningIfReady = useCallback(() => {
+    if (isOpeningTurnRef.current && openingProtocolDoneRef.current) {
+      isOpeningTurnRef.current = false;
+      openingProtocolDoneRef.current = false;
+      setIsOpeningTurn(false);
     }
+  }, []);
 
-    for (const source of sources) {
+  const clearFallbackPlayback = useCallback(() => {
+    for (const source of fallbackSourcesRef.current) {
       try {
         source.onended = null;
         source.stop();
@@ -268,87 +406,224 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         // Ignore already-stopped nodes.
       }
     }
-    if (oldGain) {
-      try {
-        oldGain.disconnect();
-      } catch {
-        // Ignore disconnect errors.
-      }
-    }
+    fallbackSourcesRef.current.clear();
+    fallbackNextTimeRef.current = 0;
   }, []);
 
-  const schedulePcm24k = useCallback((base64Pcm: string) => {
-    if (mutedRef.current || typeof window === "undefined") return;
-    const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+  const clearPlayback = useCallback(
+    (immediate = false) => {
+      pendingPlaybackChunksRef.current = [];
+      pendingTurnCompleteSignalRef.current = false;
+      if (playbackNodeRef.current) {
+        playbackNodeRef.current.port.postMessage({ type: immediate ? "reset" : "clear" });
+      }
+      clearFallbackPlayback();
+      setAudioPlaying(false);
+    },
+    [clearFallbackPlayback]
+  );
+
+  const scheduleFallbackPcm = useCallback(
+    (float32: Float32Array) => {
+      const ctx = playCtxRef.current;
+      if (!ctx || ctx.state === "closed") return;
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
+      const buffer = ctx.createBuffer(1, float32.length, 24_000);
+      buffer.copyToChannel(new Float32Array(float32), 0);
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+
+      const now = ctx.currentTime;
+      // 100ms initial jitter cushion when starting from idle.
+      const startAt =
+        fallbackSourcesRef.current.size === 0
+          ? Math.max(now + 0.1, fallbackNextTimeRef.current)
+          : Math.max(now + 0.01, fallbackNextTimeRef.current);
+      fallbackNextTimeRef.current = startAt + buffer.duration;
+
+      fallbackSourcesRef.current.add(source);
+      setAudioPlaying(true);
+      source.onended = () => {
+        fallbackSourcesRef.current.delete(source);
+        if (fallbackSourcesRef.current.size === 0) {
+          setAudioPlaying(false);
+          finishOpeningIfReady();
+        }
+      };
+      source.start(startAt);
+    },
+    [finishOpeningIfReady]
+  );
+
+  /**
+   * Unlocks the playback AudioContext synchronously inside a user click gesture
+   * and pre-loads the ring-buffer AudioWorklet so the opening greeting never skips.
+   */
+  const primeAudio = useCallback((): Promise<void> => {
+    if (typeof window === "undefined") return Promise.resolve();
+    const AudioCtx =
+      window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return Promise.resolve();
 
     if (!playCtxRef.current || playCtxRef.current.state === "closed") {
-      playCtxRef.current = new AudioCtx({ sampleRate: 24_000 });
-      masterGainRef.current = null;
-      nextPlayTimeRef.current = 0;
+      try {
+        playCtxRef.current = new AudioCtx({ sampleRate: 24_000 });
+      } catch {
+        playCtxRef.current = new AudioCtx();
+      }
+      playbackNodeRef.current = null;
+      playbackInitPromiseRef.current = null;
+      fallbackPlaybackRef.current = false;
     }
+
     const ctx = playCtxRef.current;
+    // Call resume synchronously while user-gesture activation is active.
     if (ctx.state === "suspended") {
       void ctx.resume().catch(() => {});
     }
-    if (!masterGainRef.current) {
-      const gain = ctx.createGain();
-      gain.gain.value = 1;
-      gain.connect(ctx.destination);
-      masterGainRef.current = gain;
+
+    if (playbackNodeRef.current || fallbackPlaybackRef.current) {
+      return Promise.resolve();
+    }
+    if (playbackInitPromiseRef.current) {
+      return playbackInitPromiseRef.current;
     }
 
-    const bytes = base64ToBytes(base64Pcm);
-    const sampleCount = Math.floor(bytes.byteLength / 2);
-    if (sampleCount === 0) return;
-
-    const pcm16 = new Int16Array(bytes.buffer, bytes.byteOffset, sampleCount);
-    const float32 = new Float32Array(sampleCount);
-    for (let i = 0; i < sampleCount; i += 1) {
-      float32[i] = pcm16[i] / 32768;
+    if (!ctx.audioWorklet) {
+      fallbackPlaybackRef.current = true;
+      return Promise.resolve();
     }
 
-    const buffer = ctx.createBuffer(1, sampleCount, 24_000);
-    buffer.copyToChannel(float32, 0);
+    const initPromise = (async () => {
+      try {
+        const blob = new Blob([PCM_PLAYBACK_WORKLET_CODE], { type: "application/javascript" });
+        const url = URL.createObjectURL(blob);
+        playbackWorkletUrlRef.current = url;
+        await ctx.audioWorklet.addModule(url);
+        if (playCtxRef.current !== ctx || ctx.state === "closed") return;
 
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(masterGainRef.current);
+        const node = new AudioWorkletNode(ctx, "edorax-playback-processor", {
+          numberOfInputs: 0,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+        });
+        node.port.onmessage = (event: MessageEvent<{ type?: string }>) => {
+          if (event.data?.type === "drained") {
+            setAudioPlaying(false);
+            finishOpeningIfReady();
+          }
+        };
+        node.connect(ctx.destination);
+        playbackNodeRef.current = node;
 
-    const now = ctx.currentTime;
-    const startAt = Math.max(now + 0.005, nextPlayTimeRef.current);
-    nextPlayTimeRef.current = startAt + buffer.duration;
-
-    activeSourcesRef.current.add(source);
-    speakingRef.current = true;
-    setSpeaking(true);
-    source.onended = () => {
-      activeSourcesRef.current.delete(source);
-      if (activeSourcesRef.current.size === 0) {
-        speakingRef.current = false;
-        setSpeaking(false);
-        echoBlackoutUntilRef.current = Date.now() + ECHO_BLACKOUT_MS;
+        // Flush any chunks that arrived while the worklet module was loading.
+        if (pendingPlaybackChunksRef.current.length > 0) {
+          for (const queued of pendingPlaybackChunksRef.current) {
+            node.port.postMessage({ type: "append", samples: queued }, [queued.buffer]);
+          }
+          pendingPlaybackChunksRef.current = [];
+        }
+        if (pendingTurnCompleteSignalRef.current) {
+          pendingTurnCompleteSignalRef.current = false;
+          node.port.postMessage({ type: "turnComplete" });
+        }
+      } catch {
+        fallbackPlaybackRef.current = true;
+        const queued = pendingPlaybackChunksRef.current;
+        pendingPlaybackChunksRef.current = [];
+        pendingTurnCompleteSignalRef.current = false;
+        for (const chunk of queued) {
+          scheduleFallbackPcm(chunk);
+        }
       }
-    };
-    source.start(startAt);
-  }, []);
+    })();
+
+    playbackInitPromiseRef.current = initPromise;
+    return initPromise;
+  }, [finishOpeningIfReady, scheduleFallbackPcm]);
+
+  const enqueuePcm24k = useCallback(
+    (base64Pcm: string) => {
+      if (mutedRef.current || typeof window === "undefined") return;
+      const float32 = base64ToFloat32Pcm(base64Pcm);
+      if (!float32) return;
+
+      if (!playCtxRef.current || playCtxRef.current.state === "closed") {
+        void primeAudio();
+      } else if (playCtxRef.current.state === "suspended") {
+        void playCtxRef.current.resume().catch(() => {});
+      }
+
+      setAudioPlaying(true);
+
+      if (playbackNodeRef.current) {
+        playbackNodeRef.current.port.postMessage({ type: "append", samples: float32 }, [float32.buffer]);
+        return;
+      }
+      if (fallbackPlaybackRef.current) {
+        scheduleFallbackPcm(float32);
+        return;
+      }
+      // Worklet is still loading (~10-20ms); buffer in strict FIFO order.
+      pendingPlaybackChunksRef.current.push(float32);
+    },
+    [primeAudio, scheduleFallbackPcm]
+  );
+
+  const signalPlaybackTurnComplete = useCallback(() => {
+    if (playbackNodeRef.current) {
+      playbackNodeRef.current.port.postMessage({ type: "turnComplete" });
+    } else if (!fallbackPlaybackRef.current && playbackInitPromiseRef.current) {
+      pendingTurnCompleteSignalRef.current = true;
+    } else if (fallbackSourcesRef.current.size === 0) {
+      setAudioPlaying(false);
+      finishOpeningIfReady();
+    }
+  }, [finishOpeningIfReady]);
+
+  const teardownPlayback = useCallback(() => {
+    clearPlayback(true);
+    if (playbackNodeRef.current) {
+      try {
+        playbackNodeRef.current.port.onmessage = null;
+        playbackNodeRef.current.disconnect();
+      } catch {
+        // Ignore cleanup errors.
+      }
+      playbackNodeRef.current = null;
+    }
+    if (playbackWorkletUrlRef.current) {
+      URL.revokeObjectURL(playbackWorkletUrlRef.current);
+      playbackWorkletUrlRef.current = null;
+    }
+    playbackInitPromiseRef.current = null;
+    fallbackPlaybackRef.current = false;
+    if (playCtxRef.current) {
+      void playCtxRef.current.close().catch(() => {});
+      playCtxRef.current = null;
+    }
+  }, [clearPlayback]);
 
   const teardownMic = useCallback(() => {
     pendingStreamEndRef.current = false;
     activeDeviceIdRef.current = undefined;
-    speechFrameCountRef.current = 0;
-    if (workletNodeRef.current) {
+    setMicStarting(false);
+    if (captureWorkletRef.current) {
       try {
-        workletNodeRef.current.port.onmessage = null;
-        workletNodeRef.current.disconnect();
+        captureWorkletRef.current.port.onmessage = null;
+        captureWorkletRef.current.disconnect();
       } catch {
         // Ignore cleanup errors.
       }
-      workletNodeRef.current = null;
+      captureWorkletRef.current = null;
     }
-    if (workletUrlRef.current) {
-      URL.revokeObjectURL(workletUrlRef.current);
-      workletUrlRef.current = null;
+    if (captureWorkletUrlRef.current) {
+      URL.revokeObjectURL(captureWorkletUrlRef.current);
+      captureWorkletUrlRef.current = null;
     }
     if (captureCtxRef.current) {
       void captureCtxRef.current.close().catch(() => {});
@@ -364,41 +639,26 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
     setMicActive(false);
   }, []);
 
-  const markLearnerActed = useCallback(() => {
-    if (isOpeningTurnRef.current) {
-      isOpeningTurnRef.current = false;
-      setIsOpeningTurn(false);
-      assistantTurnBufRef.current = "";
-      setLiveAssistantText("");
+  const stopMic = useCallback((notifyStreamEnd = true) => {
+    setMicActive(false);
+    setMicStarting(false);
+    setAudioLevel(0);
+    if (notifyStreamEnd) {
+      setAwaitingReply(true);
     }
-    userActedSinceLastReplyRef.current = true;
+
+    const worklet = captureWorkletRef.current;
+    if (worklet) {
+      pendingStreamEndRef.current = notifyStreamEnd;
+      worklet.port.postMessage({ type: "active", value: false });
+      return;
+    }
+
+    const ws = wsRef.current;
+    if (notifyStreamEnd && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+    }
   }, []);
-
-  const stopMic = useCallback(
-    (notifyStreamEnd = true) => {
-      setMicActive(false);
-      setAudioLevel(0);
-      speechFrameCountRef.current = 0;
-      if (notifyStreamEnd) {
-        markLearnerActed();
-        setAwaitingReply(true);
-      }
-
-      const worklet = workletNodeRef.current;
-      if (worklet) {
-        pendingStreamEndRef.current = notifyStreamEnd;
-        // Pause and flush trailing <100ms PCM samples cleanly before sending audioStreamEnd.
-        worklet.port.postMessage({ type: "active", value: false });
-        return;
-      }
-
-      const ws = wsRef.current;
-      if (notifyStreamEnd && ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
-      }
-    },
-    [markLearnerActed]
-  );
 
   const startMic = useCallback(
     async (deviceId?: string): Promise<boolean> => {
@@ -406,11 +666,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       if (!ws || ws.readyState !== WebSocket.OPEN) return false;
       setError(null);
       setAwaitingReply(false);
-      speechFrameCountRef.current = 0;
 
       // Fast path: reuse warm mic pipeline with 0ms startup latency when device has not changed.
       if (
-        workletNodeRef.current &&
+        captureWorkletRef.current &&
         streamRef.current &&
         streamRef.current.active &&
         activeDeviceIdRef.current === deviceId
@@ -419,12 +678,13 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           await captureCtxRef.current.resume().catch(() => {});
         }
         pendingStreamEndRef.current = false;
-        workletNodeRef.current.port.postMessage({ type: "active", value: true });
+        captureWorkletRef.current.port.postMessage({ type: "active", value: true });
         setMicActive(true);
         return true;
       }
 
       teardownMic();
+      setMicStarting(true);
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -436,6 +696,11 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
             ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
           },
         });
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+          for (const track of stream.getTracks()) track.stop();
+          setMicStarting(false);
+          return false;
+        }
         streamRef.current = stream;
         activeDeviceIdRef.current = deviceId;
 
@@ -451,35 +716,19 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           await ctx.resume();
         }
 
-        const blob = new Blob([PCM_WORKLET_CODE], { type: "application/javascript" });
+        const blob = new Blob([PCM_CAPTURE_WORKLET_CODE], { type: "application/javascript" });
         const url = URL.createObjectURL(blob);
-        workletUrlRef.current = url;
+        captureWorkletUrlRef.current = url;
         await ctx.audioWorklet.addModule(url);
 
         const source = ctx.createMediaStreamSource(stream);
         const worklet = new AudioWorkletNode(ctx, "edorax-pcm-processor");
-        workletNodeRef.current = worklet;
+        captureWorkletRef.current = worklet;
 
         worklet.port.onmessage = (event: MessageEvent<{ pcm?: ArrayBuffer; level: number; flushed?: boolean }>) => {
-          const level = event.data.level;
-          setAudioLevel(level);
+          setAudioLevel(event.data.level);
           const socket = wsRef.current;
-
-          const inEchoGuard = speakingRef.current || Date.now() < echoBlackoutUntilRef.current;
-          const allowPcmPacket = Boolean(event.data.flushed) || !inEchoGuard || level >= BARGE_IN_LEVEL_THRESHOLD;
-
-          if (!inEchoGuard && level >= SPEECH_LEVEL_THRESHOLD) {
-            speechFrameCountRef.current += 1;
-            if (speechFrameCountRef.current >= 2) {
-              markLearnerActed();
-            }
-          } else if (inEchoGuard && level >= BARGE_IN_LEVEL_THRESHOLD) {
-            markLearnerActed();
-          } else {
-            speechFrameCountRef.current = 0;
-          }
-
-          if (allowPcmPacket && event.data.pcm && socket && socket.readyState === WebSocket.OPEN) {
+          if (event.data.pcm && socket && socket.readyState === WebSocket.OPEN) {
             const b64 = bytesToBase64(new Uint8Array(event.data.pcm));
             socket.send(
               JSON.stringify({
@@ -502,6 +751,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
         source.connect(worklet);
         worklet.port.postMessage({ type: "active", value: true });
+        setMicStarting(false);
         setMicActive(true);
         return true;
       } catch {
@@ -510,7 +760,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         return false;
       }
     },
-    [markLearnerActed, teardownMic]
+    [teardownMic]
   );
 
   const sendText = useCallback(
@@ -519,13 +769,20 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       const ws = wsRef.current;
       if (!cleaned || !ws || ws.readyState !== WebSocket.OPEN) return;
       clearPlayback(false);
-      markLearnerActed();
+      setModelResponding(false);
+      if (isOpeningTurnRef.current) {
+        isOpeningTurnRef.current = false;
+        openingProtocolDoneRef.current = false;
+        setIsOpeningTurn(false);
+        assistantTurnBufRef.current = "";
+        setLiveAssistantText("");
+      }
       userTurnBufRef.current = cleaned;
       setLiveUserText(cleaned);
       setAwaitingReply(true);
       ws.send(JSON.stringify({ realtimeInput: { text: cleaned } }));
     },
-    [clearPlayback, markLearnerActed]
+    [clearPlayback]
   );
 
   const setMuted = useCallback(
@@ -539,48 +796,66 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
   const interrupt = useCallback(() => {
     clearPlayback(false);
+    setModelResponding(false);
+    if (isOpeningTurnRef.current) {
+      isOpeningTurnRef.current = false;
+      openingProtocolDoneRef.current = false;
+      setIsOpeningTurn(false);
+      assistantTurnBufRef.current = "";
+      setLiveAssistantText("");
+    }
   }, [clearPlayback]);
 
-  const disconnect = useCallback(() => {
-    connectSeqRef.current += 1;
-    teardownMic();
-    clearPlayback(true);
-    if (playCtxRef.current) {
-      void playCtxRef.current.close().catch(() => {});
-      playCtxRef.current = null;
-    }
-    const ws = wsRef.current;
-    wsRef.current = null;
-    if (ws) {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onerror = null;
-      ws.onclose = null;
-      try {
-        ws.close(1000, "Session ended");
-      } catch {
-        // Ignore close errors.
+  // Closes only the active socket while preserving the primed playback AudioContext across reconnects.
+  const resetSocket = useCallback(
+    (preserveMic = false) => {
+      connectSeqRef.current += 1;
+      if (!preserveMic) {
+        teardownMic();
       }
-    }
-    userTurnBufRef.current = "";
-    assistantTurnBufRef.current = "";
-    isOpeningTurnRef.current = false;
-    userActedSinceLastReplyRef.current = false;
-    echoBlackoutUntilRef.current = 0;
+      clearPlayback(true);
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+          ws.close(1000, "Session reset");
+        } catch {
+          // Ignore close errors.
+        }
+      }
+      userTurnBufRef.current = "";
+      assistantTurnBufRef.current = "";
+      isOpeningTurnRef.current = false;
+      openingProtocolDoneRef.current = false;
+      rotatingRef.current = false;
+      setIsOpeningTurn(false);
+      setModelResponding(false);
+      setLiveUserText("");
+      setLiveAssistantText("");
+      setAwaitingReply(false);
+      setConnected(false);
+      setConnecting(false);
+    },
+    [clearPlayback, teardownMic]
+  );
+
+  const disconnect = useCallback(() => {
+    resetSocket(false);
     resumeHandleRef.current = null;
-    rotatingRef.current = false;
-    setIsOpeningTurn(false);
-    setLiveUserText("");
-    setLiveAssistantText("");
-    setAwaitingReply(false);
-    setConnected(false);
-    setConnecting(false);
-  }, [clearPlayback, teardownMic]);
+    teardownPlayback();
+  }, [resetSocket, teardownPlayback]);
 
   const connect = useCallback(
-    async (liveToken: VoiceLiveTokenResponse): Promise<boolean> => {
-      disconnect();
+    async (liveToken: VoiceLiveTokenResponse, connectOptions: { preserveMic?: boolean } = {}): Promise<boolean> => {
+      resetSocket(Boolean(connectOptions.preserveMic));
       if (typeof window === "undefined" || typeof WebSocket === "undefined") return false;
+
+      // Ensure playback worklet is initialized if caller did not call primeAudio() earlier.
+      void primeAudio();
 
       const seq = connectSeqRef.current;
       const openingPrompt = liveToken.openingPrompt.trim();
@@ -588,8 +863,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       setConnecting(true);
       setError(null);
       isOpeningTurnRef.current = hasOpening;
+      openingProtocolDoneRef.current = false;
       setIsOpeningTurn(hasOpening);
-      userActedSinceLastReplyRef.current = false;
       userTurnBufRef.current = "";
       assistantTurnBufRef.current = "";
       setLiveUserText("");
@@ -608,31 +883,20 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
         };
 
         const ws = new WebSocket(liveToken.wsUrl);
+        // Synchronous ArrayBuffer delivery prevents async Blob.text() out-of-order chunk races.
+        ws.binaryType = "arraybuffer";
         wsRef.current = ws;
 
+        const textDecoder = new TextDecoder();
+        let blobQueue = Promise.resolve();
+
         const timeout = setTimeout(() => {
-          if (connectSeqRef.current === seq) disconnect();
+          if (connectSeqRef.current === seq) resetSocket(false);
           finishConnect(false);
-        }, 12_000);
+        }, CONNECT_TIMEOUT_MS);
 
-        ws.onopen = () => {
-          if (connectSeqRef.current !== seq) {
-            ws.close(1000, "Superseded");
-            return;
-          }
-          ws.send(JSON.stringify({ setup: { model: `models/${liveToken.model}` } }));
-        };
-
-        ws.onmessage = async (event: MessageEvent) => {
+        const handleMessageText = (text: string) => {
           if (connectSeqRef.current !== seq) return;
-          let text: string;
-          if (event.data instanceof Blob) {
-            text = await event.data.text();
-          } else if (event.data instanceof ArrayBuffer) {
-            text = new TextDecoder().decode(event.data);
-          } else {
-            text = String(event.data);
-          }
 
           let msg: {
             setupComplete?: unknown;
@@ -704,31 +968,42 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
           if (content.interrupted) {
             clearPlayback(false);
+            setModelResponding(false);
             setAwaitingReply(false);
+            if (isOpeningTurnRef.current) {
+              isOpeningTurnRef.current = false;
+              openingProtocolDoneRef.current = false;
+              setIsOpeningTurn(false);
+              assistantTurnBufRef.current = "";
+              setLiveAssistantText("");
+            }
           }
 
           if (content.inputTranscription?.text) {
-            if (content.inputTranscription.text.trim()) {
-              markLearnerActed();
+            if (isOpeningTurnRef.current && content.inputTranscription.text.trim()) {
+              isOpeningTurnRef.current = false;
+              openingProtocolDoneRef.current = false;
+              setIsOpeningTurn(false);
+              assistantTurnBufRef.current = "";
+              setLiveAssistantText("");
             }
             userTurnBufRef.current = appendTranscriptPiece(userTurnBufRef.current, content.inputTranscription.text);
             setLiveUserText(userTurnBufRef.current.trim());
           }
 
-          // Block unsolicited proactive audio/text after the opening turn if the learner has not spoken or typed.
-          const allowAssistantOutput = isOpeningTurnRef.current || userActedSinceLastReplyRef.current;
-
-          if (content.modelTurn?.parts && allowAssistantOutput) {
+          if (content.modelTurn?.parts) {
             for (const part of content.modelTurn.parts) {
               if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
                 setAwaitingReply(false);
-                schedulePcm24k(part.inlineData.data);
+                setModelResponding(true);
+                enqueuePcm24k(part.inlineData.data);
               }
             }
           }
 
-          if (content.outputTranscription?.text && allowAssistantOutput) {
+          if (content.outputTranscription?.text) {
             setAwaitingReply(false);
+            setModelResponding(true);
             assistantTurnBufRef.current = appendTranscriptPiece(
               assistantTurnBufRef.current,
               content.outputTranscription.text
@@ -738,29 +1013,26 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
 
           if (content.turnComplete) {
             setAwaitingReply(false);
+            setModelResponding(false);
+            signalPlaybackTurnComplete();
+
             const userFinal = userTurnBufRef.current.trim();
             const assistantFinal = assistantTurnBufRef.current.trim();
 
             if (isOpeningTurnRef.current) {
-              isOpeningTurnRef.current = false;
-              setIsOpeningTurn(false);
-              userActedSinceLastReplyRef.current = false;
+              openingProtocolDoneRef.current = true;
               assistantTurnBufRef.current = "";
               setLiveAssistantText("");
+              // If audio is muted or already drained, clear opening flag immediately.
+              if (mutedRef.current) {
+                finishOpeningIfReady();
+              }
               return;
             }
 
-            if (!allowAssistantOutput) {
-              assistantTurnBufRef.current = "";
-              setLiveAssistantText("");
-              return;
-            }
-
-            // Only finalize and clear once the assistant reply has arrived so user text never disappears mid-turn.
             if (assistantFinal) {
               userTurnBufRef.current = "";
               assistantTurnBufRef.current = "";
-              userActedSinceLastReplyRef.current = false;
               setLiveUserText("");
               setLiveAssistantText("");
               onTurnCompleteRef.current?.({ userText: userFinal, assistantText: assistantFinal });
@@ -768,37 +1040,74 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
           }
         };
 
+        ws.onopen = () => {
+          if (connectSeqRef.current !== seq) {
+            ws.close(1000, "Superseded");
+            return;
+          }
+          ws.send(JSON.stringify({ setup: { model: `models/${liveToken.model}` } }));
+        };
+
+        ws.onmessage = (event: MessageEvent) => {
+          if (connectSeqRef.current !== seq) return;
+          if (typeof event.data === "string") {
+            handleMessageText(event.data);
+          } else if (event.data instanceof ArrayBuffer) {
+            handleMessageText(textDecoder.decode(event.data));
+          } else if (event.data instanceof Blob) {
+            const blob = event.data;
+            blobQueue = blobQueue.then(async () => {
+              const decoded = await blob.text();
+              handleMessageText(decoded);
+            });
+          }
+        };
+
         ws.onerror = () => {
           if (connectSeqRef.current !== seq) return;
           setError("Live voice connection encountered an error.");
           setAwaitingReply(false);
+          setModelResponding(false);
           finishConnect(false);
         };
 
         ws.onclose = (ev) => {
           if (connectSeqRef.current !== seq) return;
+          const handle = resumeHandleRef.current;
           teardownMic();
           clearPlayback(true);
           setAwaitingReply(false);
+          setModelResponding(false);
           setConnected(false);
           if (!settled) {
             finishConnect(false);
           } else if (ev.code !== 1000) {
-            onDisconnectRef.current?.(ev.reason || "Live voice connection closed.");
+            onDisconnectRef.current?.(ev.reason || "Live voice connection closed.", handle);
           }
         };
       });
     },
-    [clearPlayback, disconnect, markLearnerActed, schedulePcm24k, teardownMic]
+    [
+      clearPlayback,
+      enqueuePcm24k,
+      finishOpeningIfReady,
+      primeAudio,
+      resetSocket,
+      signalPlaybackTurnComplete,
+      teardownMic,
+    ]
   );
 
   useEffect(() => disconnect, [disconnect]);
+
+  const speaking = modelResponding || audioPlaying;
 
   return useMemo(
     () => ({
       connected,
       connecting,
       micActive,
+      micStarting,
       awaitingReply,
       speaking,
       isOpeningTurn,
@@ -807,6 +1116,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       liveUserText,
       liveAssistantText,
       error,
+      primeAudio,
       connect,
       disconnect,
       startMic,
@@ -828,7 +1138,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions = {}) {
       liveAssistantText,
       liveUserText,
       micActive,
+      micStarting,
       muted,
+      primeAudio,
       sendText,
       setMuted,
       speaking,

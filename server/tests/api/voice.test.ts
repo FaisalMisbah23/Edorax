@@ -248,6 +248,7 @@ describe("Voice AI API", () => {
 
     const prevGemini = env.GEMINI_API_KEY;
     const prevOpenAi = env.OPENAI_API_KEY;
+    const prevTtsProvider = env.VOICE_TTS_PROVIDER;
     try {
       (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = undefined;
       (env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = undefined;
@@ -260,6 +261,27 @@ describe("Voice AI API", () => {
       expect(sttDisabled.body.code).toBe("STT_NOT_CONFIGURED");
 
       (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = "test-gemini-key";
+      (env as { VOICE_TTS_PROVIDER: string }).VOICE_TTS_PROVIDER = "gemini";
+      fetchMock.mockResolvedValueOnce(
+        jsonResp(200, {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: "ignored-non-audio-part" },
+                  { inlineData: { mimeType: "audio/L16;rate=24000", data: Buffer.from([0, 0, 1, 0]).toString("base64") } },
+                ],
+              },
+            },
+          ],
+        })
+      );
+      const ttsOk = await authed(
+        request(app).post("/api/v1/voice/tts").send({ text: "Hello learner." })
+      );
+      expect(ttsOk.status).toBe(200);
+      expect(ttsOk.headers["content-type"]).toContain("audio/wav");
+
       fetchMock.mockResolvedValueOnce(
         jsonResp(200, { candidates: [{ content: { parts: [{ text: "Load balancers split traffic." }] } }] })
       );
@@ -277,6 +299,7 @@ describe("Voice AI API", () => {
     } finally {
       (env as { GEMINI_API_KEY?: string }).GEMINI_API_KEY = prevGemini;
       (env as { OPENAI_API_KEY?: string }).OPENAI_API_KEY = prevOpenAi;
+      (env as { VOICE_TTS_PROVIDER: string }).VOICE_TTS_PROVIDER = prevTtsProvider;
     }
   });
 
@@ -329,6 +352,8 @@ describe("Voice AI API", () => {
       const lastFetchInit = fetchMock.mock.calls.at(-1)?.[1] as { body?: string } | undefined;
       expect(lastFetchInit?.body).toContain('"handle":"resume-handle-abc123"');
       expect(lastFetchInit?.body).toContain('"contextWindowCompression"');
+      expect(lastFetchInit?.body).toContain('"prefixPaddingMs":300');
+      expect(lastFetchInit?.body).toContain('"silenceDurationMs":900');
 
       // Sync finalized live turns and board update into DB
       const syncRes = await authed(

@@ -83,6 +83,9 @@ function VoiceAiWidgetInner({
   const [session, setSession] = useState<VoiceSessionView | null>(null);
   const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
   const [livePending, setLivePending] = useState(false);
+  const [sessionUsedLive, setSessionUsedLive] = useState(false);
+  const [liveDropped, setLiveDropped] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -92,9 +95,13 @@ function VoiceAiWidgetInner({
   const latestBoardRef = useRef<VoiceBoard | null>(null);
   const boardChangedRef = useRef(false);
   const voiceNameRef = useRef<VoiceLiveVoiceName>(voiceName);
-  const liveConnectRef = useRef<((token: Awaited<ReturnType<typeof requestVoiceLiveToken>>) => Promise<boolean>) | null>(
-    null
-  );
+  const finishingRef = useRef(false);
+  const lastResumeHandleRef = useRef<string | null>(null);
+  const autoReconnectTriedRef = useRef(false);
+  const liveConnectRef = useRef<
+    ((token: Awaited<ReturnType<typeof requestVoiceLiveToken>>, opts?: { preserveMic?: boolean }) => Promise<boolean>) | null
+  >(null);
+  const liveStartMicRef = useRef<(() => Promise<boolean>) | null>(null);
   const startingRef = useRef(false);
 
   useEffect(() => {
@@ -126,13 +133,47 @@ function VoiceAiWidgetInner({
       setSession((prev) => (prev ? { ...prev, board } : prev));
     },
     onSessionRotate: (resumeHandle) => {
+      lastResumeHandleRef.current = resumeHandle;
       const current = sessionRef.current;
-      if (!current || current.status !== "ACTIVE" || current.limitReached) return;
+      if (!current || current.status !== "ACTIVE" || current.limitReached || finishingRef.current) return;
       void requestVoiceLiveToken(current.id, voiceNameRef.current, resumeHandle)
-        .then((resumedToken) => liveConnectRef.current?.(resumedToken))
+        .then((resumedToken) => liveConnectRef.current?.(resumedToken, { preserveMic: true }))
         .catch(() => {
-          // If rotation fails, session remains usable via cascaded turn fallback.
+          // If rotation fails, onDisconnect handles recovery.
         });
+    },
+    onDisconnect: (_reason, resumeHandle) => {
+      if (resumeHandle) {
+        lastResumeHandleRef.current = resumeHandle;
+      }
+      const current = sessionRef.current;
+      if (!current || current.status !== "ACTIVE" || current.limitReached || finishingRef.current) return;
+
+      if (!autoReconnectTriedRef.current) {
+        autoReconnectTriedRef.current = true;
+        const handleToUse = resumeHandle ?? lastResumeHandleRef.current ?? undefined;
+        void requestVoiceLiveToken(current.id, voiceNameRef.current, handleToUse)
+          .then(async (resumedToken) => {
+            const ok = await liveConnectRef.current?.(resumedToken);
+            if (ok) {
+              autoReconnectTriedRef.current = false;
+              setLiveDropped(false);
+              setError(null);
+              void liveStartMicRef.current?.();
+            } else {
+              setLiveDropped(true);
+              setError("Live voice connection dropped. Tap Reconnect live or continue by typing.");
+            }
+          })
+          .catch(() => {
+            setLiveDropped(true);
+            setError("Live voice connection dropped. Tap Reconnect live or continue by typing.");
+          });
+        return;
+      }
+
+      setLiveDropped(true);
+      setError("Live voice connection dropped. Tap Reconnect live or continue by typing.");
     },
     onTurnComplete: ({ userText, assistantText }) => {
       const current = sessionRef.current;
@@ -183,7 +224,8 @@ function VoiceAiWidgetInner({
 
   useEffect(() => {
     liveConnectRef.current = live.connect;
-  }, [live.connect]);
+    liveStartMicRef.current = live.startMic;
+  }, [live]);
 
   useEffect(() => {
     let active = true;
@@ -213,9 +255,19 @@ function VoiceAiWidgetInner({
       if (startingRef.current) return;
       startingRef.current = true;
       const tryLive = !options?.textOnly && Boolean(status?.liveAvailable);
+      // Unlock playback AudioContext synchronously inside the click gesture before any await.
+      if (tryLive) {
+        void live.primeAudio();
+        setLivePending(true);
+      }
       setBusy(true);
       setError(null);
-      if (tryLive) setLivePending(true);
+      setLiveDropped(false);
+      setSessionUsedLive(false);
+      finishingRef.current = false;
+      setFinishing(false);
+      lastResumeHandleRef.current = null;
+      autoReconnectTriedRef.current = false;
       latestBoardRef.current = initialBoard;
       boardChangedRef.current = false;
 
@@ -233,18 +285,24 @@ function VoiceAiWidgetInner({
 
         let liveReady = false;
         if (tryLive) {
-          try {
-            const liveToken = await requestVoiceLiveToken(created.id, voiceName);
-            liveReady = await live.connect(liveToken);
-          } catch {
-            liveReady = false;
+          for (let attempt = 0; attempt < 2 && !liveReady; attempt += 1) {
+            try {
+              const liveToken = await requestVoiceLiveToken(created.id, voiceName);
+              liveReady = await live.connect(liveToken);
+            } catch {
+              liveReady = false;
+            }
           }
         }
 
         // Only mount the active session after Live finishes connecting so cascaded /tts never overlaps the live greeting.
         sessionRef.current = created;
         setSession(created);
-        if (!liveReady) {
+        if (liveReady) {
+          setSessionUsedLive(true);
+          // Start full-duplex live mic automatically so learners can speak and interrupt naturally right away.
+          void live.startMic();
+        } else {
           setLivePending(false);
         }
       } catch (caught) {
@@ -262,6 +320,35 @@ function VoiceAiWidgetInner({
     },
     [blockId, chapterId, courseId, initialBoard, live, maxTurns, mode, opening, resolvedTitle, status, topic, voiceName]
   );
+
+  const handleReconnectLive = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current || current.status !== "ACTIVE" || current.limitReached) return;
+    void live.primeAudio();
+    setError(null);
+    setLivePending(true);
+    autoReconnectTriedRef.current = false;
+    const handle = lastResumeHandleRef.current ?? undefined;
+    void requestVoiceLiveToken(current.id, voiceNameRef.current, handle)
+      .then(async (token) => {
+        const ok = await live.connect(token);
+        if (ok) {
+          setLiveDropped(false);
+          setSessionUsedLive(true);
+          void live.startMic();
+        } else {
+          setLiveDropped(true);
+          setError("Could not reconnect live audio. Try again or type your response below.");
+        }
+      })
+      .catch(() => {
+        setLiveDropped(true);
+        setError("Could not reconnect live audio. Try again or type your response below.");
+      })
+      .finally(() => {
+        setLivePending(false);
+      });
+  }, [live]);
 
   const handleSendTurn = useCallback(
     async (text: string, callbacks?: VoiceTurnCallbacks) => {
@@ -314,6 +401,8 @@ function VoiceAiWidgetInner({
 
   const handleFinish = useCallback(async () => {
     if (!session) return;
+    finishingRef.current = true;
+    setFinishing(true);
     live.disconnect();
     turnAbortRef.current?.abort();
     setBusy(true);
@@ -325,11 +414,15 @@ function VoiceAiWidgetInner({
     } catch (caught) {
       setError(friendlyError(caught));
     } finally {
+      finishingRef.current = false;
+      setFinishing(false);
       setBusy(false);
     }
   }, [live, onComplete, session]);
 
   const handleRestart = useCallback(() => {
+    finishingRef.current = false;
+    setFinishing(false);
     live.disconnect();
     turnAbortRef.current?.abort();
     if (session && session.status === "ACTIVE") {
@@ -339,7 +432,11 @@ function VoiceAiWidgetInner({
     sessionRef.current = null;
     latestBoardRef.current = null;
     boardChangedRef.current = false;
+    lastResumeHandleRef.current = null;
+    autoReconnectTriedRef.current = false;
     setLivePending(false);
+    setSessionUsedLive(false);
+    setLiveDropped(false);
     setStreamingText("");
     setError(null);
     refreshStatus();
@@ -360,11 +457,12 @@ function VoiceAiWidgetInner({
   );
 
   const liveController: VoiceLiveController | null = useMemo(() => {
-    if (!live.connected && !live.connecting) return null;
+    if (!live.connected && !live.connecting && !liveDropped) return null;
     return {
       connected: live.connected,
       connecting: live.connecting,
       micActive: live.micActive,
+      micStarting: live.micStarting,
       awaitingReply: live.awaitingReply,
       speaking: live.speaking,
       isOpeningTurn: live.isOpeningTurn,
@@ -378,8 +476,9 @@ function VoiceAiWidgetInner({
       onSendText: live.sendText,
       onSetMuted: live.setMuted,
       onInterrupt: live.interrupt,
+      onReconnect: liveDropped ? handleReconnectLive : undefined,
     };
-  }, [live]);
+  }, [handleReconnectLive, live, liveDropped]);
 
   if (authRequired) {
     return (
@@ -420,7 +519,7 @@ function VoiceAiWidgetInner({
       fetchTtsAudio={status?.ttsAvailable ? fetchVoiceTtsAudio : undefined}
       transcribeAudio={status?.sttAvailable ? transcribeWithContext : undefined}
       live={liveController}
-      suppressLocalSpeaker={livePending || live.connected || live.connecting}
+      suppressLocalSpeaker={livePending || sessionUsedLive || finishing || live.connected || live.connecting}
       voiceName={voiceName}
       onVoiceNameChange={setVoiceName}
       initialBoard={initialBoard}

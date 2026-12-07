@@ -45,6 +45,7 @@ export type VoiceLiveController = {
   connected: boolean;
   connecting: boolean;
   micActive: boolean;
+  micStarting?: boolean;
   awaitingReply?: boolean;
   speaking: boolean;
   isOpeningTurn?: boolean;
@@ -58,6 +59,7 @@ export type VoiceLiveController = {
   onSendText: (text: string) => void;
   onSetMuted: (muted: boolean) => void;
   onInterrupt: () => void;
+  onReconnect?: () => void;
 };
 
 export type VoiceAiSessionProps = {
@@ -127,6 +129,7 @@ export function VoiceAiSession({
   const localSpeakerDisabled = suppressLocalSpeaker || isLive || Boolean(live?.connecting);
 
   const [handsFree, setHandsFree] = useState(false);
+  const [liveTapToTalk, setLiveTapToTalk] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [boardVisible, setBoardVisible] = useState(true);
@@ -280,11 +283,12 @@ export function VoiceAiSession({
   const handleMicToggle = async () => {
     if (!session || session.status !== "ACTIVE" || session.limitReached) return;
     if (isLive && live) {
+      if (live.micStarting) return;
       if (live.micActive) {
-        setHandsFree(false);
-        live.onStopMic(true);
+        // In full-duplex live mode, toggling mic simply mutes/unmutes without forcing turn end.
+        live.onStopMic(liveTapToTalk);
       } else {
-        if (live.speaking) live.onInterrupt();
+        if (liveTapToTalk && live.speaking) live.onInterrupt();
         await live.onStartMic(voiceInput.selectedDeviceId || undefined);
       }
       return;
@@ -316,7 +320,7 @@ export function VoiceAiSession({
     handleMicToggleRef.current = handleMicToggle;
   });
 
-  // Desktop Spacebar shortcut for push-to-talk when focus is outside form controls.
+  // Desktop Spacebar shortcut for mic mute/talk toggle when focus is outside form controls.
   useEffect(() => {
     if (!session || session.status !== "ACTIVE" || session.limitReached) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -339,12 +343,12 @@ export function VoiceAiSession({
 
   const handleHandsFreeToggle = async () => {
     if (isLive && live) {
-      const next = !handsFree;
-      setHandsFree(next);
-      if (next && !live.micActive) {
+      const nextTapToTalk = !liveTapToTalk;
+      setLiveTapToTalk(nextTapToTalk);
+      if (!nextTapToTalk && !live.micActive) {
         await live.onStartMic(voiceInput.selectedDeviceId || undefined);
-      } else if (!next && live.micActive) {
-        live.onStopMic(true);
+      } else if (nextTapToTalk && live.micActive) {
+        live.onStopMic(false);
       }
       return;
     }
@@ -381,6 +385,7 @@ export function VoiceAiSession({
     voiceInput.cancel();
     voiceInput.clear();
     setHandsFree(false);
+    setLiveTapToTalk(false);
     setDraft("");
     setTranscriptOpen(false);
     onRestart();
@@ -544,32 +549,55 @@ export function VoiceAiSession({
 
   // 3. Active session UI with clear chronological visual hierarchy.
   const orbActive = isListening || isSpeaking;
-  const working = isAwaitingReply || voiceInput.transcribing || Boolean(live?.connecting);
+  const isMicStarting = Boolean(live?.micStarting);
+  const working = isAwaitingReply || voiceInput.transcribing || Boolean(live?.connecting) || isMicStarting;
   const statusLabel = live?.connecting
     ? "Connecting live..."
-    : isListening
-      ? handsFree && isLive
-        ? "Live mic open"
-        : "Listening..."
-      : voiceInput.transcribing
-        ? "Transcribing..."
-        : isAwaitingReply
-          ? "Thinking..."
-          : isSpeaking
-            ? "Speaking..."
-            : session.limitReached
-              ? "Turn limit reached"
-              : "Your turn";
+    : isMicStarting
+      ? "Opening mic..."
+      : session.limitReached
+        ? "Session limit reached"
+        : isLive
+          ? isSpeaking
+            ? "Speaking"
+            : isAwaitingReply
+              ? "Thinking..."
+              : isListening
+                ? "Listening"
+                : "Mic muted"
+          : isListening
+            ? "Listening..."
+            : voiceInput.transcribing
+              ? "Transcribing..."
+              : isAwaitingReply
+                ? "Thinking..."
+                : isSpeaking
+                  ? "Speaking..."
+                  : "Your turn";
 
-  const statusHint = isListening
-    ? handsFree
-      ? "Speak naturally; pause and the tutor replies right away."
-      : "Speak clearly, then tap the mic or press Space to send."
-    : isAwaitingReply
-      ? "Preparing your tutor's response..."
-      : isSpeaking
-        ? "Tap Mic or Stop anytime to interrupt."
-        : "Tap the mic or press Space to speak, or click the keyboard icon to type.";
+  const statusHint = isMicStarting
+    ? "Initializing microphone..."
+    : isLive
+      ? isSpeaking
+        ? liveTapToTalk
+          ? "Tap Mic or Stop anytime to interrupt."
+          : "Live call active. Speak anytime to interrupt."
+        : isAwaitingReply
+          ? "Tutor is replying..."
+          : isListening
+            ? liveTapToTalk
+              ? "Speak clearly, then tap the mic or press Space to send."
+              : "Live call active. Speak naturally whenever you are ready."
+            : "Mic is muted. Tap the mic or press Space to unmute, or type below."
+      : isListening
+        ? handsFree
+          ? "Speak naturally; pause and the tutor replies right away."
+          : "Speak clearly, then tap the mic or press Space to send."
+        : isAwaitingReply
+          ? "Preparing your tutor's response..."
+          : isSpeaking
+            ? "Tap Mic or Stop anytime to interrupt."
+            : "Tap the mic or press Space to speak, or click the keyboard icon to type.";
 
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
   const activeError = error ?? live?.error ?? voiceInput.error;
@@ -762,12 +790,23 @@ export function VoiceAiSession({
           ) : null}
 
           {activeError ? (
-            <p
+            <div
               role="alert"
-              className="border border-destructive bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
+              className="flex flex-wrap items-center justify-between gap-2 border border-destructive bg-destructive/5 px-3 py-2 text-left text-xs text-destructive"
             >
-              {activeError}
-            </p>
+              <span>{activeError}</span>
+              {live?.onReconnect && !live.connected && !live.connecting ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={live.onReconnect}
+                  className="min-h-8 text-xs"
+                >
+                  Reconnect live
+                </Button>
+              ) : null}
+            </div>
           ) : null}
 
           <div ref={timelineEndRef} />
@@ -776,20 +815,52 @@ export function VoiceAiSession({
         {/* Control bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              onClick={() => void handleMicToggle()}
-              disabled={session.limitReached || voiceInput.transcribing || Boolean(live?.connecting) || (!isLive && busy && !isListening)}
-              variant={isListening ? "destructive" : "default"}
-              size="icon"
-              aria-label={isListening ? "Stop and send voice answer" : "Start speaking"}
-              title={isListening ? "Stop and send" : "Speak"}
-              className="size-12 rounded-full"
-            >
-              {isListening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
-            </Button>
+            {isLive && !liveTapToTalk ? (
+              <Button
+                type="button"
+                onClick={() => void handleMicToggle()}
+                disabled={session.limitReached || isMicStarting || Boolean(live?.connecting)}
+                variant={isListening ? "default" : "destructive"}
+                size="icon"
+                aria-label={isListening ? "Mute microphone" : "Unmute microphone"}
+                title={isListening ? "Mute mic (Space)" : "Unmute mic (Space)"}
+                className="size-12 rounded-full"
+              >
+                {isListening ? <Mic className="size-5" aria-hidden /> : <MicOff className="size-5" aria-hidden />}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={() => void handleMicToggle()}
+                disabled={
+                  session.limitReached ||
+                  voiceInput.transcribing ||
+                  isMicStarting ||
+                  Boolean(live?.connecting) ||
+                  (!isLive && busy && !isListening)
+                }
+                variant={isListening ? "destructive" : "default"}
+                size="icon"
+                aria-label={isListening ? "Stop and send voice answer" : "Start speaking"}
+                title={isListening ? "Stop and send" : "Speak"}
+                className="size-12 rounded-full"
+              >
+                {isListening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+              </Button>
+            )}
 
-            {isLive || voiceInput.supported ? (
+            {isLive ? (
+              <Button
+                type="button"
+                variant={liveTapToTalk ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => void handleHandsFreeToggle()}
+                aria-pressed={liveTapToTalk}
+                className="min-h-11 text-xs"
+              >
+                {liveTapToTalk ? "Tap-to-talk on" : "Tap-to-talk"}
+              </Button>
+            ) : voiceInput.supported ? (
               <Button
                 type="button"
                 variant={handsFree ? "secondary" : "outline"}
@@ -848,8 +919,14 @@ export function VoiceAiSession({
                 <select
                   aria-label="Microphone device"
                   value={voiceInput.selectedDeviceId}
-                  onChange={(e) => voiceInput.setSelectedDeviceId(e.target.value)}
-                  disabled={isListening || working}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    voiceInput.setSelectedDeviceId(nextId);
+                    if (isLive && live?.micActive) {
+                      void live.onStartMic(nextId || undefined);
+                    }
+                  }}
+                  disabled={Boolean(live?.connecting) || isMicStarting || voiceInput.transcribing || (!isLive && isListening)}
                   className="min-h-11 max-w-44 truncate border border-border bg-card px-2.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <option value="">Default mic</option>
