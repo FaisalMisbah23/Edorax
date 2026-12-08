@@ -4,10 +4,14 @@
   "name": "edorax-web",
   "main": "worker/worker.js",
   "no_bundle": true,
+  "routes": [
+    { "pattern": "www.edorax.com", "custom_domain": true },
+    { "pattern": "edorax.com", "custom_domain": true }
+  ],
   "find_additional_modules": true,
   "base_dir": "worker",
   "rules": [
-    { "type": "ESModule", "globs": ["**/*.js", "**/*.mjs"] },
+    { "type": "ESModule", "globs": ["worker.js"] },
     { "type": "CompiledWasm", "globs": ["**/*.wasm", "**/*.wasm?module"] },
     { "type": "Data", "globs": ["**/*.bin"] },
     { "type": "Text", "globs": ["**/*.txt", "**/*.html", "**/*.sql"] }
