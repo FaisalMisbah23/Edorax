@@ -1,0 +1,25 @@
+// Cloudflare Containers hosting for the web app: a small worker in front of the Docker image
+// built from ../frontend/Dockerfile (a normal Node.js server, so lessons can compile MDX).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "edorax-web",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "routes": [
+    { "pattern": "www.edorax.com", "custom_domain": true },
+    { "pattern": "edorax.com", "custom_domain": true }
+  ],
+  "containers": [
+    {
+      "class_name": "WebApp",
+      "image": "../frontend/Dockerfile",
+      "image_build_context": "..",
+      "instance_type": "basic",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "WEB_APP", "class_name": "WebApp" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WebApp"] }]
+}
