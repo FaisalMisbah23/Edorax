@@ -29,6 +29,7 @@ export const createDiscountCampaignBody = z.object({
 export type CreateDiscountCampaignBody = z.infer<typeof createDiscountCampaignBody>;
 export const discountCampaignParams = params("campaignId");
 export const discountCampaignActiveBody = z.object({ active: z.boolean() });
+export const discountCampaignSlotsBody = z.object({ maxRedemptions: z.coerce.number().int().min(1).max(100000) });
 
 /** Platform-admin free-for-organization grants (CourseOrganizationAccess). */
 export const courseOrgAccessParams = z.object({ courseId: id, organizationId: id });

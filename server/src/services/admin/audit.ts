@@ -30,6 +30,7 @@ export const ADMIN_AUDIT_ACTIONS = {
   COURSE_SET_STATUS: "course.set-status",
   DISCOUNT_CAMPAIGN_CREATE: "discount-campaign.create",
   DISCOUNT_CAMPAIGN_SET_ACTIVE: "discount-campaign.set-active",
+  DISCOUNT_CAMPAIGN_SET_SLOTS: "discount-campaign.set-slots",
   INSTRUCTOR_REQUEST_APPROVE: "instructor-request.approve",
   INSTRUCTOR_REQUEST_REJECT: "instructor-request.reject",
   USER_GRANT_INSTRUCTOR: "user.grant-instructor",
