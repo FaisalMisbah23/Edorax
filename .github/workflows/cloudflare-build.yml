@@ -1,0 +1,46 @@
+name: Cloudflare build
+
+# Builds the web app for Cloudflare Workers with OpenNext on Linux (it is unreliable on Windows)
+# and uploads the worker bundle as an artifact. Deploy it with `npx wrangler deploy` from
+# frontend/ after downloading the artifact into frontend/.open-next.
+on:
+  push:
+    branches: [feat/cloudflare-workers]
+  workflow_dispatch:
+
+concurrency:
+  group: cloudflare-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: OpenNext build for Cloudflare Workers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      API_URL: https://api.edorax.com
+      APP_URL: https://www.edorax.com
+      NARRATION_BASE_URL: https://audio.edorax.com
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: ln -s ../../frontend/node_modules ../packages/learning-ui/node_modules
+      - run: pnpm build
+      - run: node scripts/cf-stub-sharp.mjs
+      - run: npx opennextjs-cloudflare build --skipNextBuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-next
+          path: frontend/.open-next
+          include-hidden-files: true
+          retention-days: 7
