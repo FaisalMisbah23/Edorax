@@ -1,8 +1,9 @@
 name: Cloudflare build
 
 # Builds the web app for Cloudflare Workers with OpenNext on Linux (it is unreliable on Windows)
-# and uploads the worker bundle as an artifact. Deploy it with `npx wrangler deploy` from
-# frontend/ after downloading the artifact into frontend/.open-next.
+# and uploads the final bundled worker plus static assets as an artifact (no Cloudflare keys here).
+# Deploy: download the artifact into frontend/cf-deploy, then from frontend/ run
+# `npx wrangler deploy -c cf-deploy/wrangler.deploy.jsonc`.
 on:
   push:
     branches: [feat/cloudflare-workers]
@@ -38,9 +39,12 @@ jobs:
       - run: pnpm build
       - run: node scripts/cf-stub-sharp.mjs
       - run: npx opennextjs-cloudflare build --skipNextBuild
+      # Bundle exactly as `wrangler deploy` would, then ship that bundle unchanged (no_bundle).
+      - run: npx wrangler deploy --dry-run --outdir cf-deploy/worker
+      - run: mv .open-next/assets cf-deploy/assets && cp wrangler.deploy.jsonc cf-deploy/
       - uses: actions/upload-artifact@v4
         with:
-          name: open-next
-          path: frontend/.open-next
+          name: cf-deploy
+          path: frontend/cf-deploy
           include-hidden-files: true
           retention-days: 7

@@ -71,3 +71,4 @@ frontend/public/unkernel/
 frontend/.open-next/
 frontend/.wrangler/
 frontend/.dev.vars
+frontend/cf-deploy/

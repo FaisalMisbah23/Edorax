@@ -1,0 +1,26 @@
+// Deploys the bundle made by .github/workflows/cloudflare-build.yml without bundling again.
+// Keep name, flags, vars and bindings in step with wrangler.jsonc.
+{
+  "name": "edorax-web",
+  "main": "worker/worker.js",
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "base_dir": "worker",
+  "rules": [
+    { "type": "ESModule", "globs": ["**/*.js", "**/*.mjs"] },
+    { "type": "CompiledWasm", "globs": ["**/*.wasm", "**/*.wasm?module"] },
+    { "type": "Data", "globs": ["**/*.bin"] },
+    { "type": "Text", "globs": ["**/*.txt", "**/*.html", "**/*.sql"] }
+  ],
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": "assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "edorax-web" }],
+  "observability": { "enabled": true },
+  "upload_source_maps": false,
+  "vars": {
+    "API_URL": "https://api.edorax.com",
+    "APP_URL": "https://www.edorax.com",
+    "NARRATION_BASE_URL": "https://audio.edorax.com"
+  }
+}
