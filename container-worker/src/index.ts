@@ -24,6 +24,12 @@ const API_PATHS = [/^\/api\/v1(\/|$)/, /^\/integrations\/v1(\/|$)/];
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    // The bare domain always goes to www first, API paths included. Google sends sign-in
+    // callbacks to https://edorax.com/api/v1/auth/google/callback, and the session state cookie
+    // was set on www, so the callback must land there (Vercel did this redirect for us).
+    if (url.hostname === "edorax.com") {
+      return Response.redirect(`https://www.edorax.com${url.pathname}${url.search}`, 308);
+    }
     // API traffic goes straight from this worker to the API, as the rewrites in next.config.ts
     // would do from the container. The container then only renders pages, and Auth.js-style
     // routes of the web app itself (/api/auth) still reach it. Redirects and cookies pass through.
