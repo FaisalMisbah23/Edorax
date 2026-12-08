@@ -32,6 +32,7 @@ import {
   createDiscountCampaignBody,
   discountCampaignParams,
   discountCampaignActiveBody,
+  discountCampaignSlotsBody,
   couponPoolActiveBody,
   couponPoolParams,
   createCouponPoolBody,
@@ -185,6 +186,10 @@ router.patch("/discount-campaigns/:campaignId", validate({ params: discountCampa
   const discounts = await import("../../services/admin/discount-campaigns.js");
   await discounts.setDiscountCampaignActive(req.user!, req.params.campaignId as string, req.body.active);
   noContent(res);
+});
+router.patch("/discount-campaigns/:campaignId/slots", validate({ params: discountCampaignParams, body: discountCampaignSlotsBody }), async (req, res) => {
+  const discounts = await import("../../services/admin/discount-campaigns.js");
+  ok(res, await discounts.setDiscountCampaignSlots(req.user!, req.params.campaignId as string, req.body.maxRedemptions));
 });
 router.post("/courses/:courseId/status", validate({ params: courseIdParams, body: courseStatusBody }), admin.setCourseStatus);
 router.get("/courses/export", validateQuery(listCoursesQuery), admin.exportCoursesCsv);

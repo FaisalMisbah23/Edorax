@@ -25,3 +25,11 @@ export async function setDiscountCampaignActive(input: { id: string; active: boo
     return `Campaign ${input.active ? "activated" : "paused"}.`;
   });
 }
+
+export async function setDiscountCampaignSlots(input: { id: string; maxRedemptions: number }) {
+  return runAdminAction(async () => {
+    await adminCall(`/api/v1/admin/discount-campaigns/${encodeURIComponent(input.id)}/slots`, { method: "PATCH", json: { maxRedemptions: input.maxRedemptions } });
+    revalidatePath("/admin/discounts");
+    return `Slots set to ${input.maxRedemptions}.`;
+  });
+}
