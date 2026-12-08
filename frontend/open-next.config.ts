@@ -36,9 +36,9 @@ const manualRedirectProxy = {
 };
 
 const loadProxy = async () => manualRedirectProxy;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(config.default.override as any).proxyExternalRequest = loadProxy;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-if (config.middleware?.override) (config.middleware.override as any).proxyExternalRequest = loadProxy;
+type WithOverride = { override?: Record<string, unknown> };
+for (const part of [config.default, config.middleware] as WithOverride[]) {
+  if (part?.override) part.override.proxyExternalRequest = loadProxy;
+}
 
 export default config;
