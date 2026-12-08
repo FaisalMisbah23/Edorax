@@ -22,6 +22,7 @@ import { requireMembership } from "../organizations/members.js";
 import { appBaseUrl } from "../email/send.js";
 import { CONFIRMED_ENROLLMENT_WHERE } from "../enrollment/lifecycle.js";
 import { selfEnroll } from "../enrollment/self-enroll.js";
+import { reserveClassMemberSeats } from "../organizations/seats.js";
 
 // A class is a teacher's named group of learners. Learners join with a code, which
 // gives the teacher sight of their progress in the class's courses and nothing else.
@@ -32,7 +33,7 @@ import { selfEnroll } from "../enrollment/self-enroll.js";
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
 
-const courseRefSelect = { id: true, slug: true, title: true, pricingType: true, priceCents: true, currency: true } as const;
+const courseRefSelect = { id: true, organizationId: true, slug: true, title: true, pricingType: true, priceCents: true, currency: true } as const;
 
 export function classJoinUrl(joinCode: string): string {
   return `${appBaseUrl()}/join/${joinCode}`;
@@ -77,9 +78,9 @@ export async function requireOwnClass(user: SessionUser, classId: string) {
 }
 
 /** Every id must be a published course; returns them in the order given. */
-async function loadClassCourses(courseIds: string[]): Promise<ClassCourseRef[]> {
+async function loadClassCourses(courseIds: string[], organizationId?: string | null): Promise<ClassCourseRef[]> {
   const unique = [...new Set(courseIds)];
-  const courses = await prisma.course.findMany({ where: { id: { in: unique }, status: "PUBLISHED" }, select: courseRefSelect });
+  const courses = await prisma.course.findMany({ where: { id: { in: unique }, status: "PUBLISHED", OR: [{ visibility: "PUBLIC" }, ...(organizationId ? [{ visibility: "ORGANIZATION" as const, organizationId }] : [])] }, select: courseRefSelect });
   if (courses.length !== unique.length) {
     throw new UnprocessableError("One of these courses is not published, so it cannot be added to a class.", CLASS_ERROR_CODES.COURSE_NOT_AVAILABLE);
   }
@@ -124,8 +125,9 @@ export async function listTeacherClasses(user: SessionUser): Promise<TeachClasse
 }
 
 /** Courses a teacher can build a class from: everything published in the catalog. */
-export async function listClassCourseOptions(): Promise<ClassCourseOptionsView> {
-  const courses = await prisma.course.findMany({ where: { status: "PUBLISHED" }, orderBy: { title: "asc" }, select: courseRefSelect });
+export async function listClassCourseOptions(user: SessionUser): Promise<ClassCourseOptionsView> {
+  const orgIds = (await prisma.organizationMember.findMany({ where: { userId: user.id, role: { in: ["ADMIN", "MENTOR"] } }, select: { organizationId: true } })).map((row) => row.organizationId);
+  const courses = await prisma.course.findMany({ where: { status: "PUBLISHED", OR: [{ visibility: "PUBLIC" }, { visibility: "ORGANIZATION", organizationId: { in: orgIds } }] }, orderBy: { title: "asc" }, select: courseRefSelect });
   return { courses };
 }
 
@@ -135,11 +137,12 @@ export async function createClass(
 ): Promise<ClassSummary> {
   // An organisation member teaches inside the organisation. Only a platform instructor may run a class of their own.
   if (input.organizationId) {
-    await requireMembership(user, input.organizationId);
+    const membership = await requireMembership(user, input.organizationId);
+    if (membership.role === "LEARNER") throw new ForbiddenError("Only organization teachers, mentors, and admins can create classes.", "ORGANIZATION_TEACHING_ROLE_REQUIRED");
   } else if (!canAccessTeachSurface(user)) {
     throw new ForbiddenError("Pick the organisation this class belongs to.", ORGANIZATION_ERROR_CODES.ORGANIZATION_REQUIRED);
   }
-  const courses = await loadClassCourses(input.courseIds);
+  const courses = await loadClassCourses(input.courseIds, input.organizationId);
   const row = await prisma.teachingClass.create({
     data: {
       name: input.name,
@@ -164,7 +167,7 @@ export async function updateClass(
   const startsAt = input.startsAt === undefined ? owned.startsAt : toDate(input.startsAt)!;
   const endsAt = input.endsAt === undefined ? owned.endsAt : toDate(input.endsAt)!;
   if (startsAt && endsAt && endsAt <= startsAt) throw new UnprocessableError("The end date must be after the start date.");
-  const courses = input.courseIds ? await loadClassCourses(input.courseIds) : null;
+  const courses = input.courseIds ? await loadClassCourses(input.courseIds, owned.organizationId) : null;
 
   const row = await prisma.$transaction(async (tx) => {
     if (courses) {
@@ -294,7 +297,7 @@ export async function loadTeacherClass(user: SessionUser, classId: string): Prom
   return {
     ...toSummary({ ...row, courses: row.courses.map((item) => ({ course: { id: item.course.id, slug: item.course.slug, title: item.course.title } })) }),
     courses: row.courses.map(({ course }) => ({
-      id: course.id, slug: course.slug, title: course.title,
+      id: course.id, organizationId: course.organizationId, slug: course.slug, title: course.title,
       pricingType: course.pricingType, priceCents: course.priceCents, currency: course.currency,
       modules: course.modules.map((module) => ({ ...module, dueAt: iso(dueByModule.get(module.id) ?? null) })),
     })),
@@ -360,6 +363,7 @@ export async function joinClass(user: SessionUser, code: string): Promise<JoinCl
     create: { classId: row.id, userId: user.id },
     update: {},
   });
+  await reserveClassMemberSeats(user.id, row.id);
 
   const courses = publishedCourses(row);
   for (const course of courses) {

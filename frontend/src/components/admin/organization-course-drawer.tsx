@@ -13,6 +13,7 @@ type Course = {
   id: string;
   title: string;
   slug: string;
+  sourceLabel: string;
   allocated: boolean;
   pendingRequest: boolean;
   maxEnrollments: number;
@@ -132,6 +133,7 @@ export function OrganizationCourseDrawer({ organizationId, courses }: { organiza
         <button type="button" onClick={() => toggle(course.id)} className="min-w-0 flex-1 text-left">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-sm font-medium leading-snug hover:text-primary">{course.title}</span>
+            <Badge variant="outline" className="text-[10px]">{course.sourceLabel}</Badge>
             {course.pendingRequest && !checked ? (
               <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-800 dark:text-amber-200">Requested</Badge>
             ) : null}

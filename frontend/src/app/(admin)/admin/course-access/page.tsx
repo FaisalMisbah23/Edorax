@@ -193,7 +193,7 @@ export default async function CourseAccessPage({
                     )}
                   </div>
                   <p className="text-sm">
-                    Instructor: <span className="font-medium">{w.instructorName ?? "Instructor"}</span> ({w.instructorEmail})
+                    {w.organizationName ? <>Organization: <span className="font-medium">{w.organizationName}</span> · asked by {w.instructorEmail}</> : <>Instructor: <span className="font-medium">{w.instructorName ?? "Instructor"}</span> ({w.instructorEmail})</>}
                   </p>
                   <p className="text-xs font-mono text-muted-foreground bg-muted/40 rounded px-2 py-1 inline-block">
                     Destination: {w.note}

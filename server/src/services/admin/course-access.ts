@@ -17,6 +17,10 @@ export async function setCoursesFreeForOrganization(
     const organization = await tx.organization.findUnique({ where: { id: organizationId }, select: { id: true, name: true } });
     if (!organization) throw new NotFoundError("Organization not found");
 
+    // Free for organization is a platform decision about external courses; an organization's own courses are priced by that organization.
+    const internal = await tx.course.count({ where: { id: { in: uniqueCourseIds }, organizationId: { not: null } } });
+    if (internal > 0) throw new UnprocessableError("Free access applies to external courses only, not organization-owned courses.", "COURSE_IS_INTERNAL");
+
     const allocations = await tx.organizationCourse.findMany({
       where: { organizationId, courseId: { in: uniqueCourseIds } },
       select: { courseId: true },
@@ -75,11 +79,12 @@ export async function listCourseOrganizationAccess(courseId: string) {
 export async function grantCourseOrganizationAccess(actor: AdminActor, courseId: string, organizationId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const [course, organization] = await Promise.all([
-      tx.course.findUnique({ where: { id: courseId }, select: { id: true, title: true } }),
+      tx.course.findUnique({ where: { id: courseId }, select: { id: true, title: true, organizationId: true } }),
       tx.organization.findUnique({ where: { id: organizationId }, select: { id: true, name: true } }),
     ]);
     if (!course) throw new NotFoundError("Course not found");
     if (!organization) throw new NotFoundError("Organization not found");
+    if (course.organizationId) throw new UnprocessableError("Free access applies to external courses only, not organization-owned courses.", "COURSE_IS_INTERNAL");
 
     // Free access is managed from the organization's catalog, so the course must already be allocated to it.
     const allocation = await tx.organizationCourse.findUnique({

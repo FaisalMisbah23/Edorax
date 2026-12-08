@@ -126,11 +126,17 @@ enum EnrollmentSource {
   INVITE
   SELF
   PATHMENT
+  ORGANIZATION
 }
 
 enum CoursePricingType {
   FREE
   PAID
+}
+
+enum CourseVisibility {
+  PUBLIC
+  ORGANIZATION
 }
 
 enum OrganizationCourseRequestStatus {
@@ -326,7 +332,9 @@ model User {
   courseMemberships CourseInstructor[]
   audiobooks    Audiobook[]
   courseInstructorInvitesSent CourseInstructorInvite[] @relation("CourseInstructorInviteSender")
+  courseTransfersSent CourseOwnershipTransfer[] @relation("CourseTransferSender")
   enrollments   Enrollment[]
+  organizationSeatAssignments OrganizationSeatAssignment[]
   courseRatings CourseRating[]
   responses     Response[]
   reviewsGiven          Review[]       @relation("Reviewer")
@@ -487,6 +495,12 @@ model Course {
   pricingType    CoursePricingType @default(FREE)
   priceCents     Int          @default(0)
   currency       String       @default("USD")
+  /// Price for members of the owning organization when the course is also sold publicly (visibility PUBLIC).
+  /// Null means members pay the regular price above. Internal-only courses (ORGANIZATION) use the regular price.
+  internalPricingType CoursePricingType?
+  internalPriceCents  Int?
+  /// Platform-admin switch for external (organizationId null) courses: false stops organizations buying or assigning seats.
+  orgAssignable       Boolean      @default(true)
   /// The course's Polar product, created on its first paid checkout. Null until then.
   polarProductId String?      @unique
   /// Global instructor share used by the financial calculator.
@@ -523,8 +537,12 @@ model Course {
   integrityMode IntegrityMode @default(STANDARD)
   mentorId       String
   mentor         User         @relation("CourseMentor", fields: [mentorId], references: [id])
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  visibility     CourseVisibility @default(PUBLIC)
   instructors    CourseInstructor[]
   instructorInvites CourseInstructorInvite[]
+  ownershipTransfers CourseOwnershipTransfer[]
   modules        Module[]
   importPreviews CourseImportPreview[]
   chapters       Chapter[]
@@ -534,6 +552,10 @@ model Course {
   announcements         CourseAnnouncement[]
   organizationCourses OrganizationCourse[]
   organizationFreeAccesses CourseOrganizationAccess[]
+  organizationSeatPools OrganizationSeatPool[]
+  organizationShares OrganizationCourseShare[]
+  organizationSeatAssignments OrganizationSeatAssignment[]
+  organizationCreditPurchases OrganizationCreditPurchase[]
   organizationCourseRequests OrganizationCourseRequest[]
   couponPools    OrganizationCouponPool[]
   couponUsages   CouponUsage[]
@@ -551,6 +573,7 @@ model Course {
   updatedAt      DateTime     @updatedAt
 
   @@index([mentorId, status])
+  @@index([organizationId, visibility, status])
   leaderboardGroups     LeaderboardGroup[]
   leaderboardPlacements LeaderboardPlacement[]
   classCourses          TeachingClassCourse[]
@@ -687,6 +710,25 @@ model CourseInstructor {
 
   @@unique([courseId, userId])
   @@index([userId, role])
+}
+
+/// An instructor handing one of their own courses to another mentor by email. Nothing moves until the
+/// recipient accepts; moving a course into an organization happens at once and is not recorded here.
+model CourseOwnershipTransfer {
+  id          String    @id @default(cuid())
+  courseId    String
+  course      Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  fromUserId  String
+  fromUser    User      @relation("CourseTransferSender", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toEmail     String
+  token       String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([courseId, acceptedAt])
+  @@index([toEmail, expiresAt])
 }
 
 model CourseInstructorInvite {
@@ -900,10 +942,16 @@ model Enrollment {
   @@index([organizationId, courseId])
 }
 
+enum OrganizationType {
+  COMPANY
+  EDUCATION
+}
+
 model Organization {
   id              String                      @id @default(cuid())
   slug            String                      @unique
   name            String
+  type            OrganizationType            @default(COMPANY)
   createdAt       DateTime                    @default(now())
   updatedAt       DateTime                    @updatedAt
   apiCredentials  OrganizationApiCredential[]
@@ -913,6 +961,20 @@ model Organization {
   couponPools     OrganizationCouponPool[]
   couponUsages    CouponUsage[]
   freeCourseAccesses CourseOrganizationAccess[]
+  seatPools       OrganizationSeatPool[]
+  seatAssignments OrganizationSeatAssignment[]
+  billingEmail    String?
+  purchaseOrder   String?
+  emailDomain     String?      @unique
+  /// Public ID other organizations enter to share a course with this one. Generated on first use.
+  shareCode       String?      @unique
+  withdrawals     InstructorWithdrawal[] @relation("OrganizationWithdrawals")
+  sharesSent      OrganizationCourseShare[] @relation("ShareFrom")
+  sharesReceived  OrganizationCourseShare[] @relation("ShareTo")
+  creditPurchases OrganizationCreditPurchase[]
+  auditEvents     OrganizationAuditEvent[]
+  reportSchedules OrganizationReportSchedule[]
+  ownedCourses    Course[]
   creditBalance   Int                     @default(0)
   creditTransactions OrganizationCreditTransaction[]
   classes         TeachingClass[]
@@ -936,6 +998,116 @@ model CourseOrganizationAccess {
 
   @@id([courseId, organizationId])
   @@index([organizationId])
+}
+
+/// Self-serve seat capacity for one published course. Assignments consume this pool.
+model OrganizationSeatPool {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  courseId       String
+  course         Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  seats          Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, courseId])
+}
+
+model OrganizationCreditPurchase {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  credits        Int          @default(0)
+  kind           String       @default("CREDITS")
+  seatCourseId   String?
+  seatCourse     Course?      @relation(fields: [seatCourseId], references: [id], onDelete: SetNull)
+  seatQuantity   Int?
+  amountCents    Int
+  currency       String       @default("USD")
+  status         String       @default("PENDING")
+  checkoutId     String?      @unique
+  orderId        String?      @unique
+  createdAt      DateTime     @default(now())
+  paidAt         DateTime?
+  @@index([organizationId, createdAt])
+  @@index([seatCourseId])
+}
+
+enum OrganizationShareStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+}
+
+/// An organization offering seats in one of its own courses to another organization, free or for a price.
+model OrganizationCourseShare {
+  id               String       @id @default(cuid())
+  courseId         String
+  course           Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  fromOrganizationId String
+  fromOrganization Organization @relation("ShareFrom", fields: [fromOrganizationId], references: [id], onDelete: Cascade)
+  toOrganizationId String
+  toOrganization   Organization @relation("ShareTo", fields: [toOrganizationId], references: [id], onDelete: Cascade)
+  seats            Int
+  pricingType      CoursePricingType @default(FREE)
+  /// Price per seat in cents; 0 when free.
+  priceCents       Int          @default(0)
+  currency         String       @default("USD")
+  status           OrganizationShareStatus @default(PENDING)
+  createdById      String?
+  createdAt        DateTime     @default(now())
+  respondedAt      DateTime?
+
+  @@index([fromOrganizationId, status])
+  @@index([toOrganizationId, status])
+  @@index([courseId])
+}
+
+model OrganizationAuditEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorId        String?
+  action         String
+  summary        String
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  @@index([organizationId, createdAt])
+}
+
+model OrganizationReportSchedule {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String
+  active         Boolean      @default(true)
+  dayOfWeek      Int          @default(1)
+  nextSendAt     DateTime
+  lastSentAt     DateTime?
+  createdAt      DateTime     @default(now())
+  @@unique([organizationId])
+  @@index([active, nextSendAt])
+}
+
+/// A seat may be assigned directly to one member or to all members of a class.
+model OrganizationSeatAssignment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  courseId       String
+  course         Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classId        String?
+  class          TeachingClass? @relation(fields: [classId], references: [id], onDelete: Cascade)
+  assignedById   String
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, courseId, userId])
+  @@unique([organizationId, courseId, classId])
+  @@index([classId, courseId])
 }
 
 /// Append-only organization credit movement linked to the enrollment it funds.
@@ -969,6 +1141,8 @@ model OrganizationCouponPool {
   percentOff      Int          @default(100)
   maxRedemptions  Int
   redemptionCount Int          @default(0)
+  maxSpendCents   Int?
+  spentCents      Int          @default(0)
   active          Boolean      @default(true)
   expiresAt       DateTime?
   createdAt       DateTime     @default(now())
@@ -1062,6 +1236,7 @@ model CouponUsage {
   learnerEmail   String?
   status         CouponUsageStatus @default(ISSUED)
   percentOff     Int
+  spendCents     Int           @default(0)
   displayLabel   String
   assignedById   String?
   issuedAt       DateTime          @default(now())
@@ -1157,6 +1332,9 @@ model InstructorWithdrawal {
   id           String                      @id @default(cuid())
   instructorId String
   instructor   User                        @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  /// Set when the earnings belong to an organization (sales of its own courses). instructorId is then the admin who asked.
+  organizationId String?
+  organization   Organization?             @relation("OrganizationWithdrawals", fields: [organizationId], references: [id], onDelete: SetNull)
   amountCents  Int
   currency     String                      @default("USD")
   status       InstructorWithdrawalStatus  @default(REQUESTED)
@@ -2133,6 +2311,7 @@ model TeachingClass {
   courses        TeachingClassCourse[]
   members        TeachingClassMember[]
   dueDates       TeachingClassDueDate[]
+  seatAssignments OrganizationSeatAssignment[]
 
   @@index([teacherId, archivedAt])
   @@index([organizationId])
@@ -2178,10 +2357,11 @@ model TeachingClassDueDate {
 }
 
 /// What a person may do in an organisation. ADMIN runs the organisation and sees every class in it;
-/// TEACHER runs their own classes in it. Neither grants the platform instructor role.
+/// MENTOR creates and runs courses and classes in it; LEARNER joins them. Neither grants the platform instructor role.
 enum OrganizationRole {
   ADMIN
-  TEACHER
+  LEARNER
+  MENTOR
 }
 
 model OrganizationMember {

@@ -10,10 +10,10 @@ import {
   type OrganizationRole,
 } from "../../shared/api/organizations.js";
 import { prisma } from "../../db/prisma.js";
-import { slugify } from "../../shared/lib/mdx-headings.js";
 import type { SessionUser } from "../../types/auth.js";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { appBaseUrl } from "../email/send.js";
+import { recordOrganizationEvent } from "./audit.js";
 
 // Organisations people run themselves. The creator becomes an ADMIN; admins invite
 // teachers with single-use links. Membership never changes a person's platform role:
@@ -21,8 +21,6 @@ import { appBaseUrl } from "../email/send.js";
 // the instructor role allows (publishing to the catalog, selling courses, payouts).
 // API credentials, credits and free course access stay with platform admins.
 
-/** Self-made organisations per person, so one account cannot fill the table. */
-export const ORGANIZATION_CREATE_LIMIT = 3;
 const INVITE_DAYS = 14;
 const ACTIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -42,6 +40,17 @@ export async function requireMembership(user: SessionUser, organizationId: strin
   return member;
 }
 
+/**
+ * Education organizations teach their own students and may sell to the public (b2b2c). Company organizations
+ * are internal training only: employees take the organization's courses on paid seats, so nothing is sold
+ * to the public and there is no seller wallet, campaign or coupon to manage.
+ */
+export async function requireEducationOrganization(organizationId: string, what: string) {
+  const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { type: true } });
+  if (!org) throw new NotFoundError("Organization not found.");
+  if (org.type === "COMPANY") throw new ForbiddenError(`Company workspaces are for internal training, so ${what} is not available.`, "ORGANIZATION_TYPE_NOT_ALLOWED");
+}
+
 export async function requireOrganizationAdmin(user: SessionUser, organizationId: string) {
   const member = await requireMembership(user, organizationId);
   if (member.role !== "ADMIN") throw new ForbiddenError("Only an organisation admin can do this.", "ORGANIZATION_ADMIN_REQUIRED");
@@ -50,65 +59,126 @@ export async function requireOrganizationAdmin(user: SessionUser, organizationId
 
 /** True when the person teaches or runs at least one organisation, which opens the class tools to them. */
 export async function hasOrganizationTeachingRole(userId: string): Promise<boolean> {
-  return (await prisma.organizationMember.count({ where: { userId } })) > 0;
+  return (await prisma.organizationMember.count({ where: { userId, role: { in: ["ADMIN", "MENTOR"] } } })) > 0;
 }
 
-async function uniqueSlug(name: string): Promise<string> {
-  const base = slugify(name) || "organisation";
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const slug = attempt === 0 ? base : `${base}-${randomBytes(3).toString("hex")}`;
-    if (!(await prisma.organization.findUnique({ where: { slug }, select: { id: true } }))) return slug;
-  }
-  throw new ConflictError("Could not name this organisation. Try another name.");
+export async function hasOrganizationMentoringRole(userId: string): Promise<boolean> {
+  return (await prisma.organizationMember.count({ where: { userId, role: { in: ["ADMIN", "MENTOR"] } } })) > 0;
 }
 
 // ─── Mine ────────────────────────────────────────────────────────────────────
 
 export async function listMyOrganizations(user: SessionUser): Promise<MyOrganizationsView> {
-  const [memberships, created] = await Promise.all([
-    prisma.organizationMember.findMany({
+  const domain = user.emailVerified ? user.email.toLowerCase().split("@")[1] : null;
+  if (domain) {
+    const org = await prisma.organization.findUnique({ where: { emailDomain: domain }, select: { id: true } });
+    if (org) await prisma.organizationMember.upsert({ where: { organizationId_userId: { organizationId: org.id, userId: user.id } }, create: { organizationId: org.id, userId: user.id, role: "LEARNER" }, update: {} });
+  }
+  const memberships = await prisma.organizationMember.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "asc" },
       select: {
         role: true,
-        organization: { select: { id: true, name: true, _count: { select: { members: true, classes: true } } } },
+        organization: { select: { id: true, name: true, type: true, _count: { select: { members: true, classes: true } } } },
       },
-    }),
-    prisma.organization.count({ where: { createdById: user.id } }),
-  ]);
+    });
   return {
     organizations: memberships.map(({ role, organization }) => ({
       id: organization.id,
       name: organization.name,
+      type: organization.type,
       role,
       memberCount: organization._count.members,
       classCount: organization._count.classes,
     })),
-    canCreate: Math.max(0, ORGANIZATION_CREATE_LIMIT - created),
   };
-}
-
-export async function createOrganization(user: SessionUser, input: { name: string }): Promise<OrganizationDetail> {
-  const created = await prisma.organization.count({ where: { createdById: user.id } });
-  if (created >= ORGANIZATION_CREATE_LIMIT) {
-    throw new ConflictError(`You can create up to ${ORGANIZATION_CREATE_LIMIT} organisations.`, ORGANIZATION_ERROR_CODES.ORGANIZATION_LIMIT);
-  }
-  const organization = await prisma.organization.create({
-    data: {
-      name: input.name,
-      slug: await uniqueSlug(input.name),
-      createdById: user.id,
-      members: { create: { userId: user.id, role: "ADMIN" } },
-    },
-    select: { id: true },
-  });
-  return loadOrganization(user, organization.id);
 }
 
 export async function renameOrganization(user: SessionUser, organizationId: string, name: string): Promise<OrganizationDetail> {
   await requireOrganizationAdmin(user, organizationId);
   await prisma.organization.update({ where: { id: organizationId }, data: { name } });
   return loadOrganization(user, organizationId);
+}
+
+export async function updateOrganizationBillingProfile(user: SessionUser, organizationId: string, input: { billingEmail: string | null; purchaseOrder: string | null }): Promise<OrganizationDetail> {
+  await requireOrganizationAdmin(user, organizationId);
+  await prisma.organization.update({ where: { id: organizationId }, data: {
+    billingEmail: input.billingEmail?.toLowerCase() ?? null,
+    purchaseOrder: input.purchaseOrder?.trim() || null,
+  } });
+  return loadOrganization(user, organizationId);
+}
+
+export async function setOrganizationEmailDomain(user: SessionUser, organizationId: string, emailDomain: string | null): Promise<OrganizationDetail> {
+  await requireOrganizationAdmin(user, organizationId);
+  const normalized = emailDomain?.trim().toLowerCase().replace(/^@/, "") || null;
+  if (normalized && (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(normalized) || normalized.includes(".."))) throw new ConflictError("Enter a valid email domain.");
+  try {
+    await prisma.organization.update({ where: { id: organizationId }, data: { emailDomain: normalized } });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") throw new ConflictError("That email domain is already connected to another organization.", "DOMAIN_IN_USE");
+    throw error;
+  }
+  return loadOrganization(user, organizationId);
+}
+
+export async function setOrganizationCourseAccess(user: SessionUser, organizationId: string, courseId: string, input: { setting: "PUBLIC" | "ORGANIZATION" | "DRAFT"; pricingType: "FREE" | "PAID"; priceCents: number; currency: string; internalPricingType?: "FREE" | "PAID"; internalPriceCents?: number }) {
+  await requireOrganizationAdmin(user, organizationId);
+  if (input.setting === "PUBLIC") await requireEducationOrganization(organizationId, "selling a course to the public");
+  const course = await prisma.course.findFirst({ where: { id: courseId, organizationId }, select: { id: true, slug: true, status: true, visibility: true } });
+  if (!course) throw new NotFoundError("Organization course not found.");
+  // Internal only: one price, paid by members. Internal and external (PUBLIC): the regular price is the
+  // external one and a second price applies to members. Anything else clears the member price.
+  const bothAudiences = input.setting === "PUBLIC" || (input.setting === "DRAFT" && course.visibility === "PUBLIC");
+  const internalType = bothAudiences ? input.internalPricingType ?? input.pricingType : null;
+  const pricingData = {
+    pricingType: input.pricingType, priceCents: input.pricingType === "PAID" ? input.priceCents : 0, currency: input.currency.toUpperCase(),
+    internalPricingType: internalType,
+    internalPriceCents: internalType === null ? null : internalType === "PAID" ? input.internalPriceCents ?? input.priceCents : 0,
+  };
+  if (input.setting === "DRAFT") {
+    await prisma.course.update({ where: { id: courseId }, data: { status: "DRAFT", ...pricingData } });
+  } else {
+    await prisma.course.update({ where: { id: courseId }, data: { visibility: input.setting, ...pricingData } });
+    if (course.status !== "PUBLISHED") {
+      const { publishCourse } = await import("../teach/courses.js");
+      await publishCourse(user, courseId);
+    }
+  }
+  await recordOrganizationEvent({ organizationId, actorId: user.id, action: "course.access-changed", summary: `Changed ${course.slug} access to ${input.setting} and pricing to ${input.pricingType}.`, metadata: { courseId, ...input } });
+  return { courseId, ...input };
+}
+
+/** Apply one audience and price to several organization courses. Each course succeeds or fails on its own. */
+export async function setOrganizationCoursesAccessBulk(
+  user: SessionUser,
+  organizationId: string,
+  input: { courseIds: string[]; setting: "PUBLIC" | "ORGANIZATION" | "DRAFT"; pricingType?: "FREE" | "PAID"; priceCents?: number; currency?: string; internalPricingType?: "FREE" | "PAID"; internalPriceCents?: number },
+) {
+  await requireOrganizationAdmin(user, organizationId);
+  const courseIds = [...new Set(input.courseIds)];
+  const updated: string[] = [];
+  const failed: Array<{ courseId: string; message: string }> = [];
+  for (const courseId of courseIds) {
+    try {
+      if (input.setting === "DRAFT" && input.pricingType === undefined) {
+        // Unpublish only; prices stay as they are.
+        const course = await prisma.course.findFirst({ where: { id: courseId, organizationId }, select: { slug: true } });
+        if (!course) throw new NotFoundError("Organization course not found.");
+        await prisma.course.update({ where: { id: courseId }, data: { status: "DRAFT" } });
+        await recordOrganizationEvent({ organizationId, actorId: user.id, action: "course.access-changed", summary: `Changed ${course.slug} access to DRAFT.`, metadata: { courseId, setting: "DRAFT" } });
+      } else {
+        await setOrganizationCourseAccess(user, organizationId, courseId, {
+          setting: input.setting, pricingType: input.pricingType ?? "FREE", priceCents: input.priceCents ?? 0, currency: input.currency ?? "USD",
+          internalPricingType: input.internalPricingType, internalPriceCents: input.internalPriceCents,
+        });
+      }
+      updated.push(courseId);
+    } catch (error) {
+      failed.push({ courseId, message: error instanceof Error ? error.message : "Could not update this course." });
+    }
+  }
+  return { updated, failed };
 }
 
 // ─── One organisation ────────────────────────────────────────────────────────
@@ -122,7 +192,14 @@ export async function loadOrganization(user: SessionUser, organizationId: string
     select: {
       id: true,
       name: true,
+      type: true,
       createdAt: true,
+      creditBalance: true,
+      billingEmail: true,
+      purchaseOrder: true,
+      emailDomain: true,
+      apiCredentials: isAdmin ? { where: { active: true }, orderBy: { createdAt: "desc" }, take: 1, select: { accessKey: true } } : false,
+      creditPurchases: isAdmin ? { orderBy: { createdAt: "desc" }, take: 20, select: { id: true, kind: true, credits: true, seatQuantity: true, amountCents: true, currency: true, status: true, createdAt: true, paidAt: true } } : false,
       members: {
         orderBy: { createdAt: "asc" },
         select: { userId: true, role: true, createdAt: true, user: { select: { name: true, email: true } } },
@@ -139,6 +216,7 @@ export async function loadOrganization(user: SessionUser, organizationId: string
           courses: { orderBy: { order: "asc" }, select: { course: { select: { id: true, slug: true, title: true } } } },
         },
       },
+      ownedCourses: { orderBy: { title: "asc" }, select: { id: true, slug: true, title: true, status: true, visibility: true, pricingType: true, priceCents: true, currency: true, internalPricingType: true, internalPriceCents: true } },
     },
   });
 
@@ -175,7 +253,15 @@ export async function loadOrganization(user: SessionUser, organizationId: string
   return {
     id: organization.id,
     name: organization.name,
+    type: organization.type,
     viewerRole: role,
+    creditBalance: organization.creditBalance,
+    billingEmail: organization.billingEmail,
+    purchaseOrder: organization.purchaseOrder,
+    emailDomain: organization.emailDomain,
+    activeApiKey: isAdmin ? (organization.apiCredentials || [])[0]?.accessKey ?? null : null,
+    creditPurchases: (organization.creditPurchases || []).map((purchase) => ({ ...purchase, createdAt: purchase.createdAt.toISOString(), paidAt: iso(purchase.paidAt) })),
+    courses: organization.ownedCourses,
     createdAt: organization.createdAt.toISOString(),
     stats: {
       teachers: organization.members.length,
@@ -221,6 +307,11 @@ export async function changeMemberRole(user: SessionUser, organizationId: string
   if (!member) throw new NotFoundError("That person is not in this organisation.");
   if (member.role === "ADMIN" && role !== "ADMIN") await assertAnotherAdminRemains(organizationId, userId);
   await prisma.organizationMember.update({ where: { id: member.id }, data: { role } });
+  if (role === "MENTOR" && member.role !== "MENTOR") {
+    const transferred = await prisma.course.updateMany({ where: { mentorId: userId, organizationId: null }, data: { organizationId, visibility: "ORGANIZATION" } });
+    if (transferred.count > 0) await prisma.organizationAuditEvent.create({ data: { organizationId, actorId: user.id, action: "courses.moved-to-organization", summary: `${transferred.count} existing mentor course${transferred.count === 1 ? "" : "s"} added to the organization.`, metadata: { userId, courseCount: transferred.count } } });
+  }
+  await recordOrganizationEvent({ organizationId, actorId: user.id, action: "role.changed", summary: `Changed ${member.userId}'s role from ${member.role} to ${role}.`, metadata: { userId, from: member.role, to: role } });
   return loadOrganization(user, organizationId);
 }
 
@@ -265,6 +356,16 @@ export async function createInvite(
   };
 }
 
+export async function createBulkInvites(user: SessionUser, organizationId: string, input: { role: OrganizationRole; emails: string[] }): Promise<OrganizationInviteRow[]> {
+  await requireOrganizationAdmin(user, organizationId);
+  const emails = [...new Set(input.emails.map((value) => value.trim().toLowerCase()))];
+  const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000);
+  const rows = await prisma.$transaction(emails.map((email) => prisma.organizationInvite.create({
+    data: { organizationId, token: randomBytes(24).toString("base64url"), role: input.role, email, invitedById: user.id, expiresAt },
+  })));
+  return rows.map((invite) => ({ id: invite.id, role: invite.role, email: invite.email, url: organizationInviteUrl(invite.token), expiresAt: invite.expiresAt.toISOString(), createdAt: invite.createdAt.toISOString() }));
+}
+
 export async function revokeInvite(user: SessionUser, organizationId: string, inviteId: string): Promise<void> {
   await requireOrganizationAdmin(user, organizationId);
   const revoked = await prisma.organizationInvite.updateMany({
@@ -295,7 +396,7 @@ export async function getInvitePreview(token: string): Promise<OrganizationInvit
   };
 }
 
-/** Uses the invite once. Someone already in the organisation keeps the higher of the two roles. */
+/** Uses the invite once. An existing organisation admin keeps admin access. */
 export async function acceptInvite(user: SessionUser, token: string): Promise<AcceptOrganizationInviteResult> {
   const invite = await prisma.organizationInvite.findUnique({ where: { token } });
   if (!invite) throw new NotFoundError("This invite link does not exist.");
@@ -318,9 +419,27 @@ export async function acceptInvite(user: SessionUser, token: string): Promise<Ac
     const existing = await tx.organizationMember.findUnique({
       where: { organizationId_userId: { organizationId: invite.organizationId, userId: user.id } },
     });
-    const role: OrganizationRole = existing?.role === "ADMIN" || invite.role === "ADMIN" ? "ADMIN" : "TEACHER";
+    const role: OrganizationRole = existing?.role === "ADMIN" ? "ADMIN" : invite.role;
     if (existing) await tx.organizationMember.update({ where: { id: existing.id }, data: { role } });
     else await tx.organizationMember.create({ data: { organizationId: invite.organizationId, userId: user.id, role } });
+
+    // A mentor's unassigned courses become part of the organization when they join
+    // as its mentor. Courses already owned by another organization are untouched.
+    if (invite.role === "MENTOR") {
+      const transferred = await tx.course.updateMany({
+        where: { mentorId: user.id, organizationId: null },
+        data: { organizationId: invite.organizationId, visibility: "ORGANIZATION" },
+      });
+      if (transferred.count > 0) {
+        await tx.organizationAuditEvent.create({ data: {
+          organizationId: invite.organizationId,
+          actorId: user.id,
+          action: "courses.moved-to-organization",
+          summary: `${transferred.count} existing mentor course${transferred.count === 1 ? "" : "s"} added to the organization.`,
+          metadata: { userId: user.id, courseCount: transferred.count },
+        } });
+      }
+    }
     return { organizationId: invite.organizationId, role };
   });
 }

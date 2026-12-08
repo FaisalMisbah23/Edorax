@@ -59,7 +59,7 @@ async function activeReleaseModules(courses: ReleaseSource[]): Promise<Map<strin
 /** Published courses. Anonymous visitors (the landing page) get no enrollment state. */
 export async function listCatalog(userId: string | undefined): Promise<CatalogCourseSummary[]> {
   const courses = await prisma.course.findMany({
-    where: { status: "PUBLISHED" },
+    where: { status: "PUBLISHED", visibility: "PUBLIC" },
     orderBy: { title: "asc" },
     select: summarySelect,
   });
@@ -91,6 +91,8 @@ export async function getCatalogCourse(courseSlug: string, userId: string | unde
     select: {
       ...summarySelect,
       status: true,
+      visibility: true,
+      organizationId: true,
       modules: {
         where: { archivedAt: null },
         orderBy: { order: "asc" },
@@ -108,6 +110,10 @@ export async function getCatalogCourse(courseSlug: string, userId: string | unde
     },
   });
   if (!course || course.status !== "PUBLISHED") throw new NotFoundError("Course not found");
+  if (course.visibility === "ORGANIZATION") {
+    const member = userId && course.organizationId ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: course.organizationId, userId } }, select: { userId: true } }) : null;
+    if (!member) throw new NotFoundError("Course not found");
+  }
 
   const enrollment = userId
     ? await prisma.enrollment.findUnique({
@@ -115,7 +121,7 @@ export async function getCatalogCourse(courseSlug: string, userId: string | unde
         select: { lifecycle: true },
       })
     : null;
-  const { mentor, mentorId, _count, status: _status, familySlug: _family, variantFamily: _variants, activeReleaseId: _release, ...rest } = course;
+  const { mentor, mentorId, _count, status: _status, visibility: _visibility, organizationId: _organizationId, familySlug: _family, variantFamily: _variants, activeReleaseId: _release, ...rest } = course;
   const releaseModules = (await activeReleaseModules([course])).get(course.id);
   const modules = releaseModules
     ? releaseModules.map((module) => ({

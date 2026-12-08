@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import type { ClassCourseOptionsView, ClassGradebookView, TeachClassDetail } from "@/shared/api/classes";
-import { requireLearnSurface } from "@/server/auth/guards";
+import { requireVerifiedUser } from "@/server/auth/guards";
 import { ApiError } from "@/lib/api-client";
 import { serverApiFetch } from "@/lib/api-server";
 import { organizationHref } from "@/lib/organizations";
@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: "Class" };
 
 export default async function OrganizationClassPage({ params }: { params: Promise<{ organizationId: string; classId: string }> }) {
   const { organizationId, classId } = await params;
-  await requireLearnSurface();
+  await requireVerifiedUser();
   const back = organizationHref(organizationId);
   const id = encodeURIComponent(classId);
 

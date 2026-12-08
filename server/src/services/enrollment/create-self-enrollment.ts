@@ -3,6 +3,7 @@ import { assignmentForNewEnrollment } from "../courses/variant-assignment.js";
 import { lifecycleForSignedInEnrollment } from "./lifecycle.js";
 import { rankLearnerCoupons } from "../financials/coupon-priority.js";
 import { settleAssignment } from "../financials/settlement.js";
+import { priceForLearner } from "./course-price.js";
 import { ensureOwnCourseEnrollment, isCourseInstructor } from "./own-course.js";
 
 export class SelfEnrollmentError extends Error {
@@ -46,6 +47,10 @@ export async function createSelfEnrollment(
       currency: true,
       instructorPayoutPercent: true,
       mentorId: true,
+      organizationId: true,
+      visibility: true,
+      internalPricingType: true,
+      internalPriceCents: true,
     },
   });
   if (!course) throw new SelfEnrollmentError("COURSE_NOT_FOUND", "Course not found.");
@@ -58,8 +63,11 @@ export async function createSelfEnrollment(
     return { enrollmentId: row.id, courseSlug: course.slug, lifecycle: "ACTIVE", created: false, couponApplied: false, ownCourse: true };
   }
 
+  // Members of the owning organization may pay a different (internal) price than the public.
+  const price = await priceForLearner(db, course, input.userId);
+
   const couponCode = input.couponCode?.trim().toUpperCase();
-  const defaultLifecycle = lifecycleForSignedInEnrollment(course.pricingType);
+  const defaultLifecycle = lifecycleForSignedInEnrollment(price.pricingType);
 
   const result = await db.$transaction(async (tx) => {
     let lifecycle = defaultLifecycle;
@@ -84,8 +92,8 @@ export async function createSelfEnrollment(
     }
 
     let coupon: { id: string; percentOff: number; campaignId: string | null } | null = null;
-    if (couponCode || course.pricingType === "PAID") {
-      if (course.pricingType !== "PAID") throw new SelfEnrollmentError("COUPON_NOT_APPLICABLE", "Coupons are only available for paid courses.");
+    if (couponCode || price.pricingType === "PAID") {
+      if (price.pricingType !== "PAID") throw new SelfEnrollmentError("COUPON_NOT_APPLICABLE", "Coupons are only available for paid courses.");
       const offers = couponCode
         ? []
         : await tx.instructorCoupon.findMany({
@@ -124,10 +132,10 @@ export async function createSelfEnrollment(
     }
 
     const settlement = settleAssignment({
-      pricingType: course.pricingType,
+      pricingType: price.pricingType,
       channel: "direct",
       organizationListed: false,
-      originalAmountCents: course.priceCents,
+      originalAmountCents: price.priceCents,
       instructorPayoutPercent: coupon?.campaignId ? 50 : course.instructorPayoutPercent,
       learnerDiscountPercent: coupon?.percentOff,
       learnerCouponFunding: coupon ? (coupon.campaignId ? "admin_coupon" : "instructor_coupon") : undefined,

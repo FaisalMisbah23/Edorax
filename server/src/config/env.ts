@@ -46,6 +46,14 @@ const schema = z.object({
   AUTH_RESEND_KEY: optionalString,
 
   /**
+   * Edorax's own share of every paid sale, in whole percent. The seller (instructor, or the organization for
+   * its own courses) gets the rest. 30 leaves the seller 70%, the same split courses had before this setting.
+   * Platform campaigns keep their own fixed 50/50 split, and free or organization-funded seats pay nothing.
+   * Also the default Edorax fee kept back on refunds until an admin saves a refund policy.
+   */
+  PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(100).default(30),
+
+  /**
    * Sign in with Google. Both must be set to turn it on; the API boots without them and the
    * button stays hidden. In Google Cloud, add `${APP_URL}/api/v1/auth/google/callback` as an
    * authorized redirect URI of the OAuth client.

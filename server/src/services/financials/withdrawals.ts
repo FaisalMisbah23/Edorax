@@ -38,6 +38,8 @@ export type AdminWithdrawalRow = {
   instructorId: string;
   instructorName: string | null;
   instructorEmail: string;
+  /** Set when the money is an organization's earnings; the instructor fields are then the admin who asked. */
+  organizationName: string | null;
   amountCents: number;
   currency: string;
   status: InstructorWithdrawalStatus;
@@ -56,13 +58,28 @@ export type AdminWithdrawalRow = {
  * - availableBalanceCents: payments with instructorPayoutStatus = "PENDING" and no active withdrawal
  */
 export async function getInstructorWallet(instructorId: string): Promise<InstructorWalletSummary> {
+  return walletFor({ instructorId });
+}
+
+/** Earnings from an organization's own courses belong to the organization, not to the mentor who built them. */
+export async function getOrganizationWallet(organizationId: string): Promise<InstructorWalletSummary> {
+  return walletFor({ organizationId });
+}
+
+type WalletOwner = { instructorId: string; organizationId?: undefined } | { organizationId: string; instructorId?: undefined };
+
+const courseOwnerFilter = (owner: WalletOwner) => owner.organizationId ? { organizationId: owner.organizationId } : { mentorId: owner.instructorId, organizationId: null };
+
+async function walletFor(owner: WalletOwner): Promise<InstructorWalletSummary> {
   const [payments, withdrawals] = await Promise.all([
     prisma.payment.findMany({
       where: {
         status: "SUCCEEDED",
         instructorShareCents: { gt: 0 },
+        // A course moved into an organization keeps its earlier, already settled sales with the person who earned them.
+        ...(owner.organizationId ? { OR: [{ payoutWithdrawalId: null }, { payoutWithdrawal: { organizationId: owner.organizationId } }] } : {}),
         enrollment: {
-          course: { mentorId: instructorId },
+          course: courseOwnerFilter(owner),
         },
       },
       orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
@@ -80,7 +97,7 @@ export async function getInstructorWallet(instructorId: string): Promise<Instruc
       },
     }),
     prisma.instructorWithdrawal.findMany({
-      where: { instructorId },
+      where: owner.organizationId ? { organizationId: owner.organizationId } : { instructorId: owner.instructorId, organizationId: null },
       orderBy: { requestedAt: "desc" },
     }),
   ]);
@@ -145,10 +162,16 @@ export async function getInstructorWallet(instructorId: string): Promise<Instruc
  * Creates an InstructorWithdrawal request from all eligible payments for the instructor.
  * Locks the payments by setting payoutWithdrawalId to prevent double withdrawal.
  */
-export async function requestInstructorWithdrawal(
-  instructorId: string,
-  note: string
-) {
+export async function requestInstructorWithdrawal(instructorId: string, note: string) {
+  return requestWithdrawal({ instructorId }, instructorId, note);
+}
+
+/** An organization admin asks for the organization's course earnings. A platform admin pays it like any withdrawal. */
+export async function requestOrganizationWithdrawal(organizationId: string, requestedById: string, note: string) {
+  return requestWithdrawal({ organizationId }, requestedById, note);
+}
+
+async function requestWithdrawal(owner: WalletOwner, instructorId: string, note: string) {
   const cleanNote = note.trim();
   if (!cleanNote) throw new ConflictError("A withdrawal note or transfer destination is required.");
 
@@ -160,7 +183,7 @@ export async function requestInstructorWithdrawal(
         payoutWithdrawalId: null,
         instructorShareCents: { gt: 0 },
         enrollment: {
-          course: { mentorId: instructorId },
+          course: courseOwnerFilter(owner),
         },
       },
       select: { id: true, instructorShareCents: true },
@@ -180,6 +203,7 @@ export async function requestInstructorWithdrawal(
     const withdrawal = await tx.instructorWithdrawal.create({
       data: {
         instructorId,
+        organizationId: owner.organizationId ?? null,
         amountCents,
         currency: "USD",
         status: "REQUESTED",
@@ -219,6 +243,7 @@ export async function listAdminWithdrawals(status?: InstructorWithdrawalStatus):
       instructor: {
         select: { id: true, name: true, email: true },
       },
+      organization: { select: { name: true } },
     },
   });
 
@@ -227,6 +252,7 @@ export async function listAdminWithdrawals(status?: InstructorWithdrawalStatus):
     instructorId: w.instructorId,
     instructorName: w.instructor.name,
     instructorEmail: w.instructor.email,
+    organizationName: w.organization?.name ?? null,
     amountCents: w.amountCents,
     currency: w.currency,
     status: w.status,
@@ -246,7 +272,7 @@ export async function markWithdrawalPaid(withdrawalId: string, actor: AdminActor
   return prisma.$transaction(async (tx) => {
     const withdrawal = await tx.instructorWithdrawal.findUnique({
       where: { id: withdrawalId },
-      include: { instructor: { select: { email: true, name: true } } },
+      include: { instructor: { select: { email: true, name: true } }, organization: { select: { name: true } } },
     });
     if (!withdrawal) throw new NotFoundError("Withdrawal request not found.");
     if (withdrawal.status !== "REQUESTED") {
@@ -276,7 +302,7 @@ export async function markWithdrawalPaid(withdrawalId: string, actor: AdminActor
       action: ADMIN_AUDIT_ACTIONS.INSTRUCTOR_WITHDRAWAL_PAID,
       targetType: "InstructorWithdrawal",
       targetId: withdrawal.id,
-      summary: `Marked withdrawal ${withdrawal.id} of $${(withdrawal.amountCents / 100).toFixed(2)} as paid to ${withdrawal.instructor.name ?? withdrawal.instructor.email}.`,
+      summary: `Marked withdrawal ${withdrawal.id} of $${(withdrawal.amountCents / 100).toFixed(2)} as paid to ${withdrawal.organization?.name ?? withdrawal.instructor.name ?? withdrawal.instructor.email}.`,
     });
 
     return { paid: true };
