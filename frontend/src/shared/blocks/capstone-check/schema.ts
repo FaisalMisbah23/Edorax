@@ -45,7 +45,12 @@ const stop = z.boolean().optional();
 const AutomatedCheckSpecSchema = z.discriminatedUnion("check", [
   z.object({ check: z.literal("repo_public"), id: checkId.optional() }).strict(),
   z.object({ check: z.literal("ci_green"), id: checkId.optional(), stop }).strict(),
-  z.object({ check: z.literal("tag"), id: checkId.optional(), pattern: z.string().min(1).max(80), stop }).strict(),
+  /**
+   * A release tag matching `pattern`. By default (`gradeAt: tag`) the tag is the submission: the
+   * commit it points at is the one graded, and `ci_green` judges by the runs that tag started.
+   * `gradeAt: branch` grades the newest commit of the default branch and only asks that the tag exists.
+   */
+  z.object({ check: z.literal("tag"), id: checkId.optional(), pattern: z.string().min(1).max(80), gradeAt: z.enum(["tag", "branch"]).optional(), stop }).strict(),
   z.object({ check: z.literal("files"), id: checkId.optional(), paths: z.array(z.string().min(1).max(200)).min(1).max(30), stop }).strict(),
   /** Course-owned files (workflow, supplied tests) must be byte-identical to the template at a tag. */
   z.object({ check: z.literal("files_match"), id: checkId.optional(), paths: z.array(repoPath).min(1).max(20), against: z.string().regex(TEMPLATE_REF, "Use https://github.com/owner/repo@<tag or commit>"), stop }).strict(),
@@ -72,6 +77,13 @@ const CriterionSchema = z
     required: z.boolean().default(false),
     /** Automated check ids; the criterion scores 0 if any of them did not pass. */
     gate: z.array(checkId).max(6).default([]),
+    /**
+     * "checks": the automated checks in `gate` decide this criterion on their own. Full marks when
+     * every one passed, 0 otherwise, and the model is not asked. Use it for a criterion such as
+     * "the capstone checks pass on the tag", which the model cannot see better than the checks can.
+     * Default "model": the model proposes a level and the gate can only lower it.
+     */
+    scoredBy: z.enum(["model", "checks"]).default("model"),
     /** What the grader should look for, in one or two sentences. */
     lookFor: z.string().trim().min(1).max(1200),
     /** Score levels: "0" is required, the highest key is full marks. */
@@ -87,6 +99,9 @@ const CriterionSchema = z
     if (max < 1) ctx.addIssue({ code: "custom", path: ["levels"], message: "Describe at least one level above 0" });
     if (criterion.passLevel !== undefined && criterion.passLevel > max) {
       ctx.addIssue({ code: "custom", path: ["passLevel"], message: "passLevel is above the highest level" });
+    }
+    if (criterion.scoredBy === "checks" && criterion.gate.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["scoredBy"], message: "scoredBy: checks needs the gate checks that decide it" });
     }
   });
 

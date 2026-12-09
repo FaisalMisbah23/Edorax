@@ -20,6 +20,7 @@ import type { PlatformCertificateSettings } from "../../shared/lib/certificates.
 import type { SessionUser } from "../../types/auth.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "../../utils/errors.js";
 import { requireCourseById } from "../teach/access.js";
+import { CapstoneCheckConfigSchema } from "../../shared/blocks/capstone-check/schema.js";
 import { readModuleVersionChoices, releaseForEnrollment, unchosenVersionChapterIds } from "../courses/releases.js";
 import { newCertificateCode } from "./code.js";
 import { notifyCertificateIssued } from "../notifications/events.js";
@@ -114,24 +115,46 @@ export async function certificateEligibility(
   const capstones = await prisma.block.findMany({
     where: { type: "CAPSTONE_CHECK", archivedAt: null, chapter: { courseId: enrollment.courseId, archivedAt: null },
       ...(skipped.length ? { chapterId: { notIn: skipped } } : {}) },
-    select: { id: true, chapter: { select: { title: true } } },
+    select: { id: true, config: true, chapter: { select: { title: true } } },
     orderBy: [{ chapter: { order: "asc" } }, { order: "asc" }],
   });
-  const evidence: CertificateEvidence[] = [];
+  // One requirement per rubric pack. A course republish gives a capstone new blocks while the
+  // learner's checks stay on the block they were made on, so a check counts for every block of
+  // the same pack in this course. Matching by block id alone sent learners who had passed back
+  // to check again after a republish.
+  const requirements = new Map<string, { blockId: string; pack: string | null; title: string }>();
   for (const block of capstones) {
+    const parsed = CapstoneCheckConfigSchema.safeParse(block.config);
+    const pack = parsed.success ? parsed.data.rubric.pack : null;
+    const key = pack ?? `block:${block.id}`;
+    if (!requirements.has(key)) requirements.set(key, { blockId: block.id, pack, title: block.chapter.title });
+  }
+  const evidence: CertificateEvidence[] = [];
+  for (const requirement of requirements.values()) {
     const passed = enrollment.userId
       ? await prisma.capstoneCheck.findFirst({
-          where: { blockId: block.id, userId: enrollment.userId, status: "DONE", completed: true },
-          orderBy: { createdAt: "desc" },
+          where: {
+            userId: enrollment.userId,
+            status: "DONE",
+            ...(requirement.pack
+              ? { packId: requirement.pack, block: { chapter: { courseId: enrollment.courseId } } }
+              : { blockId: requirement.blockId }),
+            // Passed by the AI check, or approved by a mentor who reviewed it by hand. The mentor is
+            // the last word: when the checker gets one wrong, an approval must not leave the
+            // learner without the certificate.
+            OR: [{ completed: true }, { response: { status: "REVIEWED" } }],
+          },
+          // A passing AI check is the better evidence, so it wins over an approved one below the mark.
+          orderBy: [{ completed: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
           select: { repoUrl: true, liveUrl: true, commitSha: true, percent: true },
         })
       : null;
     if (!passed) {
-      missing.push(`Pass the AI capstone check in "${block.chapter.title}".`);
+      missing.push(`Pass the AI capstone check in "${requirement.title}".`);
       continue;
     }
     evidence.push({
-      chapterTitle: block.chapter.title,
+      chapterTitle: requirement.title,
       repoUrl: passed.repoUrl,
       liveUrl: passed.liveUrl,
       commitSha: passed.commitSha,

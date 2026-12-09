@@ -21,6 +21,8 @@ import { loadAiKeyForUse } from "../ai/credentials.js";
 import { AiError, type AiProviderName } from "../ai/openrouter.js";
 import { CapstoneCheckConfigSchema } from "../../shared/blocks/capstone-check/schema.js";
 import { toMentorView } from "../capstone/service.js";
+import { issueCertificateAutomatically } from "../certificates/service.js";
+import { logger } from "../../utils/logger.js";
 
 // Mentor review of human-graded submissions (docs/05-review-queue.mdx).
 // Completion tracks submission and review tracks quality, so a needs-revision
@@ -364,6 +366,13 @@ export async function submitReview(user: SessionUser, responseId: string, input:
   });
 
   await dispatchNotification(() => notifyMenteeReviewFeedback({ responseId: response.id, verdict: input.verdict, feedbackPreview: input.feedback }));
+  // An approved capstone counts towards the certificate even when the AI check scored it below
+  // the pass mark, so issue it now if this was the last thing missing.
+  if (input.verdict === "APPROVED" && response.block.type === "CAPSTONE_CHECK") {
+    await issueCertificateAutomatically(response.enrollmentId).catch((error) =>
+      logger.warn({ err: error, enrollmentId: response.enrollmentId }, "certificate issue after a capstone approval failed")
+    );
+  }
 }
 
 /** Advisory AI draft for an open-question answer; the mentor edits and submits it. */
