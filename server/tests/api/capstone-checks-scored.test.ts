@@ -197,3 +197,34 @@ describe("a mentor's approval", () => {
     expect(await prisma.certificate.count({ where: { enrollmentId: fx.enrollment.id } })).toBe(0);
   });
 });
+
+describe("a course republish", () => {
+  it("still counts a passing check made on the capstone's block in the earlier release", async () => {
+    // A republish gives the capstone a new block and copies the learner's answers to it, but the
+    // capstone checks stay on the old block. Level 1 learners who passed capstones 1 and 2 before the
+    // November republish were shown them as missing.
+    await prisma.certificate.deleteMany({ where: { courseId: fx.course.id } });
+    await prisma.review.deleteMany({ where: { response: { blockId } } });
+    await prisma.response.deleteMany({ where: { blockId } });
+    await prisma.capstoneCheck.deleteMany({ where: { blockId } });
+    headSha = "releasesha";
+    const passing = await startCapstoneCheck({ blockId, user: await learnerUser(), body }, { source, fetchPage, grader: graderScoring({ "proposal-links": 2, readme: 2, tests: 2 }), inline: true });
+    expect(passing.report).toMatchObject({ completed: true });
+
+    // The new release's block for the same pack, in another chapter, with no checks on it. The old
+    // block stays where it is, as an earlier release keeps it.
+    const newBlock = await prisma.block.create({
+      data: { id: `blk-capstone-new-${fx.tag}`, chapterId: fx.chapterB.id, type: "CAPSTONE_CHECK", order: 20, required: true, config: { title: "Capstone 4", pack: "capstone/capstone-4.yaml", rubric } },
+    });
+    try {
+      await prisma.block.update({ where: { id: blockId }, data: { archivedAt: new Date() } });
+      await prisma.enrollment.update({ where: { id: fx.enrollment.id }, data: { completedAt: new Date(), percentComplete: 100 } });
+      const after = await authed(request(app).get(`/api/v1/courses/${fx.course.slug}/certificate`));
+      expect(after.body.data.eligibility).toEqual({ offered: true, eligible: true, missing: [] });
+      expect(after.body.data.certificate.evidence).toHaveLength(1);
+    } finally {
+      await prisma.block.update({ where: { id: blockId }, data: { archivedAt: null } });
+      await prisma.block.delete({ where: { id: newBlock.id } });
+    }
+  });
+});
