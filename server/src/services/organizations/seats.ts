@@ -15,6 +15,16 @@ async function occupiedSeats(organizationId: string, courseId: string, db: Pick<
   return new Set([...direct.map((row) => row.userId!), ...classUsers.map((row) => row.userId)]).size;
 }
 
+/**
+ * Locks the seat pool row until the transaction ends and returns the seat count read under that lock.
+ * Reading the count before the transaction and writing it back would overwrite a seat purchase that
+ * landed in between, so the count must come from this read. Returns null when no pool exists.
+ */
+async function lockSeatPool(tx: Prisma.TransactionClient, organizationId: string, courseId: string): Promise<number | null> {
+  const rows = await tx.$queryRaw<{ seats: number }[]>`SELECT "seats" FROM "OrganizationSeatPool" WHERE "organizationId" = ${organizationId} AND "courseId" = ${courseId} FOR UPDATE`;
+  return rows[0]?.seats ?? null;
+}
+
 async function requireAssignable(courseId: string) {
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { organizationId: true, orgAssignable: true } });
   if (course && !course.organizationId && !course.orgAssignable) throw new UnprocessableError("The platform has turned off seat assignment for this course.", "COURSE_NOT_ASSIGNABLE");
@@ -23,18 +33,15 @@ async function requireAssignable(courseId: string) {
 export async function assignMemberSeat(user: SessionUser, organizationId: string, courseId: string, userId: string) {
   await requireOrganizationAdmin(user, organizationId);
   await requireAssignable(courseId);
-  const [member, pool] = await Promise.all([
-    prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId } }, select: { userId: true } }),
-    prisma.organizationSeatPool.findUnique({ where: { organizationId_courseId: { organizationId, courseId } } }),
-  ]);
+  const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId, userId } }, select: { userId: true } });
   if (!member) throw new NotFoundError("That person is not in this organization.");
-  if (!pool) throw new NotFoundError("No seats have been purchased for this course.");
   const assignment = await prisma.$transaction(async (tx) => {
-    // Lock the pool row so concurrent assignments cannot both consume the same last seat.
-    await tx.organizationSeatPool.update({ where: { organizationId_courseId: { organizationId, courseId } }, data: { seats: pool.seats } });
+    // The locked read stops concurrent assignments from both taking the same last seat.
+    const seats = await lockSeatPool(tx, organizationId, courseId);
+    if (seats === null) throw new NotFoundError("No seats have been purchased for this course.");
     const exists = await tx.organizationSeatAssignment.findFirst({ where: { organizationId, courseId, userId } });
     if (exists) return exists;
-    if (await occupiedSeats(organizationId, courseId, tx) >= pool.seats) throw new ConflictError("No seats remain for this course.", "ORGANIZATION_SEATS_EXHAUSTED");
+    if (await occupiedSeats(organizationId, courseId, tx) >= seats) throw new ConflictError("No seats remain for this course.", "ORGANIZATION_SEATS_EXHAUSTED");
     return tx.organizationSeatAssignment.create({ data: { organizationId, courseId, userId, assignedById: user.id } });
   });
   await recordOrganizationEvent({ organizationId, actorId: user.id, action: "seat.assigned", summary: `Assigned a course seat to member ${userId}.`, metadata: { courseId, userId } });
@@ -44,19 +51,16 @@ export async function assignMemberSeat(user: SessionUser, organizationId: string
 export async function assignClassSeat(user: SessionUser, organizationId: string, courseId: string, classId: string) {
   await requireOrganizationAdmin(user, organizationId);
   await requireAssignable(courseId);
-  const [classroom, pool] = await Promise.all([
-    prisma.teachingClass.findFirst({ where: { id: classId, organizationId }, select: { id: true, courses: { where: { courseId }, select: { courseId: true } } } }),
-    prisma.organizationSeatPool.findUnique({ where: { organizationId_courseId: { organizationId, courseId } } }),
-  ]);
+  const classroom = await prisma.teachingClass.findFirst({ where: { id: classId, organizationId }, select: { id: true, courses: { where: { courseId }, select: { courseId: true } } } });
   if (!classroom) throw new NotFoundError("Class not found in this organization.");
   if (!classroom.courses.length) throw new UnprocessableError("Add this course to the class before assigning seats.");
-  if (!pool) throw new NotFoundError("No seats have been purchased for this course.");
   const assignment = await prisma.$transaction(async (tx) => {
-    await tx.organizationSeatPool.update({ where: { organizationId_courseId: { organizationId, courseId } }, data: { seats: pool.seats } });
+    const seats = await lockSeatPool(tx, organizationId, courseId);
+    if (seats === null) throw new NotFoundError("No seats have been purchased for this course.");
     const exists = await tx.organizationSeatAssignment.findFirst({ where: { organizationId, courseId, classId } });
     if (exists) return exists;
     const members = await tx.teachingClassMember.count({ where: { classId } });
-    if (await occupiedSeats(organizationId, courseId, tx) + members > pool.seats) throw new ConflictError("There are not enough remaining seats for this class roster.", "ORGANIZATION_SEATS_EXHAUSTED");
+    if (await occupiedSeats(organizationId, courseId, tx) + members > seats) throw new ConflictError("There are not enough remaining seats for this class roster.", "ORGANIZATION_SEATS_EXHAUSTED");
     return tx.organizationSeatAssignment.create({ data: { organizationId, courseId, classId, assignedById: user.id } });
   });
   await recordOrganizationEvent({ organizationId, actorId: user.id, action: "seat.assigned", summary: `Assigned course seats to class ${classId}.`, metadata: { courseId, classId } });
@@ -67,11 +71,14 @@ export async function assignClassSeat(user: SessionUser, organizationId: string,
 export async function reserveClassMemberSeats(userId: string, classId: string) {
   const templates = await prisma.organizationSeatAssignment.findMany({ where: { classId }, select: { organizationId: true, courseId: true, assignedById: true } });
   for (const template of templates) {
-    const pool = await prisma.organizationSeatPool.findUnique({ where: { organizationId_courseId: { organizationId: template.organizationId, courseId: template.courseId } }, select: { seats: true } });
-    if (!pool || await occupiedSeats(template.organizationId, template.courseId) > pool.seats) continue;
-    await prisma.organizationSeatAssignment.upsert({
-      where: { organizationId_courseId_userId: { organizationId: template.organizationId, courseId: template.courseId, userId } },
-      create: { ...template, userId }, update: {},
+    // Same lock as the manual assignment, so two joins cannot take the last seat together.
+    await prisma.$transaction(async (tx) => {
+      const seats = await lockSeatPool(tx, template.organizationId, template.courseId);
+      if (seats === null) return;
+      const already = await tx.organizationSeatAssignment.findFirst({ where: { organizationId: template.organizationId, courseId: template.courseId, userId }, select: { id: true } });
+      if (already) return;
+      if (await occupiedSeats(template.organizationId, template.courseId, tx) >= seats) return;
+      await tx.organizationSeatAssignment.create({ data: { ...template, userId } });
     });
   }
 }

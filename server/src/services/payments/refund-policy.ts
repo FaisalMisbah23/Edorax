@@ -5,7 +5,6 @@
 // all call getRefundPolicy() so they always read the same live values.
 
 import { prisma } from "../../db/prisma.js";
-import { env } from "../../config/env.js";
 
 // ─── Policy type & defaults ───────────────────────────────────────────────────
 
@@ -24,7 +23,7 @@ export const DEFAULT_REFUND_POLICY: RefundPolicy = {
   fixedFeeCents: 50,
   internationalFeeBps: 150,
   polarFeeBps: 500,
-  edoraxFeeBps: env.PLATFORM_FEE_PERCENT * 100,
+  edoraxFeeBps: 0,
 };
 
 // Storage key used in the key-value settings table.

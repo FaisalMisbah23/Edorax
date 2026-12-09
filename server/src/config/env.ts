@@ -51,7 +51,7 @@ const schema = z.object({
    * Platform campaigns keep their own fixed 50/50 split, and free or organization-funded seats pay nothing.
    * Also the default Edorax fee kept back on refunds until an admin saves a refund policy.
    */
-  PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(100).default(30),
+  PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(100).default(40),
 
   /**
    * Sign in with Google. Both must be set to turn it on; the API boots without them and the
