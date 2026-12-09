@@ -209,7 +209,11 @@ export async function runAutomatedChecks(
         );
       }
     } else if (spec.check === "files") {
-      const missing = spec.paths.filter((pattern) => !facts!.tree.some((entry) => globToRegExp(pattern).test(entry.path)));
+      // A path ending in "/" names a folder: it is there when any file sits inside it. The tree lists
+      // files only, so "predictions/" as a glob matched nothing and failed for every learner.
+      const present = (pattern: string) =>
+        pattern.endsWith("/") ? facts!.tree.some((entry) => entry.path.startsWith(pattern)) : facts!.tree.some((entry) => globToRegExp(pattern).test(entry.path));
+      const missing = spec.paths.filter((pattern) => !present(pattern));
       if (missing.length === 0) set(spec, "pass", "All the required files are in the repo.");
       else set(spec, "fail", `Missing from the repo: ${missing.join(", ")}.`);
     } else if (spec.check === "files_match") {

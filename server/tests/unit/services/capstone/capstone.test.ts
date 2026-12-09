@@ -379,6 +379,17 @@ describe("automated checks", () => {
     });
   });
 
+  it("treats a files path ending in / as a folder that holds at least one file", async () => {
+    // Level 3 lists predictions/ and the check failed for everyone: the tree lists files, not folders.
+    const pack: RubricPack = { ...samplePack(), automated: [{ check: "repo_public" }, { check: "files", paths: ["predictions/", "REPORT.md"] }] };
+    const withFolder = fakeSource({ tree: async () => ({ entries: [{ path: "predictions/lab-1.md", size: 5 }, { path: "REPORT.md", size: 5 }], truncated: false }) });
+    const run = await runAutomatedChecks(pack, { ref, liveUrl: null }, { source: withFolder, fetchPage: page("") });
+    expect(run.results.find((r) => r.id === "files")).toMatchObject({ status: "pass" });
+    const without = fakeSource({ tree: async () => ({ entries: [{ path: "predictions.md", size: 5 }, { path: "REPORT.md", size: 5 }], truncated: false }) });
+    const missing = await runAutomatedChecks(pack, { ref, liveUrl: null }, { source: without, fetchPage: page("") });
+    expect(missing.results.find((r) => r.id === "files")!.message).toBe("Missing from the repo: predictions/.");
+  });
+
   it("matches tags and paths with globs", () => {
     expect(globToRegExp("v1.*").test("v1.2.0")).toBe(true);
     expect(globToRegExp("v1.*").test("v2.0.0")).toBe(false);
