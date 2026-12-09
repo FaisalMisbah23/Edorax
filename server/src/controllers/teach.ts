@@ -16,6 +16,7 @@ import * as feedback from "../services/teach/feedback.js";
 import * as aiGrading from "../services/teach/ai-grading.js";
 import * as helpReplyDraft from "../services/teach/ai/help-reply-draft.js";
 import * as courseTeam from "../services/teach/course-team.js";
+import * as courseTransfer from "../services/teach/course-transfer.js";
 import * as announcements from "../services/teach/announcements.js";
 import type {
   ChapterSettingsBody,
@@ -28,6 +29,8 @@ import type {
   MoveDirection,
   SubmitReviewBody,
   courseInstructorInviteBody,
+  courseTransferOrganizationBody,
+  courseTransferEmailBody,
   CreateInstructorCouponBody,
 } from "../validations/teach.js";
 
@@ -414,4 +417,26 @@ export async function participateCampaign(req: Request, res: Response) {
   const { setInstructorCampaignParticipation } = await import("../services/teach/campaigns.js");
   const { courseIds } = req.body as { courseIds: string[] };
   ok(res, await setInstructorCampaignParticipation(req.user!, param(req, "campaignId"), courseIds));
+}
+
+export async function getCourseTransferOptions(req: Request, res: Response) {
+  ok(res, await courseTransfer.loadCourseTransferOptions(req.user!, param(req, "courseId")));
+}
+
+export async function transferCourseToOrganization(req: Request, res: Response) {
+  await courseTransfer.transferCourseToOrganization(req.user!, param(req, "courseId"), (req.body as typeof courseTransferOrganizationBody._output).organizationId);
+  noContent(res);
+}
+
+export async function inviteCourseTransfer(req: Request, res: Response) {
+  created(res, await courseTransfer.inviteCourseTransfer(req.user!, param(req, "courseId"), (req.body as typeof courseTransferEmailBody._output).email));
+}
+
+export async function revokeCourseTransfer(req: Request, res: Response) {
+  await courseTransfer.revokeCourseTransfer(req.user!, param(req, "courseId"), param(req, "transferId"));
+  noContent(res);
+}
+
+export async function acceptCourseTransfer(req: Request, res: Response) {
+  ok(res, await courseTransfer.acceptCourseTransfer(req.user!, param(req, "token")));
 }

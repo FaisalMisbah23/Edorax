@@ -40,7 +40,7 @@ export default async function OrganizationInvitePage({ params }: { params: Promi
   const user = await getSessionUser();
   const here = `/org-invite/${encodeURIComponent(token)}`;
   const name = preview.organization.name;
-  const title = preview.role === "TEACHER" ? `You are invited to teach at ${name}` : `You are invited to help run ${name} as an admin`;
+  const title = preview.role === "MENTOR" ? `You are invited to teach at ${name}` : `You are invited to help run ${name} as an admin`;
 
   return (
     <InviteShell title={title}>

@@ -57,6 +57,7 @@ export type MentorSidebarCourse = {
   slug: string;
   title: string;
   status: string;
+  organizationOwned?: boolean;
   chapterCount: number;
   learnerCount: number;
   pendingReviews: number;
@@ -112,6 +113,9 @@ export function MentorWorkspaceSidebar({
   );
   const courseBase = selectedCourse ? `/courses/${selectedCourse.slug}` : null;
 
+  // Pricing, discounts and earnings of an organization's course belong to its organization. An instructor who only teaches
+  // organization courses has no wallet or campaigns of their own, so those entries are not shown.
+  const ownsCourses = courses.length === 0 || courses.some((course) => !course.organizationOwned);
   const workspaceItems: NavItem[] = [
     {
       label: "Dashboard",
@@ -126,24 +130,28 @@ export function MentorWorkspaceSidebar({
       active: pathname === "/courses",
       count: courses.length,
     },
+    ...(ownsCourses ? [
     {
       label: "Wallet & Payouts",
       href: "/wallet",
       icon: Wallet,
       active: pathname.startsWith("/wallet"),
-    },
+    }
+    ] : []),
     {
       label: "Audiobooks",
       href: "/workspace/audiobooks",
       icon: Headphones,
       active: pathname.startsWith("/workspace/audiobooks"),
     },
+    ...(ownsCourses ? [
     {
       label: "Campaigns",
       href: "/campaigns",
       icon: Sparkles,
       active: pathname.startsWith("/campaigns"),
-    },
+    }
+    ] : []),
   ];
   const courseItems: NavItem[] = [
     {

@@ -68,7 +68,7 @@ describe("/api/v1/admin access", () => {
 
 describe("organizations", () => {
   it("creates a tenant with a one-time credential and a unique slug", async () => {
-    const res = await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: `Org ${fx.tag}` });
+    const res = await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: `Org ${fx.tag}`, mentorEmail: fx.learner.email });
     expect(res.status).toBe(201);
     createdOrgId = res.body.data.organization.id;
     expect(res.body.data.organization.slug).toBe(`org-${fx.tag}`);
@@ -76,7 +76,7 @@ describe("organizations", () => {
     expect(res.body.data.credential.secret.length).toBeGreaterThan(20);
 
     // A requested slug that is already taken gets a numeric suffix.
-    const duplicate = await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: "Duplicate", slug: org.organization.slug });
+    const duplicate = await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: "Duplicate", slug: org.organization.slug, mentorEmail: fx.learner.email });
     expect(duplicate.status).toBe(201);
     duplicateOrgId = duplicate.body.data.organization.id;
     expect(duplicate.body.data.organization.slug).toBe(`${org.organization.slug}-2`);
@@ -85,7 +85,17 @@ describe("organizations", () => {
     const row = list.body.data.organizations.find((o: { id: string }) => o.id === createdOrgId);
     expect(row).toMatchObject({ accessKey: res.body.data.credential.accessKey, allocationCount: 0, enrollmentCount: 0 });
 
-    expect((await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: "x" })).status).toBe(400);
+    // The first mentor is the person who runs the organization, so an account for them must exist.
+    const member = await prisma.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId: createdOrgId, userId: fx.learner.id } },
+    });
+    expect(member?.role).toBe("MENTOR");
+
+    expect((await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: "x", mentorEmail: fx.learner.email })).status).toBe(400);
+    expect((await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: `No mentor ${fx.tag}` })).status).toBe(400);
+    const unknown = await request(app).post("/api/v1/admin/organizations").set(admin()).send({ name: `Ghost ${fx.tag}`, mentorEmail: `nobody-${fx.tag}@test.local` });
+    expect(unknown.status).toBe(422);
+    expect(unknown.body.code).toBe("ORGANIZATION_MENTOR_NOT_FOUND");
   });
 
   it("rotates credentials, deactivating the previous pair", async () => {

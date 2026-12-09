@@ -6,6 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { AdminQueryForm } from "@/components/admin/admin-query-form";
 import { buildPagedQuery } from "@/components/admin/admin-list-controls";
+import { Badge } from "@/components/ui/badge";
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -90,10 +91,11 @@ export default async function AdminOrganizationsPage({
             }
           />
         ) : (
-          <AdminTable minWidth="640px">
+          <AdminTable minWidth="800px">
             <AdminTableHead>
               <tr>
                 <AdminTableHeaderCell>Name</AdminTableHeaderCell>
+                <AdminTableHeaderCell>Type</AdminTableHeaderCell>
                 <AdminTableHeaderCell>Slug</AdminTableHeaderCell>
                 <AdminTableHeaderCell>Access key</AdminTableHeaderCell>
                 <AdminTableHeaderCell align="right">Allocations</AdminTableHeaderCell>
@@ -111,6 +113,7 @@ export default async function AdminOrganizationsPage({
                       {org.name}
                     </Link>
                   </AdminTableCell>
+                  <AdminTableCell><Badge variant="outline">{org.type === "COMPANY" ? "Company" : "Education"}</Badge></AdminTableCell>
                   <AdminTableCell>
                     <span className="font-mono text-xs text-muted-foreground">{org.slug}</span>
                   </AdminTableCell>

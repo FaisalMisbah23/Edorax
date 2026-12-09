@@ -58,7 +58,8 @@ export function CourseSettingsTabs({
     { id: "details", label: "Details", unsaved: dirty.details },
     { id: "learning", label: "Learning", unsaved: dirty.learning },
     ...(course.aiGrading ? [{ id: "ai" as const, label: "AI grading" }] : []),
-    { id: "pricing", label: "Pricing", unsaved: dirty.pricing },
+    // Organization courses are priced by the organization, so instructors who are not its admins get no Pricing tab.
+    ...(course.pricingManagedByOrganization ? [] : [{ id: "pricing" as const, label: "Pricing", unsaved: dirty.pricing }]),
     { id: "certificate", label: "Certificate" },
     { id: "integrity", label: "Quiz camera" },
     { id: "team", label: "Team" },

@@ -24,6 +24,10 @@ import {
   campaignIdParams,
   chapterDraftBody,
   courseInstructorInviteBody,
+  courseTransferOrganizationBody,
+  courseTransferEmailBody,
+  courseTransferParams,
+  courseTransferTokenParams,
   courseInstructorInviteParams,
   courseInstructorMemberParams,
   courseInstructorPendingInviteParams,
@@ -138,6 +142,11 @@ router.post("/courses/:courseId/announcements/test", validate({ params: courseId
 router.post("/courses/:courseId/announcements", validate({ params: courseIdParams, body: announcementSendBody }), teach.sendAnnouncement);
 router.post("/courses/:courseId/media/:purpose", raw({ type: "image/*", limit: "8mb" }), media.upload);
 router.post("/courses/:courseId/instructor-invites", validate({ params: courseIdParams, body: courseInstructorInviteBody }), teach.inviteCourseInstructor);
+router.get("/courses/:courseId/transfer", validateParams(courseIdParams), teach.getCourseTransferOptions);
+router.post("/courses/:courseId/transfer/organization", validate({ params: courseIdParams, body: courseTransferOrganizationBody }), teach.transferCourseToOrganization);
+router.post("/courses/:courseId/transfer/email", validate({ params: courseIdParams, body: courseTransferEmailBody }), teach.inviteCourseTransfer);
+router.delete("/courses/:courseId/transfer/:transferId", validateParams(courseTransferParams), teach.revokeCourseTransfer);
+router.post("/course-transfers/:token/accept", validateParams(courseTransferTokenParams), teach.acceptCourseTransfer);
 router.post("/instructor-invites/:token/accept", validateParams(courseInstructorInviteParams), teach.acceptCourseInstructorInvite);
 router.delete("/courses/:courseId/instructors/:userId", validateParams(courseInstructorMemberParams), teach.removeCourseInstructor);
 router.delete("/courses/:courseId/instructor-invites/:inviteId", validateParams(courseInstructorPendingInviteParams), teach.revokeCourseInstructorInvite);

@@ -20,6 +20,8 @@ vi.mock("@polar-sh/sdk/2026-10", () => {
 
 vi.mock("../../../../src/config/env.js", () => ({
   env: { POLAR_WEBHOOK_SECRET: "whsec_test" },
+  isProduction: false,
+  isTest: true,
 }));
 
 vi.mock("../../../../src/services/payments/fulfill-polar-order.js", () => ({ fulfillPolarOrderPaid }));
