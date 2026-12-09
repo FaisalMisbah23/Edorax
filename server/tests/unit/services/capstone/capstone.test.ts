@@ -352,7 +352,9 @@ describe("automated checks", () => {
     it("says what to do when the tag started no run", async () => {
       const ci = runsOn([{ branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" }]);
       const run = await runAutomatedChecks(tagPack, { ref, liveUrl: null }, { source: fakeSource({ tags: async () => [{ name: "capstone-4", sha: "abc123" }], ci }), fetchPage: page("") });
-      expect(run.results.find((r) => r.id === "ci_green")!.message).toContain("git push -f origin capstone-4");
+      const message = run.results.find((r) => r.id === "ci_green")!.message;
+      expect(message).toContain('git tag -a -f capstone-4 -m "capstone-4" abc123');
+      expect(message).toContain("git push -f origin capstone-4");
       expect(run.stopped).toBe(true);
     });
 

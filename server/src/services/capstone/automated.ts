@@ -183,7 +183,13 @@ export async function runAutomatedChecks(
       else if (ci.state === "pending") set(spec, "pending", `GitHub Actions is still running on ${where} (${ci.running.join(", ")}). Check again when it finishes.`);
       else if (ci.state === "failure") set(spec, "fail", `GitHub Actions failed on ${where}: ${ci.failed.join(", ")}. Fix the build and tests, push, then check again.`);
       else if (tag) {
-        set(spec, "fail", `No GitHub Actions run was started by the ${tag.name} tag yet. If none appears in the Actions tab within a minute, push the tag again with git push -f origin ${tag.name}, then check again.`);
+        // Pushing the same tag again starts nothing, so the steps make a new tag on the same commit.
+        set(
+          spec,
+          "fail",
+          `No GitHub Actions run was started by the ${tag.name} tag on commit ${short(tag.sha)}. If none appears in the Actions tab within a minute, ` +
+            `make the tag again on that commit and push it: git tag -a -f ${tag.name} -m "${tag.name}" ${short(tag.sha)}, then git push -f origin ${tag.name}. Wait for the run to go green, then check again.`
+        );
       } else set(spec, "fail", "No GitHub Actions run was found for the latest commit. Add the CI workflow from the template and push.");
     } else if (spec.check === "tag") {
       const found = spec === submitSpec ? facts.releaseTag : tagMatches(await repoTags(facts.ref), spec.pattern, facts.headSha);
