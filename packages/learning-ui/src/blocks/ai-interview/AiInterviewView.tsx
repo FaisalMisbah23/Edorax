@@ -1,4 +1,4 @@
-import { Bot, KeyRound, Loader2, MessageSquareText, RotateCcw, Send, User } from "lucide-react";
+import { Bot, KeyRound, Loader2, MessageSquareText, RotateCcw, Send, Square, User, Volume2, VolumeX } from "lucide-react";
 import { Button, buttonVariants } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/textarea";
 import { AnswerTextareaWithMic } from "../../components/learn/answer-textarea-with-mic";
@@ -45,6 +45,11 @@ export type AiInterviewViewProps = {
   onStartOver: () => void;
   /** Leave the finished interview and show the start screen again. */
   onPracticeAgain: () => void;
+  /** Optional voice readout controls for spoken mock interviews. */
+  voiceMode?: boolean;
+  voiceSpeaking?: boolean;
+  onToggleVoiceMode?: () => void;
+  onStopSpeaking?: () => void;
 };
 
 function Shell({ config, children }: { config: SanitizedAiInterviewConfig; children: React.ReactNode }) {
@@ -246,13 +251,41 @@ export function AiInterviewView(props: AiInterviewViewProps) {
     const finishing = busy === "finishing";
     return (
       <Shell config={config}>
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <span aria-live="polite" data-testid="turn-counter">
             {turnCounter(session)}
           </span>
-          <button type="button" className="underline-offset-4 hover:underline disabled:opacity-50" onClick={props.onStartOver} disabled={busy !== null}>
-            Start over
-          </button>
+          <div className="flex items-center gap-3">
+            {props.onToggleVoiceMode ? (
+              <button
+                type="button"
+                onClick={props.onToggleVoiceMode}
+                aria-pressed={Boolean(props.voiceMode)}
+                className={cn(
+                  "inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors",
+                  props.voiceMode
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-foreground hover:bg-muted"
+                )}
+              >
+                {props.voiceMode ? <Volume2 className="size-3.5" aria-hidden /> : <VolumeX className="size-3.5" aria-hidden />}
+                {props.voiceMode ? "Voice mode on" : "Voice mode"}
+              </button>
+            ) : null}
+            {props.voiceSpeaking && props.onStopSpeaking ? (
+              <button
+                type="button"
+                onClick={props.onStopSpeaking}
+                className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-semibold text-foreground hover:bg-muted"
+              >
+                <Square className="size-3" aria-hidden />
+                Stop audio
+              </button>
+            ) : null}
+            <button type="button" className="underline-offset-4 hover:underline disabled:opacity-50" onClick={props.onStartOver} disabled={busy !== null}>
+              Start over
+            </button>
+          </div>
         </div>
         <Transcript session={session} pending={thinking} />
         {session.limitReached ? (

@@ -84,10 +84,10 @@ export const LEARN_AREAS: readonly LearnArea[] = [
     name: "On-call tutors",
     short: "Tutors",
     href: "/voice",
-    status: "coming-soon",
-    tagline: "Call, start talking, and ask about anything that feels hard.",
+    status: "live",
+    tagline: "Call, start talking, and practice across five voice modes.",
     summary:
-      "A tutor for every topic, one call away. Say what you already know and start talking. Ask about anything that feels hard, as many times as you need; it explains in plain words and keeps track of where you are in the topic.",
+      "A voice partner for learning new topics, running realistic scenarios, mock interviews, exercise walkthroughs, and recall drills. Talk out loud or type whenever you prefer.",
     matches: ["/voice"],
   },
 ];
