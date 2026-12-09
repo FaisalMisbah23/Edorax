@@ -163,6 +163,19 @@ describe("sessions and live calls", () => {
     expect(third.body.message).toMatch(/started a lot of voice sessions/);
   });
 
+  it("keeps every session to 7 minutes, whatever the client or the mode asks for", async () => {
+    const seconds = async (extra: Record<string, unknown>) => {
+      const res = await start(extra);
+      expect(res.status).toBe(201);
+      const row = await prisma.voiceSession.findUniqueOrThrow({ where: { id: res.body.data.session.id as string } });
+      return row.maxDurationSeconds;
+    };
+    expect(env.VOICE_AI_MAX_MINUTES).toBe(7);
+    expect(await seconds({ maxMinutes: 20 })).toBe(420);
+    expect(await seconds({ mode: "scenario", title: "Role play" })).toBeLessThanOrEqual(420);
+    expect(await seconds({ maxMinutes: 3 })).toBe(180);
+  });
+
   it("caps live calls per learner and counts them against the voice turn cap too", async () => {
     const sessionId = (await start()).body.data.session.id as string;
     set("VOICE_LIVE_DAILY_LIMIT", 1);

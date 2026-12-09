@@ -209,7 +209,7 @@ const schema = z.object({
     .transform((value) => value !== "false"),
   VOICE_AI_DAILY_TURNS_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
   VOICE_AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(2_000),
-  VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(10),
+  VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(7),
   /** Voice sessions one learner may start per UTC day (keeps the table and the prompts bounded). */
   VOICE_AI_DAILY_SESSIONS_LIMIT: z.coerce.number().int().min(1).max(500).default(40),
   /**
