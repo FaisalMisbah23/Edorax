@@ -4,6 +4,7 @@ import type { Prisma } from "../../../generated/prisma/index.js";
 import type { VoiceLiveTokenResponse, VoiceSessionView } from "../../../shared/voice/api.js";
 import { VOICE_MODE_META, voiceModeFromPrisma } from "../../../shared/voice/modes.js";
 import {
+  VOICE_LIMITS,
   VoiceBoardSchema,
   VoiceTranscriptSchema,
   type VoiceLiveTokenInput,
@@ -128,26 +129,44 @@ export async function isVoiceLiveAvailable(
   return row?.provider === "GEMINI";
 }
 
+/** One live session streams audio for the whole call, so it has caps of its own on top of the voice turn cap. */
+function voiceLiveSessionLimits(): PlatformLimits {
+  return {
+    perUserDaily: env.VOICE_LIVE_DAILY_LIMIT,
+    globalDaily: env.VOICE_LIVE_GLOBAL_DAILY_LIMIT,
+    perMinute: 4,
+    userMessage: "You reached today's limit for live voice calls. Typed and recorded replies still work. Try again tomorrow.",
+    globalMessage: "Live voice is busy right now. Typed and recorded replies still work.",
+  };
+}
+
+async function releaseAll(ids: string[]): Promise<void> {
+  for (const id of ids) await releasePlatformCall(id);
+}
+
 async function resolveLiveGeminiKey(
   userId: string,
   deps: VoiceLiveDeps,
   now: Date
-): Promise<{ apiKey: string; reservationId?: string }> {
+): Promise<{ apiKey: string; reservationIds: string[] }> {
   const key = deps.encryptionKey !== undefined ? deps.encryptionKey : parseEncryptionKey(env.AI_KEY_ENCRYPTION_KEY);
   if (key) {
     const row = await prisma.aiCredential.findUnique({ where: { userId }, select: { provider: true } });
     if (row?.provider === "GEMINI") {
       const loaded = await loadAiKeyForUse(userId, { encryptionKey: key });
-      return { apiKey: loaded.apiKey };
+      return { apiKey: loaded.apiKey, reservationIds: [] };
     }
   }
 
   if (env.GEMINI_API_KEY) {
-    const reservationId = await reservePlatformCall(
-      { userId, feature: "voice-ai", limits: voiceLivePlatformLimits() },
-      now
-    );
-    return { apiKey: env.GEMINI_API_KEY, reservationId };
+    const liveId = await reservePlatformCall({ userId, feature: "voice-live", limits: voiceLiveSessionLimits() }, now);
+    try {
+      const turnId = await reservePlatformCall({ userId, feature: "voice-ai", limits: voiceLivePlatformLimits() }, now);
+      return { apiKey: env.GEMINI_API_KEY, reservationIds: [liveId, turnId] };
+    } catch (error) {
+      await releasePlatformCall(liveId);
+      throw error;
+    }
   }
 
   throw new AppError("Live voice streaming is not configured on this server.", 501, "VOICE_LIVE_NOT_CONFIGURED");
@@ -215,7 +234,10 @@ export async function mintVoiceLiveToken(
   const systemPrompt = buildVoiceLiveSystemPrompt(promptCtx);
   const voiceName = input.voiceName ?? env.GEMINI_TTS_VOICE ?? "Kore";
   const model = env.GEMINI_LIVE_MODEL;
-  const expiresAt = new Date(now.getTime() + LIVE_TOKEN_TTL_MS).toISOString();
+  // A token never outlives the session's own time budget (plus a short grace), so re-minting
+  // tokens cannot stretch a call past the time limit.
+  const remainingMs = row.maxDurationSeconds * 1000 - (now.getTime() - row.createdAt.getTime());
+  const expiresAt = new Date(now.getTime() + Math.min(LIVE_TOKEN_TTL_MS, remainingMs + 30_000)).toISOString();
 
   const cred = await resolveLiveGeminiKey(user.id, deps, now);
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -304,12 +326,12 @@ export async function mintVoiceLiveToken(
     res = primaryResult;
     transcribeRes = transcribeResult;
   } catch (err) {
-    if (cred.reservationId) await releasePlatformCall(cred.reservationId);
+    await releaseAll(cred.reservationIds);
     throw err;
   }
 
   if (!res.ok) {
-    if (cred.reservationId) await releasePlatformCall(cred.reservationId);
+    await releaseAll(cred.reservationIds);
     logger.warn({ status: res.status }, "[voice-live] failed to mint ephemeral token");
     throw new AppError("Could not initialize live voice connection.", 502, "VOICE_LIVE_UNAVAILABLE");
   }
@@ -317,7 +339,7 @@ export async function mintVoiceLiveToken(
   const parsed = (await res.json().catch(() => null)) as { name?: string } | null;
   const token = parsed?.name?.trim();
   if (!token) {
-    if (cred.reservationId) await releasePlatformCall(cred.reservationId);
+    await releaseAll(cred.reservationIds);
     throw new AppError("Live voice token response was incomplete.", 502, "VOICE_LIVE_UNAVAILABLE");
   }
 
@@ -368,9 +390,16 @@ export async function syncVoiceLiveTurns(
   const nextTranscript = [...existing];
   let addedUserTurns = 0;
 
+  // A transcript cannot grow without limit: it is stored, and it is sent to the model when the
+  // session is summarised. Past the caps, further turns are dropped and the call carries on.
+  const maxEntries = Math.max(60, row.maxTurns * 6);
+  let totalChars = existing.reduce((sum, t) => sum + t.content.length, 0);
+
   for (const turn of input.turns) {
     const cleaned = turn.content.replace(/[\u2014\u2013]/g, ", ").trim();
     if (!cleaned) continue;
+    if (nextTranscript.length >= maxEntries || totalChars + cleaned.length > VOICE_LIMITS.transcriptCharsMax) break;
+    totalChars += cleaned.length;
     const prev = nextTranscript.at(-1);
     if (prev && prev.role === turn.role && prev.content === cleaned) {
       continue;

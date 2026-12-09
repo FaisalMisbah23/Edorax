@@ -7,6 +7,7 @@ import { parseEncryptionKey } from "../credential-crypto.js";
 import { loadAiKeyForUse } from "../credentials.js";
 import { escapePromptText } from "../interview/prompts.js";
 import { DEFAULT_GEMINI_MODEL } from "../openrouter.js";
+import { releasePlatformCall, reservePlatformCall } from "../platform-usage.js";
 
 const STT_TIMEOUT_MS = 25_000;
 
@@ -18,9 +19,20 @@ const TRANSCRIPTION_PROMPT = [
   "Output ONLY the transcript text with no extra commentary or labels.",
 ].join(" ");
 
+/** `platform` is true when the platform's own key pays for the call, so it counts against the daily caps. */
 type SttBackend =
-  | { kind: "gemini"; apiKey: string; model: string }
-  | { kind: "openai"; apiKey: string };
+  | { kind: "gemini"; apiKey: string; model: string; platform: boolean }
+  | { kind: "openai"; apiKey: string; platform: true };
+
+/** The provider turned the request away before doing any work, so it was not billed. */
+const NOT_BILLED_STATUS = new Set([401, 402, 403, 429]);
+type UnbilledError = AppError & { unbilled?: boolean };
+
+function sttFailure(message: string, status?: number): AppError {
+  const error: UnbilledError = new AppError(message, 502, "STT_PROVIDER_ERROR");
+  if (status === undefined || NOT_BILLED_STATUS.has(status)) error.unbilled = true;
+  return error;
+}
 
 async function resolveSttBackend(userId: string, encryptionKey?: Buffer | null): Promise<SttBackend | null> {
   const key = encryptionKey !== undefined ? encryptionKey : parseEncryptionKey(env.AI_KEY_ENCRYPTION_KEY);
@@ -31,7 +43,7 @@ async function resolveSttBackend(userId: string, encryptionKey?: Buffer | null):
     });
     if (row?.provider === "GEMINI") {
       const loaded = await loadAiKeyForUse(userId, { encryptionKey: key });
-      return { kind: "gemini", apiKey: loaded.apiKey, model: loaded.model || DEFAULT_GEMINI_MODEL };
+      return { kind: "gemini", apiKey: loaded.apiKey, model: loaded.model || DEFAULT_GEMINI_MODEL, platform: false };
     }
   }
 
@@ -40,11 +52,12 @@ async function resolveSttBackend(userId: string, encryptionKey?: Buffer | null):
       kind: "gemini",
       apiKey: env.GEMINI_API_KEY,
       model: env.LEARNER_QA_GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL,
+      platform: true,
     };
   }
 
   if (env.OPENAI_API_KEY) {
-    return { kind: "openai", apiKey: env.OPENAI_API_KEY };
+    return { kind: "openai", apiKey: env.OPENAI_API_KEY, platform: true };
   }
 
   return null;
@@ -85,7 +98,7 @@ async function fetchWithRetry(
     }
   }
   logger.warn({ err: lastErr instanceof Error ? lastErr.message : String(lastErr) }, "[voice-stt] network failure");
-  throw new AppError("Could not reach the speech transcription service. Try again.", 502, "STT_PROVIDER_ERROR");
+  throw sttFailure("Could not reach the speech transcription service. Try again.");
 }
 
 /**
@@ -108,6 +121,34 @@ export async function transcribeVoiceAudio(
 
   const fetchImpl = options.fetchImpl ?? fetch;
 
+  // The platform's key pays for this call, so it counts against a daily cap (per learner and for
+  // everyone) that is reserved before the provider is called. A learner's own key is not capped here.
+  const reservationId = backend.platform
+    ? await reservePlatformCall({
+        userId,
+        feature: "voice-stt",
+        limits: {
+          perUserDaily: env.VOICE_STT_DAILY_LIMIT,
+          globalDaily: env.VOICE_STT_GLOBAL_DAILY_LIMIT,
+          perMinute: 20,
+          userMessage: "You reached today's limit for voice recordings. You can still type your reply. Try again tomorrow.",
+          globalMessage: "Voice recording is busy right now. You can still type your reply.",
+        },
+      })
+    : null;
+  try {
+    return await transcribeWithBackend(backend, input, fetchImpl);
+  } catch (error) {
+    if (reservationId && (error as UnbilledError).unbilled) await releasePlatformCall(reservationId);
+    throw error;
+  }
+}
+
+async function transcribeWithBackend(
+  backend: SttBackend,
+  input: VoiceTranscribeInput,
+  fetchImpl: typeof fetch
+): Promise<{ text: string }> {
   if (backend.kind === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(backend.model)}:generateContent`;
     const contextBlock = input.contextHint
@@ -139,7 +180,7 @@ export async function transcribeVoiceAudio(
 
     if (!res.ok) {
       logger.warn({ status: res.status }, "[voice-stt] gemini rejected transcription request");
-      throw new AppError("Speech transcription failed. Try speaking again or type your reply.", 502, "STT_PROVIDER_ERROR");
+      throw sttFailure("Speech transcription failed. Try speaking again or type your reply.", res.status);
     }
 
     const body = (await res.json().catch(() => null)) as {
@@ -168,7 +209,7 @@ export async function transcribeVoiceAudio(
 
   if (!res.ok) {
     logger.warn({ status: res.status }, "[voice-stt] openai rejected transcription request");
-    throw new AppError("Speech transcription failed. Try speaking again or type your reply.", 502, "STT_PROVIDER_ERROR");
+    throw sttFailure("Speech transcription failed. Try speaking again or type your reply.", res.status);
   }
 
   const body = (await res.json().catch(() => null)) as { text?: string } | null;

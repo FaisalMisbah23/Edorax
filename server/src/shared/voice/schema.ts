@@ -8,6 +8,9 @@ export const VOICE_LIMITS = {
   promptContextMax: 6000,
   turnTextMax: 2000,
   ttsTextMax: 600,
+  /** One synced live turn, and the whole stored transcript of a session. */
+  syncTurnMax: 4000,
+  transcriptCharsMax: 60_000,
   minTurns: 2,
   maxTurns: 20,
   minMinutes: 2,
@@ -106,7 +109,7 @@ export const VoiceLiveTokenInputSchema = z.object({
 export type VoiceLiveTokenInput = z.infer<typeof VoiceLiveTokenInputSchema>;
 
 export const VoiceSyncTurnsInputSchema = z.object({
-  turns: z.array(VoiceTurnSchema).min(1).max(10),
+  turns: z.array(VoiceTurnSchema.extend({ content: z.string().min(1).max(VOICE_LIMITS.syncTurnMax) })).min(1).max(10),
   board: VoiceBoardSchema.nullable().optional(),
 });
 export type VoiceSyncTurnsInput = z.infer<typeof VoiceSyncTurnsInputSchema>;
