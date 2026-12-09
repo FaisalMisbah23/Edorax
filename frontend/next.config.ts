@@ -43,7 +43,15 @@ const nextConfig: NextConfig = {
   async redirects() {
     // The Listen area became Audiobooks; old links and bookmarks land on the shelf.
     return [
-      { source: "/listen", destination: "/audiobooks", permanent: true },
+      // The bare domain sends visitors to www. Vercel did this at the domain level; other hosts
+      // (Cloudflare Workers) need it here.
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "edorax.com" }],
+        destination: "https://www.edorax.com/:path*",
+        permanent: true,
+      },
+      { source: "/listen",destination: "/audiobooks", permanent: true },
       { source: "/listen/:path*", destination: "/audiobooks", permanent: true },
     ];
   },

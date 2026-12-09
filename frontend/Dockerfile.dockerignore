@@ -12,3 +12,6 @@ agent-ip
 courses
 content
 docs
+# Lesson audio is served from the R2 bucket (audio.edorax.com, NARRATION_BASE_URL), so the
+# image does not carry the ~290 MB of mp3 files. Local `next dev` still reads public/narration.
+frontend/public/narration
