@@ -29,7 +29,10 @@ export type CourseReviewsView = {
   count: number;
   distribution: Array<{ stars: number; count: number }>;
   items: CourseReviewItem[];
+  /** Written reviews matching the current star/search filter (drives paging). */
   total: number;
+  /** All written reviews for the course, ignoring any filter. */
+  written: number;
   page: number;
   pageSize: number;
 };
@@ -128,12 +131,21 @@ export async function getMyCourseRating(
 
 export async function listCourseReviews(
   courseSlug: string,
-  options: { page: number; pageSize: number },
+  options: { page: number; pageSize: number; stars?: number; q?: string },
 ): Promise<CourseReviewsView> {
   const course = await publishedCourse(courseSlug);
-  const where = { courseId: course.id, review: { not: null } };
+  const written = { courseId: course.id, review: { not: null } };
+  const search = options.q?.trim();
+  const filtered = Boolean(options.stars || search);
+  const where = filtered
+    ? {
+        courseId: course.id,
+        ...(options.stars ? { rating: options.stars } : {}),
+        review: search ? { not: null, contains: search, mode: "insensitive" as const } : { not: null },
+      }
+    : written;
 
-  const [rows, total, aggregate, groups] = await Promise.all([
+  const [rows, total, writtenTotal, aggregate, groups] = await Promise.all([
     prisma.courseRating.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -148,6 +160,7 @@ export async function listCourseReviews(
       },
     }),
     prisma.courseRating.count({ where }),
+    filtered ? prisma.courseRating.count({ where: written }) : null,
     prisma.courseRating.aggregate({
       where: { courseId: course.id },
       _avg: { rating: true },
@@ -176,6 +189,7 @@ export async function listCourseReviews(
         createdAt: row.createdAt.toISOString(),
       })),
     total,
+    written: writtenTotal ?? total,
     page: options.page,
     pageSize: options.pageSize,
   };
