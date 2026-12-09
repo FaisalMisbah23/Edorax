@@ -36,6 +36,8 @@ import { cn } from "@/lib/utils";
 export type VoiceAiWidgetProps = {
   mode: VoiceMode;
   variant?: VoiceAiVariant;
+  /** "button" shows a single Let's start button before the call, instead of the intro card. */
+  startStyle?: "card" | "button";
   title?: string;
   topic?: string;
   description?: string;
@@ -79,6 +81,7 @@ function VoiceAiWidgetInner({
   maxTurns,
   initialBoard = null,
   onComplete,
+  startStyle,
   className,
 }: VoiceAiWidgetProps) {
   const meta = VOICE_MODE_META[mode];
@@ -88,6 +91,21 @@ function VoiceAiWidgetInner({
   const [authRequired, setAuthRequired] = useState(false);
   const [session, setSession] = useState<VoiceSessionView | null>(null);
   const [voiceName, setVoiceName] = useState<VoiceLiveVoiceName>("Kore");
+  // The learner's own picture and name for their call tile. A failed lookup just shows initials.
+  const [caller, setCaller] = useState<{ image: string | null; name: string | null } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/v1/auth/me", { credentials: "same-origin", cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { data?: { user?: { image?: string | null; name?: string | null } } } | null) => {
+        const user = body?.data?.user;
+        if (active && user) setCaller({ image: user.image ?? null, name: user.name ?? null });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
   const [headphonesMode, setHeadphonesMode] = useState(false);
   const [noisyRoom, setNoisyRoom] = useState(false);
   const [livePreviewEnabled, setLivePreviewEnabled] = useState(true);
@@ -617,7 +635,10 @@ function VoiceAiWidgetInner({
       voiceName={voiceName}
       onVoiceNameChange={setVoiceName}
       initialBoard={initialBoard}
+      userImage={caller?.image}
+      userName={caller?.name}
       settingsHref="/settings"
+      startStyle={startStyle}
       className={className}
     />
   );

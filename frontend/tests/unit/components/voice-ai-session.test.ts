@@ -110,7 +110,8 @@ describe("VoiceAiSession", () => {
     expect(html).toContain("Request path");
     expect(html).toContain("<textarea");
     const zeroTurnHtml = renderSession({ session: makeSession({ turnCount: 0, canFinish: false }) });
-    expect(zeroTurnHtml).toContain("End call");
+    expect(zeroTurnHtml).toContain("End chat");
+    expect(html).toContain('data-testid="voice-chat"');
 
     expect(html).toContain(VOICE_MODE_META["learn-new"].finishCta);
   });
@@ -121,7 +122,7 @@ describe("VoiceAiSession", () => {
       busy: true,
       streamingText: "Let us inspect the health check timeout.",
     });
-    expect(streamingHtml).toContain("Thinking...");
+    expect(streamingHtml).toContain("Typing...");
     expect(streamingHtml).toContain("Let us inspect the health check timeout.");
     expect(streamingHtml).toContain('aria-label="Interrupt AI response"');
 
@@ -182,13 +183,16 @@ describe("VoiceAiSession", () => {
         onToggleLivePreview: noop,
       },
     });
-    expect(activeLiveHtml).toContain("Live");
-    expect(activeLiveHtml).toContain("Speaking live");
-    expect(activeLiveHtml).toContain("Voice Focus");
-    expect(activeLiveHtml).toContain("Speakers");
-    expect(activeLiveHtml).toContain("Noisy room");
-    expect(activeLiveHtml).toContain("Live captions");
+    // The live call is a two tile call view. The old settings buttons are gone on purpose.
+    expect(activeLiveHtml).toContain('data-testid="voice-live-call"');
+    expect(activeLiveHtml).toContain('data-testid="voice-tile-tutor"');
+    expect(activeLiveHtml).toContain('data-testid="voice-tile-you"');
+    expect(activeLiveHtml).toContain("Learn new call");
     expect(activeLiveHtml).toContain("Done speaking");
+    expect(activeLiveHtml).not.toContain("Voice Focus");
+    expect(activeLiveHtml).not.toContain("Noisy room");
+    expect(activeLiveHtml).not.toContain("Live captions");
+    expect(activeLiveHtml).not.toContain("Hands-free");
 
     // Even before liveUserText arrives, userSpeaking immediately shows the live bubble and Done speaking button.
     const earlySpeakingHtml = renderSession({
@@ -212,21 +216,11 @@ describe("VoiceAiSession", () => {
         onInterrupt: noop,
       },
     });
-    expect(earlySpeakingHtml).toContain('data-testid="voice-live-user"');
-    expect(earlySpeakingHtml).toContain("Speaking live");
-    expect(earlySpeakingHtml).toContain("Listening to your answer...");
+    expect(earlySpeakingHtml).toContain("Speaking");
     expect(earlySpeakingHtml).toContain("Done speaking");
-    expect(activeLiveHtml).toContain('data-testid="voice-call-stage"');
-    expect(activeLiveHtml).toContain('data-testid="voice-waveform"');
-    expect(activeLiveHtml).toContain("Listening to you");
-    expect(activeLiveHtml).toContain("Voice detected");
     expect(activeLiveHtml).toContain("Mute mic");
-    expect(activeLiveHtml).toContain('data-testid="voice-timeline"');
-    expect(activeLiveHtml).toContain('data-testid="voice-live-user"');
-    expect(activeLiveHtml).toContain('data-testid="voice-live-assistant"');
-    expect(activeLiveHtml).toContain("Can you explain reverse proxies?");
+    expect(activeLiveHtml).toContain('data-testid="voice-live-caption"');
     expect(activeLiveHtml).toContain("Sure, a reverse proxy sits in front of your app servers.");
-    expect(activeLiveHtml).toContain('aria-label="Microphone level"');
 
     const thinkingLiveHtml = renderSession({
       session: makeSession(),
@@ -248,8 +242,7 @@ describe("VoiceAiSession", () => {
         onInterrupt: noop,
       },
     });
-    expect(thinkingLiveHtml).toContain("Tutor thinking");
-    expect(thinkingLiveHtml).toContain("Formulating reply...");
+    expect(thinkingLiveHtml).toContain("Thinking");
 
     // During opening greeting playback, suppress the duplicate incoming bubble so greeting appears once.
     const openingLiveHtml = renderSession({
@@ -274,11 +267,8 @@ describe("VoiceAiSession", () => {
         onInterrupt: noop,
       },
     });
-    expect(openingLiveHtml).not.toContain('data-testid="voice-live-assistant"');
-    expect(openingLiveHtml).toContain("Tutor speaking");
-    expect(openingLiveHtml).toContain('aria-label="Tutor voice level"');
+    expect(openingLiveHtml).toContain("Speaking");
     expect(openingLiveHtml).not.toContain("Your turn");
-    expect(openingLiveHtml).toContain("Tap-to-talk");
     expect(openingLiveHtml).not.toMatch(/[\u2014\u2013]/);
     const greetingMatches = openingLiveHtml.match(/Hi, what do you already know about load balancers\?/g) ?? [];
     expect(greetingMatches).toHaveLength(1);
@@ -397,5 +387,155 @@ describe("VoiceSummaryCard", () => {
     );
     expect(interviewHtml).toContain("Things to watch");
     expect(interviewHtml).toContain("We handled the cache.");
+  });
+});
+
+const liveController = (patch: Record<string, unknown> = {}) =>
+  ({
+    connected: true,
+    connecting: false,
+    micActive: true,
+    userSpeaking: false,
+    speaking: false,
+    muted: false,
+    audioLevel: 0,
+    aiAudioLevel: 0,
+    liveUserText: "",
+    liveAssistantText: "",
+    error: null,
+    onStartMic: async () => true,
+    onStopMic: noop,
+    onSendNow: noop,
+    onSendText: noop,
+    onSetMuted: noop,
+    onInterrupt: noop,
+    ...patch,
+  }) as NonNullable<VoiceAiSessionProps["live"]>;
+
+describe("VoiceAiSession call screen", () => {
+  it("locks the interview call in a full screen dialog with a red end button", () => {
+    const html = renderSession({
+      mode: "interview",
+      session: makeSession({ mode: "interview", canFinish: false }),
+      live: liveController(),
+    });
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain("Interview in progress");
+    expect(html).toContain("fixed inset-0");
+    expect(html).toContain("End interview");
+    expect(html).toContain("bg-destructive");
+    // The learner cannot minimize an interview.
+    expect(html).not.toContain("Minimize call");
+  });
+
+  it("lets other modes minimize the call, and keeps the small drawer inline", () => {
+    const full = renderSession({ session: makeSession(), live: liveController() });
+    expect(full).toContain('role="dialog"');
+    expect(full).toContain("Minimize call");
+    expect(full).toContain("Tutor");
+
+    const drawer = renderSession({ variant: "drawer", session: makeSession(), live: liveController() });
+    expect(drawer).toContain('data-testid="voice-live-call"');
+    expect(drawer).not.toContain('role="dialog"');
+    expect(drawer).not.toContain("fixed inset-0");
+  });
+
+  it("names the AI partner for each mode and shows the board next to the tiles", () => {
+    const labels: Record<string, string> = {
+      interview: "Interviewer",
+      scenario: "Teammate",
+      exercise: "Coach",
+      "learn-new": "Tutor",
+      recall: "Quiz coach",
+    };
+    for (const mode of VOICE_MODES) {
+      const html = renderSession({ mode, session: makeSession({ mode }), live: liveController() });
+      expect(html).toContain(labels[mode]);
+    }
+    const withBoard = renderSession({ session: makeSession(), live: liveController() });
+    expect(withBoard).toContain('data-testid="voice-board"');
+  });
+
+  it("shows the learner's own picture or initials on their tile", () => {
+    const withPicture = renderSession({
+      session: makeSession(),
+      live: liveController(),
+      userImage: "https://example.com/me.png",
+      userName: "Aqib Nawab",
+    });
+    expect(withPicture).toContain('src="https://example.com/me.png"');
+    expect(withPicture).toContain("Aqib");
+    const initials = renderSession({ session: makeSession(), live: liveController(), userName: "Aqib Nawab" });
+    expect(initials).toContain(">AN<");
+  });
+
+  it("offers a Stop button while the AI is speaking in a live call", () => {
+    const html = renderSession({ session: makeSession(), live: liveController({ speaking: true, aiAudioLevel: 0.4 }) });
+    expect(html).toContain('aria-label="Interrupt AI response"');
+  });
+});
+
+describe("VoiceAiSession start button style", () => {
+  it("shows a single Let's start button instead of the intro card", () => {
+    const html = renderSession({ startStyle: "button", status: { ...availableStatus, liveAvailable: true }, voiceName: "Kore", onVoiceNameChange: noop });
+    expect(html).toContain("Let&#x27;s start");
+    expect(html).toContain("Type instead");
+    expect(html).toContain('aria-label="Tutor voice"');
+    expect(html).toContain("15 turns left today");
+    expect(html).not.toContain("Focus:");
+    expect(html).not.toMatch(/[\u2014\u2013]/);
+  });
+});
+
+describe("Tutor avatar", () => {
+  it("follows the voice: Puck is a male face, the other voices are female", () => {
+    const male = renderSession({ session: makeSession(), live: liveController(), voiceName: "Puck" });
+    expect(male).toContain("male voice");
+    expect(male).not.toContain("female voice");
+    for (const voice of ["Kore", "Zephyr", "Aoede"] as const) {
+      const html = renderSession({ session: makeSession(), live: liveController(), voiceName: voice });
+      expect(html).toContain("female voice");
+    }
+  });
+});
+
+describe("VoiceAiSession chat screen", () => {
+  it("shows a chat app with bubbles, quick replies and a message box when typing", () => {
+    const html = renderSession({
+      session: makeSession({
+        transcript: [
+          { role: "assistant", content: "Hi, what do you already know?", at: "2026-12-06T10:00:00.000Z", inputKind: "text" },
+          { role: "user", content: "I know basic servers.", at: "2026-12-06T10:01:00.000Z", inputKind: "text" },
+          { role: "assistant", content: "Good. Let us start with load balancers.", at: "2026-12-06T10:02:00.000Z", inputKind: "text" },
+        ],
+      }),
+    });
+    expect(html).toContain('data-testid="voice-chat"');
+    expect(html).toContain("Hi, what do you already know?");
+    expect(html).toContain("I know basic servers.");
+    expect(html).toContain("Explain it simpler");
+    expect(html).toContain('aria-label="Send message"');
+    expect(html).toContain("Message tutor...");
+    expect(html).toContain('role="log"');
+  });
+
+  it("shows a typing state with a stop button while the reply is coming, and no quick replies", () => {
+    const html = renderSession({ session: makeSession(), busy: true });
+    expect(html).toContain("Typing...");
+    expect(html).toContain('aria-label="Interrupt AI response"');
+    expect(html).not.toContain("Explain it simpler");
+  });
+
+  it("replaces the message box with a notice when the turn limit is reached", () => {
+    const html = renderSession({ session: makeSession({ limitReached: true }) });
+    expect(html).toContain("You reached the turn limit.");
+    expect(html).not.toContain('aria-label="Send message"');
+  });
+
+  it("uses a smaller chat in the drawer and names the partner for the mode", () => {
+    const html = renderSession({ variant: "drawer", mode: "exercise", session: makeSession({ mode: "exercise" }) });
+    expect(html).toContain("Message coach...");
+    expect(html).toContain("min(70vh, 30rem)");
   });
 });

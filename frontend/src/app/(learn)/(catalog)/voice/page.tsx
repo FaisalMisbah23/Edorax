@@ -36,7 +36,7 @@ export default async function VoicePage({ searchParams }: { searchParams: Search
   const area = areaById("voice");
   const query = await searchParams;
   const rawMode = pickFilter(query.mode, VOICE_MODES as readonly string[]);
-  const initialMode: VoiceMode = (rawMode as VoiceMode | null) ?? "learn-new";
+  const initialMode: VoiceMode | null = (rawMode as VoiceMode | null) ?? null;
   const initialPresetId = typeof query.topic === "string" ? query.topic : undefined;
 
   return (

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { BookOpen, Brain, Briefcase, Code2, Flame } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, BookOpen, Brain, Briefcase, ChevronLeft, ChevronRight, Code2, Flame, LayoutList, LayoutPanelLeft, PencilLine, X } from "lucide-react";
 import { VoiceAiWidget } from "@/components/voice/VoiceAiWidget";
+import { TopicArt } from "@/components/voice/topic-art";
 import { VOICE_MODE_META, type VoiceMode } from "@/shared/voice/modes";
 import type { VoiceBoard } from "@/shared/voice/schema";
 import { cn } from "@/lib/utils";
@@ -172,138 +173,624 @@ const MODE_PRESETS: Record<VoiceMode, VoicePreset[]> = {
   ],
 };
 
-export function VoiceHubClient({
-  initialMode = "learn-new",
-  initialPresetId,
+
+// More topics per mode, so there is always something to pick without typing.
+const EXTRA_PRESETS: Record<VoiceMode, VoicePreset[]> = {
+  "learn-new": [
+    {
+      id: "git-basics",
+      label: "Git and version control",
+      title: "Git voice tutor",
+      topic: "Commits, branches, merging, and fixing merge conflicts",
+      opening: "Hi, I am your Git tutor. Have you used Git before? Tell me what you already know about commits and branches.",
+    },
+    {
+      id: "linux-shell",
+      label: "Linux and the shell",
+      title: "Linux voice tutor",
+      topic: "Files, permissions, pipes, and processes in the terminal",
+      opening: "Hi, I am your Linux tutor. Which terminal commands do you already use, and which ones feel unclear?",
+    },
+    {
+      id: "sql-basics",
+      label: "SQL basics",
+      title: "SQL voice tutor",
+      topic: "Select, joins, grouping, and when an index helps",
+      opening: "Hi, I am your SQL tutor. Have you written a query before? Tell me what you already know about tables and joins.",
+    },
+    {
+      id: "js-async",
+      label: "JavaScript async",
+      title: "JavaScript voice tutor",
+      topic: "Callbacks, promises, async and await, and the event loop",
+      opening: "Hi, I am your JavaScript tutor. What do you already know about promises and async code?",
+    },
+  ],
+  scenario: [
+    {
+      id: "bad-deploy",
+      label: "Bad deploy, roll back?",
+      title: "Incident scenario: Bad deploy",
+      topic: "A release broke login for 20 percent of users. Decide whether to roll back or patch forward.",
+      opening: "A release went out 15 minutes ago and 20 percent of users cannot log in. Support tickets are coming in. What do you do first?",
+    },
+    {
+      id: "disk-full",
+      label: "Disk full on a server",
+      title: "Incident scenario: Disk full",
+      topic: "A production server is at 100 percent disk and the app has stopped writing logs.",
+      opening: "A production server just hit 100 percent disk and the app stopped writing logs. What do you check first?",
+    },
+    {
+      id: "leaked-key",
+      label: "Leaked API key",
+      title: "Incident scenario: Leaked key",
+      topic: "A secret API key was pushed to a public repository an hour ago.",
+      opening: "You just found out that a secret API key was pushed to a public repository an hour ago. What are your first steps?",
+    },
+  ],
+  interview: [
+    {
+      id: "frontend-react",
+      label: "Frontend and React",
+      title: "Mock interview: Frontend and React",
+      topic: "Components, state, rendering performance, and browser basics",
+      opening: "Welcome to your mock interview. Tell me about a frontend feature you built, and how you managed its state.",
+    },
+    {
+      id: "sql-data",
+      label: "SQL and data",
+      title: "Mock interview: SQL and data",
+      topic: "Writing queries, joins, indexes, and data modeling choices",
+      opening: "Welcome to your mock interview. Tell me about a database design you worked on and one choice you would change.",
+    },
+    {
+      id: "devops-cloud",
+      label: "DevOps and cloud",
+      title: "Mock interview: DevOps and cloud",
+      topic: "Deploys, containers, monitoring, and keeping services up",
+      opening: "Welcome to your mock interview. Tell me how you ship a change to production and how you know it is healthy.",
+    },
+  ],
+  exercise: [
+    {
+      id: "url-shortener",
+      label: "Design a URL shortener",
+      title: "Exercise walkthrough: URL shortener",
+      topic: "Walk through designing a service that turns long links into short ones and redirects fast.",
+      opening: "Let us design a URL shortener. How would you create the short code for a long link?",
+    },
+    {
+      id: "debounce",
+      label: "Write a debounce function",
+      title: "Exercise walkthrough: Debounce",
+      topic: "Explain how to write a debounce function and when you would use it.",
+      opening: "Let us write a debounce function together. In your own words, what should it do?",
+    },
+  ],
+  recall: [
+    {
+      id: "git-commands",
+      label: "Git commands",
+      title: "Recall drill: Git commands",
+      topic: "Common Git commands, what they change, and how to undo mistakes",
+      opening: "No notes for this one. What is the difference between git merge and git rebase?",
+    },
+    {
+      id: "linux-commands",
+      label: "Linux commands",
+      title: "Recall drill: Linux commands",
+      topic: "Everyday shell commands, file permissions, and pipes",
+      opening: "Quick memory check: what does chmod 755 do to a file?",
+    },
+    {
+      id: "css-layout",
+      label: "CSS layout",
+      title: "Recall drill: CSS layout",
+      topic: "Flexbox, grid, the box model, and positioning",
+      opening: "No notes for this one. When would you choose grid over flexbox?",
+    },
+  ],
+};
+
+const MODE_CARD: Record<VoiceMode, { title: string; blurb: string; tags: string[] }> = {
+  "learn-new": {
+    title: "Learn something new",
+    blurb: "A tutor checks what you know, explains one idea at a time, and draws it on a board.",
+    tags: ["Live board"],
+  },
+  scenario: {
+    title: "Handle a scenario",
+    blurb: "A real problem unfolds. Say what you would check and do, and the situation changes as you go.",
+    tags: ["Live board"],
+  },
+  interview: {
+    title: "Mock interview",
+    blurb: "A spoken interview with follow-up questions, in full screen, and written feedback at the end.",
+    tags: ["Full screen", "Feedback"],
+  },
+  exercise: {
+    title: "Talk through an exercise",
+    blurb: "Explain your approach out loud. Get hints that guide you without giving the answer away.",
+    tags: ["Hints"],
+  },
+  recall: {
+    title: "Recall check",
+    blurb: "Answer short questions from memory with no notes, then see what stuck.",
+    tags: ["Quick"],
+  },
+};
+
+const CUSTOM_PLACEHOLDER: Record<VoiceMode, string> = {
+  "learn-new": "For example: how Kubernetes networking works",
+  scenario: "For example: the database ran out of connections",
+  interview: "For example: junior Python developer",
+  exercise: "For example: reverse a linked list",
+  recall: "For example: the HTTP status codes",
+};
+
+const MODE_TILE: Record<VoiceMode, { bg: string; fg: string }> = {
+  "learn-new": { bg: "bg-primary", fg: "text-primary-foreground" },
+  scenario: { bg: "bg-brand-yellow", fg: "text-foreground" },
+  interview: { bg: "bg-foreground", fg: "text-brand-yellow" },
+  exercise: { bg: "bg-primary", fg: "text-primary-foreground" },
+  recall: { bg: "bg-brand-yellow", fg: "text-foreground" },
+};
+
+/**
+ * Cards in a loop. The chosen card is in the middle with its neighbours on both sides, and the
+ * last card sits to the left of the first one. Swipe or drag, use the arrows or keys, or tap a
+ * side card. The page owns which card is chosen.
+ */
+function TopicCarousel({
+  slides,
+  index,
+  onIndexChange,
+  label,
 }: {
-  initialMode?: VoiceMode;
-  initialPresetId?: string;
+  slides: ReactNode[];
+  index: number;
+  onIndexChange: (next: number) => void;
+  label: string;
 }) {
-  const [mode, setMode] = useState<VoiceMode>(initialMode);
-  const presets = MODE_PRESETS[mode];
-  const [presetId, setPresetId] = useState<string>(() => {
-    if (initialPresetId && MODE_PRESETS[initialMode].some((p) => p.id === initialPresetId)) {
-      return initialPresetId;
+  const count = slides.length;
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ x: number; moved: boolean; id: number } | null>(null);
+  const justDragged = useRef(false);
+
+  const wrap = (value: number) => ((value % count) + count) % count;
+  const go = (delta: number) => onIndexChange(wrap(index + delta));
+  // How many places a card is from the middle, going the shorter way round the loop.
+  const offsetOf = (position: number) => {
+    let offset = wrap(position - index);
+    if (offset > count / 2) offset -= count;
+    return offset;
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      go(1);
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      go(-1);
     }
-    return MODE_PRESETS[initialMode][0]!.id;
-  });
-  const [customTopicDraft, setCustomTopicDraft] = useState("");
-  const [appliedCustomTopic, setAppliedCustomTopic] = useState("");
-
-  const activePreset = presets.find((p) => p.id === presetId) ?? presets[0]!;
-  const effectiveTopic = appliedCustomTopic || activePreset.topic;
-  const effectiveTitle = appliedCustomTopic
-    ? `${VOICE_MODE_META[mode].label}: ${appliedCustomTopic.slice(0, 60)}`
-    : activePreset.title;
-  const effectiveOpening = appliedCustomTopic ? undefined : activePreset.opening;
-  const effectiveBoard = appliedCustomTopic ? null : (activePreset.initialBoard ?? null);
-
-  const applyCustomTopic = () => {
-    setAppliedCustomTopic(customTopicDraft.trim());
+  };
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("input, textarea, select")) return;
+    drag.current = { x: event.clientX, moved: false, id: event.pointerId };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = event.clientX - d.x;
+    if (!d.moved && Math.abs(dx) > 8) {
+      d.moved = true;
+      setDragging(true);
+      event.currentTarget.setPointerCapture(d.id);
+    }
+    if (d.moved) setDragX(dx);
+  };
+  const endDrag = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d) return;
+    if (d.moved) {
+      justDragged.current = true;
+      setTimeout(() => {
+        justDragged.current = false;
+      }, 0);
+      if (dragX <= -60) go(1);
+      else if (dragX >= 60) go(-1);
+    }
+    setDragging(false);
+    setDragX(0);
   };
 
-  const handleModeChange = (nextMode: VoiceMode) => {
-    setMode(nextMode);
-    setPresetId(MODE_PRESETS[nextMode][0]!.id);
-    setCustomTopicDraft("");
-    setAppliedCustomTopic("");
-  };
+  const arrow =
+    "absolute top-[4.7rem] z-10 flex size-11 -translate-y-1/2 items-center justify-center border border-border bg-card text-foreground transition-colors hover:border-foreground sm:top-[6.2rem]";
 
   return (
-    <div className="space-y-6">
-      {/* 5-mode selector */}
-      <div role="tablist" aria-label="Voice AI modes" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        {HUB_MODES.map((m) => {
-          const Icon = MODE_ICON[m];
-          const meta = VOICE_MODE_META[m];
-          const active = mode === m;
-          return (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => handleModeChange(m)}
-              className={cn(
-                "flex min-h-12 items-center gap-2.5 border-2 px-3.5 py-2.5 text-left text-sm font-bold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
-                active
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-border bg-card text-foreground hover:border-foreground"
-              )}
-            >
-              <Icon className={cn("size-4 shrink-0", active ? "text-brand-yellow" : "text-primary")} aria-hidden />
-              <span className="truncate">{meta.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Topic presets + custom topic */}
-      <div className="flex flex-col gap-3 border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Topic presets">
-          {presets.map((preset) => {
-            const selected = !appliedCustomTopic && preset.id === activePreset.id;
+    <div className="space-y-3">
+      <div className="relative">
+        <button type="button" onClick={() => go(-1)} aria-label="Previous topic" className={cn(arrow, "left-1")}>
+          <ChevronLeft className="size-5" aria-hidden />
+        </button>
+        <button type="button" onClick={() => go(1)} aria-label="Next topic" className={cn(arrow, "right-1")}>
+          <ChevronRight className="size-5" aria-hidden />
+        </button>
+        <div
+          role="region"
+          aria-roledescription="carousel"
+          aria-label={label}
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          className={cn(
+            "grid touch-pan-y overflow-hidden py-1 outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
+            dragging ? "cursor-grabbing select-none" : "cursor-grab"
+          )}
+        >
+          {slides.map((slide, position) => {
+            const offset = offsetOf(position);
+            const active = offset === 0;
+            const near = Math.abs(offset) === 1;
             return (
-              <button
-                key={preset.id}
-                type="button"
+              <div
+                key={position}
+                data-slide=""
                 onClick={() => {
-                  setPresetId(preset.id);
-                  setCustomTopicDraft("");
-                  setAppliedCustomTopic("");
+                  if (!active && near && !justDragged.current) onIndexChange(position);
                 }}
-                aria-pressed={selected}
-                className={cn(
-                  "min-h-10 border px-3 py-1.5 text-sm font-semibold transition-colors",
-                  selected
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-background text-foreground hover:border-foreground"
-                )}
+                aria-hidden={active ? undefined : true}
+                aria-roledescription="slide"
+                aria-label={`${position + 1} of ${count}`}
+                style={{
+                  gridArea: "1 / 1",
+                  transform: `translateX(calc(${offset} * (100% + 1rem) + ${dragX}px)) scale(${active ? 1 : 0.93})`,
+                  opacity: active ? 1 : near ? 0.55 : 0,
+                  transition: dragging ? "none" : "transform 350ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms",
+                  pointerEvents: active || near ? "auto" : "none",
+                }}
+                className={cn("w-[78%] justify-self-center sm:w-[22rem]", near && "cursor-pointer hover:!opacity-80")}
               >
-                {preset.label}
-              </button>
+                <div inert={!active} className="h-full">
+                  {slide}
+                </div>
+              </div>
             );
           })}
         </div>
+      </div>
+      <div className="flex items-center justify-center gap-3">
+        <div className="flex items-center gap-1.5" aria-hidden>
+          {slides.map((_, dot) => (
+            <button
+              key={dot}
+              type="button"
+              tabIndex={-1}
+              onClick={() => onIndexChange(dot)}
+              className={cn("h-2 transition-all", dot === index ? "w-6 bg-foreground" : "w-2 bg-border hover:bg-muted-foreground")}
+            />
+          ))}
+        </div>
+        <span className="text-xs font-semibold text-muted-foreground" aria-live="polite">
+          {index + 1} of {count}
+        </span>
+      </div>
+    </div>
+  );
+}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            applyCustomTopic();
-          }}
-          className="flex items-center gap-2 sm:w-80"
-        >
-          <label htmlFor="voice-custom-topic" className="sr-only">
-            Or enter any topic
-          </label>
-          <input
-            id="voice-custom-topic"
-            type="text"
-            value={customTopicDraft}
-            onChange={(e) => setCustomTopicDraft(e.target.value)}
-            onBlur={applyCustomTopic}
-            placeholder="Or type any topic..."
-            maxLength={140}
-            className="min-h-10 w-full border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
-          />
+/** The pop-up with every topic as a card, plus a box for your own topic. */
+function TopicListDialog({
+  open,
+  onClose,
+  presets,
+  mode,
+  activeIndex,
+  customTopic,
+  onCustomTopicChange,
+  onPick,
+  onUseCustom,
+}: {
+  open: boolean;
+  onClose: () => void;
+  presets: VoicePreset[];
+  mode: VoiceMode;
+  activeIndex: number;
+  customTopic: string;
+  onCustomTopicChange: (value: string) => void;
+  onPick: (index: number) => void;
+  onUseCustom: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === ref.current) onClose();
+      }}
+      aria-labelledby="voice-topic-dialog-title"
+      className="m-auto w-[min(94vw,56rem)] max-w-none border border-border bg-background p-0 text-foreground backdrop:bg-foreground/60"
+    >
+      <div className="flex max-h-[86vh] flex-col">
+        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+          <h2 id="voice-topic-dialog-title" className="font-heading text-xl font-bold">
+            All topics
+          </h2>
           <button
-            type="submit"
-            disabled={customTopicDraft.trim() === appliedCustomTopic}
-            className="min-h-10 shrink-0 border border-border bg-background px-3 text-xs font-bold text-foreground transition-colors hover:border-foreground disabled:opacity-50"
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex size-10 items-center justify-center border border-border transition-colors hover:border-foreground"
           >
-            Apply
+            <X className="size-5" aria-hidden />
           </button>
-        </form>
+        </div>
+        <div className="space-y-5 overflow-y-auto p-5">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (customTopic.trim()) onUseCustom();
+            }}
+            className="flex flex-col gap-2 border border-dashed border-border bg-card p-4 sm:flex-row sm:items-center"
+          >
+            <label htmlFor="voice-dialog-custom" className="flex shrink-0 items-center gap-2 text-sm font-bold">
+              <PencilLine className="size-4 text-primary" aria-hidden />
+              Your own topic
+            </label>
+            <input
+              id="voice-dialog-custom"
+              type="text"
+              value={customTopic}
+              onChange={(event) => onCustomTopicChange(event.target.value)}
+              placeholder={CUSTOM_PLACEHOLDER[mode]}
+              maxLength={140}
+              className="min-h-10 w-full flex-1 border border-border bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-brand-yellow"
+            />
+            <button
+              type="submit"
+              disabled={!customTopic.trim()}
+              className="min-h-10 shrink-0 bg-primary px-4 text-sm font-bold text-primary-foreground transition-opacity disabled:opacity-40"
+            >
+              Use this topic
+            </button>
+          </form>
+
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {presets.map((preset, position) => {
+              const selected = position === activeIndex;
+              return (
+                <li key={preset.id}>
+                  <button
+                    type="button"
+                    onClick={() => onPick(position)}
+                    aria-pressed={selected}
+                    className={cn(
+                      "flex w-full overflow-hidden border text-left transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
+                      selected ? "border-primary ring-1 ring-primary" : "border-border hover:border-foreground"
+                    )}
+                  >
+                    <TopicArt id={preset.id} mode={mode} className="h-auto w-28 shrink-0 object-cover" />
+                    <span className="min-w-0 flex-1 bg-card p-3">
+                      <span className="block text-sm font-bold">{preset.label}</span>
+                      <span className="mt-1 line-clamp-2 block text-xs text-muted-foreground">{preset.topic}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+export function VoiceHubClient({
+  initialMode = null,
+  initialPresetId,
+}: {
+  initialMode?: VoiceMode | null;
+  initialPresetId?: string;
+}) {
+  const [mode, setMode] = useState<VoiceMode | null>(initialMode);
+  const allPresets = (m: VoiceMode) => [...MODE_PRESETS[m], ...EXTRA_PRESETS[m]];
+  const [topicIndex, setTopicIndex] = useState<number>(() => {
+    if (!initialMode || !initialPresetId) return 0;
+    const found = allPresets(initialMode).findIndex((p) => p.id === initialPresetId);
+    return found >= 0 ? found : 0;
+  });
+  const [customTopic, setCustomTopic] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+
+  const scrollToTop = () => {
+    requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+
+  const chooseMode = (next: VoiceMode) => {
+    setMode(next);
+    setTopicIndex(0);
+    setCustomTopic("");
+    scrollToTop();
+  };
+
+  const backToModes = () => {
+    setMode(null);
+    scrollToTop();
+  };
+
+  if (!mode) {
+    return (
+      <div ref={topRef} className="scroll-mt-6 space-y-5">
+        <div>
+          <h2 className="font-heading text-2xl font-bold text-foreground">What do you want to do?</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Tap one to continue.</p>
+        </div>
+        <ul className="divide-y divide-border border border-border bg-card">
+          {HUB_MODES.map((m) => {
+            const Icon = MODE_ICON[m];
+            const meta = VOICE_MODE_META[m];
+            const card = MODE_CARD[m];
+            const tile = MODE_TILE[m];
+            return (
+              <li key={m}>
+                <button
+                  type="button"
+                  onClick={() => chooseMode(m)}
+                  className="group flex w-full items-center gap-4 p-4 text-left outline-none transition-colors hover:bg-muted focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand-yellow"
+                >
+                  <span className={cn("flex size-12 shrink-0 items-center justify-center", tile.bg, tile.fg)}>
+                    <Icon className="size-6" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-bold text-foreground">{card.title}</span>
+                    <span className="block text-sm text-muted-foreground">{card.blurb}</span>
+                  </span>
+                  <span className="hidden shrink-0 text-xs font-semibold text-muted-foreground sm:block">About {meta.defaultMaxMinutes} min</span>
+                  <ArrowRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
+
+  const meta = VOICE_MODE_META[mode];
+  const card = MODE_CARD[mode];
+  const tile = MODE_TILE[mode];
+  const ModeIcon = MODE_ICON[mode];
+  const presets = allPresets(mode);
+  const onCustomSlide = topicIndex >= presets.length;
+  const activePreset = presets[Math.min(topicIndex, presets.length - 1)]!;
+  const appliedCustom = onCustomSlide ? customTopic.trim() : "";
+  const ready = !onCustomSlide || appliedCustom.length > 0;
+  const effectiveTopic = appliedCustom || activePreset.topic;
+  const effectiveTitle = appliedCustom ? `${meta.label}: ${appliedCustom.slice(0, 60)}` : activePreset.title;
+  const effectiveOpening = appliedCustom ? undefined : activePreset.opening;
+  const effectiveBoard = appliedCustom ? null : (activePreset.initialBoard ?? null);
+
+  const slides: ReactNode[] = [
+    ...presets.map((preset) => (
+      <article key={preset.id} className="h-full w-full overflow-hidden border border-border bg-card">
+        <TopicArt id={preset.id} mode={mode} className="aspect-video w-full" />
+        <div className="space-y-2 p-4">
+          <h3 className="font-heading text-lg font-bold text-foreground">{preset.label}</h3>
+          <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">{preset.topic}</p>
+          {preset.initialBoard ? (
+            <p className="flex items-center gap-1.5 pt-1 text-xs font-semibold text-foreground">
+              <LayoutPanelLeft className="size-3.5" aria-hidden />
+              Comes with a board
+            </p>
+          ) : null}
+        </div>
+      </article>
+    )),
+    <article key="custom" className="h-full w-full overflow-hidden border border-border bg-card">
+      <TopicArt id="custom" mode={mode} className="aspect-video w-full" />
+      <div className="space-y-2 p-5">
+        <h3 className="font-heading text-xl font-bold text-foreground">Your own topic</h3>
+        <label htmlFor="voice-custom-topic" className="sr-only">
+          Your own topic
+        </label>
+        <input
+          id="voice-custom-topic"
+          type="text"
+          value={customTopic}
+          onChange={(e) => setCustomTopic(e.target.value)}
+          placeholder={CUSTOM_PLACEHOLDER[mode]}
+          maxLength={140}
+          className="min-h-11 w-full border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-brand-yellow"
+        />
+        <p className="text-xs text-muted-foreground">Type anything. It is used for this call.</p>
+      </div>
+    </article>,
+  ];
+
+  return (
+    <div ref={topRef} className="scroll-mt-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={backToModes}
+          className="flex min-h-10 items-center gap-2 border border-border bg-card px-3 text-sm font-bold text-foreground transition-colors hover:border-foreground"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          All modes
+        </button>
+        <div className="flex items-center gap-3">
+          <span className="hidden items-center gap-2 text-sm font-bold text-foreground sm:flex">
+            <span className={cn("flex size-7 items-center justify-center", tile.bg, tile.fg)}>
+              <ModeIcon className="size-4" aria-hidden />
+            </span>
+            {card.title}
+          </span>
+          <button
+            type="button"
+            onClick={() => setListOpen(true)}
+            className="flex min-h-10 items-center gap-2 border border-foreground bg-foreground px-3 text-sm font-bold text-background transition-opacity hover:opacity-90"
+          >
+            <LayoutList className="size-4" aria-hidden />
+            See whole list
+          </button>
+        </div>
       </div>
 
-      {/* Reusable Voice AI Session */}
-      <VoiceAiWidget
+      <section aria-label="Choose a topic" className="space-y-3">
+        <p className="text-center text-sm text-muted-foreground">Swipe to pick a topic, or tap See whole list.</p>
+        <TopicCarousel slides={slides} index={topicIndex} onIndexChange={setTopicIndex} label="Topics" />
+      </section>
+
+      {ready ? (
+        <section aria-label="Start the call">
+          <VoiceAiWidget
+            mode={mode}
+            variant="split"
+            startStyle="button"
+            title={effectiveTitle}
+            topic={effectiveTopic}
+            opening={effectiveOpening}
+            initialBoard={effectiveBoard}
+          />
+        </section>
+      ) : (
+        <p className="border border-dashed border-border bg-card p-4 text-center text-sm text-muted-foreground">Type your topic above to start.</p>
+      )}
+
+      <TopicListDialog
+        open={listOpen}
+        onClose={() => setListOpen(false)}
+        presets={presets}
         mode={mode}
-        variant="split"
-        title={effectiveTitle}
-        topic={effectiveTopic}
-        opening={effectiveOpening}
-        initialBoard={effectiveBoard}
+        activeIndex={onCustomSlide ? -1 : topicIndex}
+        customTopic={customTopic}
+        onCustomTopicChange={setCustomTopic}
+        onPick={(position) => {
+          setTopicIndex(position);
+          setListOpen(false);
+        }}
+        onUseCustom={() => {
+          setTopicIndex(presets.length);
+          setListOpen(false);
+        }}
       />
     </div>
   );

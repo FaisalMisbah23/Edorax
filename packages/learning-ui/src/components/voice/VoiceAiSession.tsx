@@ -16,9 +16,14 @@ import {
   Square,
   Volume2,
   VolumeX,
+  PhoneOff,
+  Minimize2,
+  Maximize2,
 } from "lucide-react";
 import { Dot } from "../brand/dot";
 import { Button } from "../ui/button";
+import { playCallSound, primeCallSounds } from "../../lib/call-sounds";
+import { TutorAvatar } from "./TutorAvatar";
 import { VOICE_MODE_META, type VoiceMode } from "../../shared/voice/modes";
 import {
   VOICE_LIMITS,
@@ -99,6 +104,11 @@ export type VoiceAiSessionProps = {
   onVoiceNameChange?: (voice: VoiceLiveVoiceName) => void;
   initialBoard?: VoiceBoardData | null;
   settingsHref?: string;
+  /** "button" shows a single Let's start button instead of the full intro card. */
+  startStyle?: "card" | "button";
+  /** The signed-in learner's picture and name, shown on their call tile. */
+  userImage?: string | null;
+  userName?: string | null;
   className?: string;
 };
 
@@ -107,6 +117,53 @@ function formatClock(totalSeconds: number): string {
   const mins = Math.floor(safe / 60);
   const secs = safe % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+/** The learner's picture, or their initials when there is no picture or it does not load. */
+function UserPicture({ image, name }: { image?: string | null; name?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  const initials =
+    (name ?? "")
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((word) => word[0]?.toUpperCase() ?? "")
+      .join("") || "You";
+  if (image && !failed) {
+    // A plain img keeps this shared package free of Next.js imports.
+    return <img src={image} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="size-full object-cover" />;
+  }
+  return <span className="flex size-full items-center justify-center bg-primary text-3xl font-bold text-primary-foreground">{initials}</span>;
+}
+
+const CHAT_QUICK_REPLIES: Record<VoiceMode, string[]> = {
+  "learn-new": ["Explain it simpler", "Give me an example", "Test me on this"],
+  scenario: ["What do the logs show?", "Give me a hint", "What would you do?"],
+  interview: ["Can you repeat the question?", "Let me think for a moment"],
+  exercise: ["Give me a hint", "Check my approach", "What should I do first?"],
+  recall: ["Give me a hint", "Skip this one"],
+};
+
+const LEVEL_BAR_SHAPE = [0.35, 0.6, 0.85, 1, 0.8, 0.55, 0.9, 0.7, 0.45, 0.75, 0.5, 0.3];
+
+/** Sound bars that move with a voice level (0 to 1). Flat and dim when nobody is speaking. */
+function LevelBars({ level, active }: { level: number; active: boolean }) {
+  const boosted = Math.min(1, Math.sqrt(Math.max(0, level)));
+  return (
+    <div className="flex h-10 items-center justify-center gap-1.5" aria-hidden>
+      {LEVEL_BAR_SHAPE.map((shape, index) => (
+        <span
+          key={index}
+          className="w-1.5 rounded-full bg-current"
+          style={{
+            height: `${active ? 14 + boosted * shape * 86 : 10}%`,
+            opacity: active ? 1 : 0.3,
+            transition: "height 90ms ease-out, opacity 150ms ease-out",
+          }}
+        />
+      ))}
+    </div>
+  );
 }
 
 export function VoiceAiSession({
@@ -133,6 +190,9 @@ export function VoiceAiSession({
   onVoiceNameChange,
   initialBoard = null,
   settingsHref = "/settings",
+  startStyle = "card",
+  userImage,
+  userName,
   className,
 }: VoiceAiSessionProps) {
   const meta = VOICE_MODE_META[mode];
@@ -145,6 +205,7 @@ export function VoiceAiSession({
   const [handsFree, setHandsFree] = useState(false);
   const [liveTapToTalk, setLiveTapToTalk] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [textStarted, setTextStarted] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [boardVisible, setBoardVisible] = useState(true);
   const [draft, setDraft] = useState("");
@@ -394,12 +455,14 @@ export function VoiceAiSession({
   };
 
   const handleStartWithText = () => {
+    setTextStarted(true);
     setComposerOpen(true);
     speaker.setMuted(true);
     void onStart({ textOnly: true });
   };
 
   const handleRestart = () => {
+    setTextStarted(false);
     speaker.stop();
     voiceInput.cancel();
     voiceInput.clear();
@@ -409,6 +472,79 @@ export function VoiceAiSession({
     setTranscriptOpen(false);
     onRestart();
   };
+
+  // A live call fills the window (like a video call). The interview is also locked and full screen:
+  // the learner can only leave with the red button. Other modes can be minimized with the button or Esc.
+  // The small drawer and inline versions never take over the page.
+  const immersive = mode === "interview" && isLive;
+  const [minimized, setMinimized] = useState(false);
+  const overlay = isLive && !compact && (immersive || !minimized);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!overlay) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [overlay]);
+
+  useEffect(() => {
+    if (!overlay || immersive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMinimized(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [overlay, immersive]);
+
+  useEffect(() => {
+    if (!isLive) setMinimized(false);
+  }, [isLive]);
+
+  useEffect(() => {
+    if (!immersive) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const onFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    onFullscreenChange();
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen?.().catch(() => undefined);
+    }
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, [immersive]);
+
+  // A short sound when the live call connects, and one when the learner ends it.
+  const wasLiveRef = useRef(false);
+  useEffect(() => {
+    if (isLive && !wasLiveRef.current) playCallSound("start");
+    wasLiveRef.current = isLive;
+  }, [isLive]);
+  const endCall = () => {
+    playCallSound("end");
+    void onFinish();
+  };
+
+  // Typing is the main way to talk: show a chat app instead of the call stage.
+  const chatMode = !isLive && !isLiveDropped && Boolean(session) && (textStarted || !voiceInput.supported);
+  const chatSessionId = session?.id;
+  useEffect(() => {
+    if (chatMode) textInputRef.current?.focus();
+  }, [chatMode, chatSessionId]);
+  // The message box grows with the text. Shrink it back after a message is sent.
+  useEffect(() => {
+    if (!draft && textInputRef.current) textInputRef.current.style.height = "auto";
+  }, [draft]);
 
   // 1. Finished summary screen.
   if (session && session.status === "FINISHED" && session.summary) {
@@ -452,6 +588,78 @@ export function VoiceAiSession({
   // 2. Explicit start / consent state.
   if (!session) {
     const unavailable = status !== null && !status.available;
+    if (startStyle === "button") {
+      return (
+        <div className={cn("flex flex-col items-center gap-4 py-2 text-center", className)} data-testid="voice-session-ready">
+          {error ? (
+            <p role="alert" className="w-full max-w-xl border border-destructive bg-destructive/5 px-3 py-2 text-xs text-destructive">
+              {error}
+            </p>
+          ) : null}
+          {unavailable ? (
+            <div className="flex w-full max-w-xl flex-wrap items-center justify-between gap-3 border border-border bg-card p-3 text-sm">
+              <span className="text-muted-foreground">Add an AI provider key in Settings to start a voice session.</span>
+              <a
+                href={settingsHref}
+                className="inline-flex min-h-10 items-center bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-primary/90"
+              >
+                Open Settings
+              </a>
+            </div>
+          ) : (
+            <>
+              <Button
+                type="button"
+                onClick={() => {
+                  // Browsers allow full screen and sound only right after a click, so ask for both here.
+                  if (mode === "interview") void document.documentElement.requestFullscreen?.().catch(() => undefined);
+                  primeCallSounds();
+                  void onStart();
+                }}
+                disabled={busy}
+                className="h-14 min-w-64 px-10 text-base font-bold"
+              >
+                {busy ? <Loader2 className="size-5 motion-safe:animate-spin" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+                {busy ? "Connecting..." : "Let's start"}
+              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs font-semibold text-muted-foreground">
+                {onVoiceNameChange && status?.liveAvailable ? (
+                  <label className="flex items-center gap-2">
+                    <span>Voice</span>
+                    <select
+                      aria-label="Tutor voice"
+                      value={voiceName}
+                      onChange={(e) => onVoiceNameChange(e.target.value as VoiceLiveVoiceName)}
+                      disabled={busy}
+                      className="min-h-9 border border-border bg-background px-2 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      {VOICE_LIVE_VOICES.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleStartWithText}
+                  disabled={busy}
+                  className="flex min-h-9 items-center gap-1.5 text-foreground underline underline-offset-4 hover:text-primary disabled:opacity-50"
+                >
+                  <Keyboard className="size-3.5" aria-hidden />
+                  Type instead
+                </button>
+                {status?.source === "platform" && status.remainingTurns !== null ? (
+                  <span className="tabular-nums">{status.remainingTurns} turns left today</span>
+                ) : null}
+              </div>
+              <p className="max-w-md text-xs text-muted-foreground">Audio is not stored. Only the text transcript is saved.</p>
+            </>
+          )}
+        </div>
+      );
+    }
     return (
       <div
         className={cn(
@@ -521,7 +729,12 @@ export function VoiceAiSession({
             <div className="flex flex-wrap items-center gap-2.5">
               <Button
                 type="button"
-                onClick={() => void onStart()}
+                onClick={() => {
+                  // Browsers allow full screen and sound only right after a click, so ask for both here.
+                  if (mode === "interview") void document.documentElement.requestFullscreen?.().catch(() => undefined);
+                  primeCallSounds();
+                  void onStart();
+                }}
                 disabled={busy}
                 size={compact ? "sm" : "default"}
                 className="min-h-11"
@@ -655,9 +868,63 @@ export function VoiceAiSession({
         : 0;
 
   const showBoardPanel = Boolean(activeBoard) && (isSplit ? boardVisible : boardVisible && meta.supportsBoard);
+  const boardInCall = overlay && showBoardPanel && Boolean(activeBoard);
+  const PARTNER_LABEL: Record<VoiceMode, string> = {
+    interview: "Interviewer",
+    scenario: "Teammate",
+    exercise: "Coach",
+    "learn-new": "Tutor",
+    recall: "Quiz coach",
+  };
+  const partnerLabel = PARTNER_LABEL[mode];
   const activeError = error ?? live?.error ?? voiceInput.error;
   const isOpeningTurn = isLive && Boolean(live?.isOpeningTurn);
   const showIncomingTutorBubble = !isOpeningTurn && (Boolean(liveAssistantCaption) || (isAwaitingReply && !isSpeaking));
+
+  const composerNode = showComposer && !session.limitReached ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitMessage(draft);
+            }}
+            className={cn("flex items-end gap-2 border-t p-3", overlay ? "border-background/15 bg-foreground sm:px-8" : "border-border")}
+          >
+            <label htmlFor={`voice-input-${session.id}`} className="sr-only">
+              Type your response
+            </label>
+            <textarea
+              id={`voice-input-${session.id}`}
+              ref={textInputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void submitMessage(draft);
+                }
+              }}
+              rows={2}
+              maxLength={VOICE_LIMITS.turnTextMax}
+              placeholder={
+                isLive || voiceInput.supported
+                  ? "Or type your response here (Enter to send)..."
+                  : "Speech recognition is not available in this browser. Type your response..."
+              }
+              disabled={!isLive && busy}
+              className="min-h-11 flex-1 resize-none border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={(!isLive && busy) || !draft.trim()}
+              aria-label="Send response"
+              className="min-h-11 shrink-0"
+            >
+              <Send className="size-4" aria-hidden />
+              Send
+            </Button>
+          </form>
+  ) : null;
 
   return (
     <div
@@ -669,6 +936,436 @@ export function VoiceAiSession({
       data-testid="voice-session-active"
     >
       <div className={cn("flex min-w-0 flex-col", isSplit && showBoardPanel ? "lg:col-span-6 lg:border-r lg:border-border" : "")}>
+        {isLive ? (
+          <div
+            className={cn("flex min-w-0 flex-1 flex-col", overlay && "fixed inset-0 bg-foreground text-background")}
+            style={overlay ? { zIndex: 1000 } : compact ? undefined : { minHeight: isSplit ? "min(70vh, 640px)" : "min(78vh, 760px)" }}
+            role={overlay ? "dialog" : undefined}
+            aria-modal={overlay ? true : undefined}
+            aria-label={overlay ? (immersive ? "Interview in progress" : `${meta.label} call`) : undefined}
+            data-testid="voice-live-call"
+          >
+            <div className={cn("flex items-center justify-between gap-3 border-b px-4 py-3", overlay ? "border-background/15 sm:px-8" : "border-border")}>
+              <div className="flex min-w-0 items-center gap-3">
+                {overlay ? (
+                  <span className="flex shrink-0 items-center gap-2 text-xs font-bold uppercase tracking-wider">
+                    <span className={cn("size-2.5 rounded-full motion-safe:animate-pulse", immersive ? "bg-destructive" : "bg-brand-yellow")} aria-hidden />
+                    {immersive ? "Interview in progress" : `${meta.label} call`}
+                  </span>
+                ) : null}
+                <span className={cn("truncate text-sm font-semibold", overlay ? "text-background/70" : "text-foreground")}>{session.title}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                {immersive && !isFullscreen ? (
+                  <button
+                    type="button"
+                    onClick={() => void document.documentElement.requestFullscreen?.().catch(() => undefined)}
+                    className="border border-background/30 px-3 py-1.5 text-xs font-bold hover:bg-background/10"
+                  >
+                    Go full screen
+                  </button>
+                ) : null}
+                {!immersive && !compact ? (
+                  <button
+                    type="button"
+                    onClick={() => setMinimized((value) => !value)}
+                    aria-label={overlay ? "Minimize call" : "Open call in full window"}
+                    title={overlay ? "Minimize (Esc)" : "Full window"}
+                    className={cn(
+                      "flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-bold",
+                      overlay ? "border-background/30 hover:bg-background/10" : "border-border hover:bg-muted"
+                    )}
+                  >
+                    {overlay ? <Minimize2 className="size-3.5" aria-hidden /> : <Maximize2 className="size-3.5" aria-hidden />}
+                    {overlay ? "Minimize" : "Full window"}
+                  </button>
+                ) : null}
+                <span className={cn("text-sm font-semibold tabular-nums", overlay ? "text-background" : "text-muted-foreground")} aria-label="Elapsed time">
+                  {formatClock(elapsedTick)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <div className={cn("flex min-h-0 flex-1 items-center justify-center bg-foreground", compact ? "p-3" : boardInCall ? "min-h-72 p-4" : "p-4 sm:p-8")}>
+              <div className={cn("grid w-full gap-3 sm:gap-4", compact ? "grid-cols-2" : boardInCall ? "h-full max-w-xl grid-cols-2 lg:grid-cols-1 lg:grid-rows-2" : "max-w-5xl grid-cols-1 sm:grid-cols-2")}>
+                <div
+                  data-testid="voice-tile-tutor"
+                  className={cn(
+                    cn("relative flex flex-col items-center justify-center gap-2 rounded-xl border bg-background/5 text-background transition-colors", compact ? "min-h-36 p-3 pb-9" : boardInCall ? "min-h-0 p-3 pb-9" : "aspect-video min-h-48 p-4"),
+                    isSpeaking ? "border-brand-yellow ring-2 ring-brand-yellow" : "border-background/15"
+                  )}
+                >
+                  <div
+                    className={cn("overflow-hidden rounded-full border-2 border-background/30", compact ? "size-14" : boardInCall ? "size-16 sm:size-20" : "size-28 sm:size-32")}
+                    style={{ transform: `scale(${1 + (isSpeaking ? Math.min(1, Math.sqrt(live?.aiAudioLevel ?? 0)) * 0.12 : 0)})`, transition: "transform 90ms ease-out" }}
+                  >
+                    <TutorAvatar voice={voiceName} className="size-full" />
+                  </div>
+                  <div className={isSpeaking ? "text-brand-yellow" : "text-background/60"}>
+                    <LevelBars level={live?.aiAudioLevel ?? 0} active={isSpeaking} />
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                    <span className="bg-foreground/70 px-2 py-0.5 font-bold">{partnerLabel}</span>
+                    <span className="flex items-center gap-1.5 text-background/80">
+                      {working ? <Loader2 className="size-3.5 motion-safe:animate-spin" aria-hidden /> : <Volume2 className="size-3.5" aria-hidden />}
+                      {isSpeaking ? "Speaking" : working ? "Thinking" : "Listening"}
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  data-testid="voice-tile-you"
+                  className={cn(
+                    cn("relative flex flex-col items-center justify-center gap-2 rounded-xl border bg-background/5 text-background transition-colors", compact ? "min-h-36 p-3 pb-9" : boardInCall ? "min-h-0 p-3 pb-9" : "aspect-video min-h-48 p-4"),
+                    isListening && live?.userSpeaking ? "border-primary ring-2 ring-primary" : "border-background/15"
+                  )}
+                >
+                  <div
+                    className={cn("overflow-hidden rounded-full border-2 border-background/30", compact ? "size-14" : boardInCall ? "size-16 sm:size-20" : "size-28 sm:size-32")}
+                    style={{ transform: `scale(${1 + (isListening && live?.userSpeaking ? Math.min(1, Math.sqrt(live?.audioLevel ?? 0)) * 0.12 : 0)})`, transition: "transform 90ms ease-out" }}
+                  >
+                    <UserPicture image={userImage} name={userName} />
+                  </div>
+                  <div className={isListening && live?.userSpeaking ? "text-primary-foreground" : "text-background/60"}>
+                    <LevelBars level={live?.audioLevel ?? 0} active={Boolean(isListening && live?.userSpeaking)} />
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                    <span className="bg-foreground/70 px-2 py-0.5 font-bold">{userName?.trim().split(/\s+/)[0] || "You"}</span>
+                    <span className="flex items-center gap-1.5 text-background/80">
+                      {isListening ? <Mic className="size-3.5" aria-hidden /> : <MicOff className="size-3.5" aria-hidden />}
+                      {isMicStarting ? "Opening mic..." : !isListening ? "Mic is off" : live?.userSpeaking ? "Speaking" : "Mic is on"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {boardInCall && activeBoard ? (
+              <div className="max-h-[45vh] overflow-auto border-t border-background/15 bg-background text-foreground lg:max-h-none lg:w-[46%] lg:border-l lg:border-t-0">
+                <VoiceBoard board={activeBoard} className="border-0" />
+              </div>
+            ) : null}
+            </div>
+
+            <div
+              className={cn("min-h-20 border-t px-4 py-4 text-sm leading-relaxed", overlay ? "border-background/15 bg-foreground text-center text-base text-background sm:px-8" : "border-border bg-card text-foreground")}
+              aria-live="polite"
+              data-testid="voice-live-caption"
+            >
+              {liveAssistantCaption && !isAwaitingReply ? (
+                <p className="mx-auto line-clamp-3 max-w-3xl">{liveAssistantCaption}</p>
+              ) : liveUserCaption ? (
+                <p className={cn("mx-auto line-clamp-3 max-w-3xl", overlay ? "text-background/70" : "text-muted-foreground")}>{liveUserCaption}</p>
+              ) : (
+                <p className={cn("mx-auto max-w-3xl", overlay ? "text-background/60" : "text-muted-foreground")}>{statusHint}</p>
+              )}
+            </div>
+
+            {overlay ? composerNode : null}
+
+            <div className={cn("flex flex-wrap items-center justify-center gap-3 px-4 py-4", overlay ? "border-t border-background/15 bg-foreground" : "bg-background")}>
+              {live?.onSendNow && (live.userSpeaking || liveUserCaption) && !isSpeaking && !isAwaitingReply && !session.limitReached ? (
+                <Button type="button" variant="secondary" size="sm" onClick={live.onSendNow} className="min-h-11 text-xs font-bold">
+                  <Send className="size-3.5" aria-hidden />
+                  Done speaking
+                </Button>
+              ) : null}
+              {isSpeaking ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleInterrupt}
+                  aria-label="Interrupt AI response"
+                  className="min-h-11 text-xs font-bold"
+                >
+                  <Square className="size-3.5" aria-hidden />
+                  Stop
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant={isListening ? "default" : "destructive"}
+                size="icon"
+                onClick={() => void handleMicToggle()}
+                disabled={session.limitReached || isMicStarting || Boolean(live?.connecting)}
+                aria-label={isListening ? "Mute microphone" : "Unmute microphone"}
+                title={isListening ? "Mute mic" : "Unmute mic"}
+                className={cn("rounded-full", !isListening && "bg-destructive text-white hover:bg-destructive/90")}
+              >
+                {isListening ? <Mic className="size-5" aria-hidden /> : <MicOff className="size-5" aria-hidden />}
+              </Button>
+              <Button
+                type="button"
+                variant={showComposer ? "secondary" : "outline"}
+                size="icon"
+                onClick={() => setComposerOpen((open) => !open)}
+                aria-label="Type a message"
+                aria-pressed={showComposer}
+                title="Type instead"
+                className={cn("rounded-full", overlay && !showComposer && "border-background/30 bg-transparent text-background hover:bg-background/10 hover:text-background")}
+              >
+                <Keyboard className="size-5" aria-hidden />
+              </Button>
+              {immersive ? (
+                confirmEnd ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2" role="alertdialog" aria-label="End the interview?">
+                    <span className="text-sm font-semibold">End the interview?</span>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      onClick={() => endCall()}
+                      disabled={busy && session.canFinish}
+                      className="h-12 rounded-full bg-destructive px-6 text-sm font-bold text-white hover:bg-destructive/90"
+                    >
+                      <PhoneOff className="size-4" aria-hidden />
+                      Yes, end it
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setConfirmEnd(false)}
+                      className="h-12 rounded-full border-background/30 bg-transparent px-5 text-sm font-bold text-background hover:bg-background/10 hover:text-background"
+                    >
+                      Keep going
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => setConfirmEnd(true)}
+                    className="h-12 rounded-full bg-destructive px-6 text-sm font-bold text-white hover:bg-destructive/90"
+                  >
+                    <PhoneOff className="size-4" aria-hidden />
+                    {session.canFinish ? meta.finishCta : "End interview"}
+                  </Button>
+                )
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => endCall()}
+                  disabled={busy && session.canFinish}
+                  className="h-12 rounded-full bg-destructive px-5 text-sm font-bold text-white hover:bg-destructive/90"
+                >
+                  <PhoneOff className="size-4" aria-hidden />
+                  {session.canFinish ? meta.finishCta : "End call"}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : chatMode ? (
+          <div
+            className="flex min-w-0 shrink-0 flex-col bg-card"
+            style={{ height: compact ? "min(70vh, 30rem)" : isSplit ? "min(72vh, 640px)" : "min(78vh, 720px)" }}
+            data-testid="voice-chat"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="size-10 shrink-0 overflow-hidden rounded-full border border-border">
+                  <TutorAvatar voice={voiceName} className="size-full" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-foreground">{partnerLabel}</p>
+                  <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                    <span className={cn("size-2 rounded-full", working ? "bg-brand-yellow motion-safe:animate-pulse" : "bg-primary")} aria-hidden />
+                    {working ? "Typing..." : session.title}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className={cn("hidden text-xs font-semibold tabular-nums text-muted-foreground", !compact && "sm:inline")} aria-label="Turn count">
+                  {session.turnCount} / {session.maxTurns} turns
+                </span>
+                {activeBoard && (meta.supportsBoard || isSplit) ? (
+                  <button
+                    type="button"
+                    onClick={() => setBoardVisible((v) => !v)}
+                    aria-pressed={boardVisible}
+                    className="inline-flex min-h-9 items-center gap-1.5 border border-border bg-background px-2.5 text-xs font-bold text-foreground hover:border-foreground"
+                  >
+                    <LayoutPanelLeft className="size-3.5" aria-hidden />
+                    Board
+                  </button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => void onFinish()}
+                  disabled={busy && session.canFinish}
+                  className="min-h-9 bg-destructive font-bold text-white hover:bg-destructive/90"
+                >
+                  {session.canFinish ? meta.finishCta : "End chat"}
+                </Button>
+              </div>
+            </div>
+
+            <div
+              ref={timelineContainerRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
+              }}
+              role="log"
+              aria-live="polite"
+              aria-label="Conversation"
+              className="min-h-0 flex-1 space-y-1.5 overflow-y-auto bg-muted/40 px-3 py-4 sm:px-5"
+              data-testid="voice-timeline"
+            >
+              {session.transcript.length === 0 && !working && !liveAssistantCaption ? (
+                <p className="py-10 text-center text-sm text-muted-foreground">Say hello to start the chat.</p>
+              ) : null}
+
+              {session.transcript.map((turn, idx) => {
+                const isUser = turn.role === "user";
+                const previous = session.transcript[idx - 1];
+                const startsGroup = !previous || previous.role !== turn.role;
+                const time = new Date(turn.at);
+                return (
+                  <div key={`${turn.at}-${idx}`} className={cn("flex items-end gap-2", isUser ? "justify-end" : "justify-start", startsGroup && idx > 0 && "pt-2")}>
+                    {!isUser ? (
+                      <div className={cn("size-7 shrink-0 overflow-hidden rounded-full", !startsGroup && "invisible")} aria-hidden>
+                        <TutorAvatar voice={voiceName} className="size-full" />
+                      </div>
+                    ) : null}
+                    <div className={cn("flex max-w-[82%] flex-col", isUser ? "items-end" : "items-start")}>
+                      <div
+                        className={cn(
+                          "whitespace-pre-wrap break-words border px-3.5 py-2 text-sm leading-relaxed",
+                          isUser
+                            ? "rounded-2xl rounded-br-sm border-primary bg-primary text-primary-foreground"
+                            : "rounded-2xl rounded-bl-sm border-border bg-card text-foreground"
+                        )}
+                        data-testid={!isUser && idx === latestAssistantIndex ? "voice-caption" : undefined}
+                      >
+                        {turn.content}
+                      </div>
+                      {!Number.isNaN(time.getTime()) ? (
+                        <span className="mt-0.5 px-1 text-[10px] text-muted-foreground">
+                          {time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {pendingUserText && session.transcript[session.transcript.length - 1]?.content !== pendingUserText ? (
+                <div className="flex justify-end pt-2">
+                  <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm border border-primary bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground opacity-80">
+                    {pendingUserText}
+                  </div>
+                </div>
+              ) : null}
+
+              {liveAssistantCaption && isAwaitingReply ? (
+                <div className="flex items-end gap-2 pt-2">
+                  <div className="size-7 shrink-0 overflow-hidden rounded-full" aria-hidden>
+                    <TutorAvatar voice={voiceName} className="size-full" />
+                  </div>
+                  <div className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm border border-border bg-card px-3.5 py-2 text-sm leading-relaxed text-foreground">
+                    {liveAssistantCaption}
+                  </div>
+                </div>
+              ) : working ? (
+                <div className="flex items-end gap-2 pt-2" aria-label={`${partnerLabel} is typing`}>
+                  <div className="size-7 shrink-0 overflow-hidden rounded-full" aria-hidden>
+                    <TutorAvatar voice={voiceName} className="size-full" />
+                  </div>
+                  <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm border border-border bg-card px-4 py-3" aria-hidden>
+                    {[0, 1, 2].map((dot) => (
+                      <span
+                        key={dot}
+                        className="size-1.5 rounded-full bg-muted-foreground motion-safe:animate-bounce"
+                        style={{ animationDelay: `${dot * 140}ms` }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {!working && !session.limitReached && session.transcript[session.transcript.length - 1]?.role === "assistant" ? (
+                <div className="flex flex-wrap gap-2 pl-9 pt-2">
+                  {CHAT_QUICK_REPLIES[mode].map((reply) => (
+                    <button
+                      key={reply}
+                      type="button"
+                      onClick={() => void submitMessage(reply)}
+                      className="border border-primary bg-card px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                    >
+                      {reply}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {session.limitReached ? (
+              <p className="border-t border-border bg-card px-4 py-3 text-center text-sm text-muted-foreground">
+                You reached the turn limit. End the chat to see your summary.
+              </p>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitMessage(draft);
+                }}
+                className="border-t border-border bg-card px-3 py-3 sm:px-5"
+              >
+                <div className="flex items-end gap-2 rounded-2xl border border-border bg-background py-1.5 pl-4 pr-1.5 focus-within:border-primary">
+                  <label htmlFor={`chat-input-${session.id}`} className="sr-only">
+                    Message
+                  </label>
+                  <textarea
+                    id={`chat-input-${session.id}`}
+                    ref={textInputRef}
+                    value={draft}
+                    rows={1}
+                    maxLength={VOICE_LIMITS.turnTextMax}
+                    placeholder={`Message ${partnerLabel.toLowerCase()}...`}
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      e.currentTarget.style.height = "auto";
+                      e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 128)}px`;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        void submitMessage(draft);
+                      }
+                    }}
+                    className="max-h-32 min-h-9 flex-1 resize-none bg-transparent py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                  />
+                  {busy ? (
+                    <button
+                      type="button"
+                      onClick={handleInterrupt}
+                      aria-label="Interrupt AI response"
+                      title="Stop"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-foreground bg-background text-foreground transition-colors hover:bg-muted"
+                    >
+                      <Square className="size-3.5 fill-current" aria-hidden />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!draft.trim()}
+                      aria-label="Send message"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
+                    >
+                      <Send className="size-4" aria-hidden />
+                    </button>
+                  )}
+                </div>
+                <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">Enter to send, Shift and Enter for a new line.</p>
+              </form>
+            )}
+          </div>
+        ) : (
+          <>
         {/* Header bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
@@ -1002,30 +1699,6 @@ export function VoiceAiSession({
               </Button>
             )}
 
-            {isLive ? (
-              <Button
-                type="button"
-                variant={liveTapToTalk ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => void handleHandsFreeToggle()}
-                aria-pressed={liveTapToTalk}
-                className="min-h-11 text-xs"
-              >
-                {liveTapToTalk ? "Tap-to-talk on" : "Tap-to-talk"}
-              </Button>
-            ) : !isLiveDropped && voiceInput.supported ? (
-              <Button
-                type="button"
-                variant={handsFree ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => void handleHandsFreeToggle()}
-                aria-pressed={handsFree}
-                className="min-h-11 text-xs"
-              >
-                {handsFree ? "Hands-free on" : "Hands-free"}
-              </Button>
-            ) : null}
-
             {isLive &&
             live?.onSendNow &&
             (Boolean(live.userSpeaking) || Boolean(liveUserCaption)) &&
@@ -1043,73 +1716,6 @@ export function VoiceAiSession({
                 Done speaking
               </Button>
             ) : null}
-
-            {isLive && live?.onToggleHeadphonesMode ? (
-              <Button
-                type="button"
-                variant={live.headphonesMode ? "secondary" : "outline"}
-                size="sm"
-                onClick={live.onToggleHeadphonesMode}
-                aria-pressed={Boolean(live.headphonesMode)}
-                title={
-                  live.headphonesMode
-                    ? "Headphones mode active: instant soft interruption"
-                    : "Speakers mode active: extra echo protection for laptop speakers"
-                }
-                className="min-h-11 text-xs"
-              >
-                <Headphones className="size-4" aria-hidden />
-                {live.headphonesMode ? "Headphones" : "Speakers"}
-              </Button>
-            ) : null}
-
-            {isLive && live?.onToggleNoisyRoom ? (
-              <Button
-                type="button"
-                variant={live.noisyRoom ? "secondary" : "outline"}
-                size="sm"
-                onClick={live.onToggleNoisyRoom}
-                aria-pressed={Boolean(live.noisyRoom)}
-                title={
-                  live.noisyRoom
-                    ? "Noisy room filter active: ignores distant voices and ambient chatter"
-                    : "Standard room sensitivity: switch to Noisy room if others are talking nearby"
-                }
-                className="min-h-11 text-xs"
-              >
-                <ShieldCheck className="size-4" aria-hidden />
-                {live.noisyRoom ? "Noisy room" : "Quiet room"}
-              </Button>
-            ) : null}
-
-            {isLive && live?.onToggleLivePreview ? (
-              <Button
-                type="button"
-                variant={live.livePreviewEnabled ? "secondary" : "outline"}
-                size="sm"
-                onClick={live.onToggleLivePreview}
-                aria-pressed={Boolean(live.livePreviewEnabled)}
-                title="Toggle live preview captions while speaking (final transcript always comes from the live tutor)"
-                className="min-h-11 text-xs"
-              >
-                <MessageSquareText className="size-4" aria-hidden />
-                {live.livePreviewEnabled ? "Live captions" : "Final captions"}
-              </Button>
-            ) : null}
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleMuteToggle}
-              aria-label={isMuted ? "Unmute AI voice" : "Mute AI voice"}
-              aria-pressed={isMuted}
-              title={isMuted ? "Unmute AI" : "Mute AI"}
-              className="min-h-11 text-xs"
-            >
-              {isMuted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
-              <span className="hidden sm:inline">{isMuted ? "Unmute AI" : "Mute AI"}</span>
-            </Button>
 
             {isSpeaking || (!isLive && busy) ? (
               <Button
@@ -1179,55 +1785,15 @@ export function VoiceAiSession({
           </Button>
         </div>
 
+          </>
+        )}
+
         {/* Text fallback / hybrid composer */}
-        {showComposer && !session.limitReached ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submitMessage(draft);
-            }}
-            className="flex items-end gap-2 border-t border-border p-3"
-          >
-            <label htmlFor={`voice-input-${session.id}`} className="sr-only">
-              Type your response
-            </label>
-            <textarea
-              id={`voice-input-${session.id}`}
-              ref={textInputRef}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void submitMessage(draft);
-                }
-              }}
-              rows={2}
-              maxLength={VOICE_LIMITS.turnTextMax}
-              placeholder={
-                isLive || voiceInput.supported
-                  ? "Or type your response here (Enter to send)..."
-                  : "Speech recognition is not available in this browser. Type your response..."
-              }
-              disabled={!isLive && busy}
-              className="min-h-11 flex-1 resize-none border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-primary"
-            />
-            <Button
-              type="submit"
-              size="sm"
-              disabled={(!isLive && busy) || !draft.trim()}
-              aria-label="Send response"
-              className="min-h-11 shrink-0"
-            >
-              <Send className="size-4" aria-hidden />
-              Send
-            </Button>
-          </form>
-        ) : null}
+        {!overlay && !chatMode ? composerNode : null}
       </div>
 
       {/* Visual board panel */}
-      {showBoardPanel && activeBoard ? (
+      {showBoardPanel && activeBoard && !overlay ? (
         <div
           className={cn(
             isSplit ? "border-t border-border lg:col-span-6 lg:border-t-0" : "border-t border-border"
