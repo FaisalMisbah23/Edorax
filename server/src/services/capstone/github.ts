@@ -6,6 +6,9 @@ export type RepoRef = { owner: string; repo: string };
 
 export type RepoTreeEntry = { path: string; size: number };
 
+/** A tag and the commit it points at (GitHub's tag list gives both in one call). */
+export type RepoTag = { name: string; sha: string };
+
 export type CiStatus =
   | { state: "success"; runs: number }
   | { state: "failure"; failed: string[] }
@@ -15,15 +18,16 @@ export type CiStatus =
 export interface CapstoneRepoSource {
   /** Null when the repo does not exist, is private, or is unreachable. */
   repo(ref: RepoRef): Promise<{ defaultBranch: string; headSha: string; isPrivate: boolean } | null>;
-  tags(ref: RepoRef): Promise<string[]>;
+  tags(ref: RepoRef): Promise<RepoTag[]>;
   tree(ref: RepoRef, sha: string): Promise<{ entries: RepoTreeEntry[]; truncated: boolean }>;
   /** Raw file text, or null when missing or binary. Reads at most maxBytes. */
   file(ref: RepoRef, sha: string, path: string, maxBytes: number): Promise<string | null>;
   /**
    * GitHub Actions on one commit. `ignoreBranches` names the refs whose runs are not this
-   * check's business: the tags of the other capstones in the same repo (see summariseRuns).
+   * check's business: the tags of the other capstones in the same repo. `onlyBranch`, when set,
+   * judges by the runs that ref started and nothing else: the capstone's own tag (see summariseRuns).
    */
-  ci(ref: RepoRef, sha: string, ignoreBranches?: string[]): Promise<CiStatus>;
+  ci(ref: RepoRef, sha: string, ignoreBranches?: string[], onlyBranch?: string): Promise<CiStatus>;
   /** The latest run of one named check on a commit. */
   checkRun(ref: RepoRef, sha: string, name: string): Promise<CheckRunStatus>;
 }
@@ -92,8 +96,8 @@ export function githubRepoSource(options: { token?: string; fetchImpl?: FetchLik
       return { defaultBranch: repo.default_branch, headSha: commit.sha, isPrivate: repo.private };
     },
     async tags(ref) {
-      const tags = await json<Array<{ name: string }>>(`${base(ref)}/tags?per_page=100`);
-      return (tags ?? []).map((tag) => tag.name);
+      const tags = await json<Array<{ name: string; commit: { sha: string } }>>(`${base(ref)}/tags?per_page=100`);
+      return (tags ?? []).map((tag) => ({ name: tag.name, sha: tag.commit.sha }));
     },
     async tree(ref, sha) {
       const tree = await json<{ tree: Array<{ path: string; type: string; size?: number }>; truncated: boolean }>(
@@ -118,11 +122,11 @@ export function githubRepoSource(options: { token?: string; fetchImpl?: FetchLik
       if (bytes.includes(0)) return null;
       return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
     },
-    async ci(ref, sha, ignoreBranches = []) {
+    async ci(ref, sha, ignoreBranches = [], onlyBranch) {
       const runs = await json<{ workflow_runs: WorkflowRun[] }>(
         `${base(ref)}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=50`
       );
-      return summariseRuns(runs?.workflow_runs ?? [], ignoreBranches);
+      return summariseRuns(runs?.workflow_runs ?? [], ignoreBranches, onlyBranch);
     },
     async checkRun(ref, sha, name) {
       const result = await json<{ check_runs: Array<{ status: string; conclusion: string | null; started_at: string | null }> }>(
@@ -159,8 +163,13 @@ export type WorkflowRun = {
  * a commit that capstone 1 is also checked on, and a failure there says nothing about capstone 1.
  * So the runs started by the refs in `ignoreBranches` are left out. When that would leave nothing
  * to judge by, every run counts, as it did before.
+ *
+ * `onlyBranch` is stricter: only the runs that ref started count, and none means "none". A capstone
+ * graded on its tag passes on the tag's own run, because a course workflow can run the capstone's
+ * real checks only on a tag push, and a green branch run on the same commit proves nothing about them.
  */
-export function summariseRuns(runs: WorkflowRun[], ignoreBranches: string[] = []): CiStatus {
+export function summariseRuns(runs: WorkflowRun[], ignoreBranches: string[] = [], onlyBranch?: string): CiStatus {
+  if (onlyBranch !== undefined) runs = runs.filter((run) => run.head_branch === onlyBranch);
   if (runs.length === 0) return { state: "none" };
   const ignored = new Set(ignoreBranches);
   const own = runs.filter((run) => !(run.head_branch && ignored.has(run.head_branch)));

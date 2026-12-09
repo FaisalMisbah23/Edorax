@@ -24,7 +24,7 @@ import { dispatchNotification } from "../notifications/service.js";
 import { adjustEnrollmentPendingReviews, lockEnrollmentVariant, recomputeChapterProgress, recordBlockStats } from "../progress/compute.js";
 import { runAutomatedChecks } from "./automated.js";
 import { GitHubApiError, githubRepoSource, parseRepoUrl, type CapstoneRepoSource } from "./github.js";
-import { anthropicGrader, costMicroUsd, GraderError, recomputeReport, type GraderModel } from "./grade.js";
+import { anthropicGrader, costMicroUsd, gradeFromReport, GraderError, recomputeReport, sameCriterionScores, type GraderModel } from "./grade.js";
 import { gradeWithModel } from "./run-grade.js";
 import { assertLearnerMayCheck, remainingChecksToday, reserveModelCall, STALE_CHECK_MESSAGE, STALE_CHECK_MS } from "./limits.js";
 import { fetchPublicPage, type PublicPage } from "./safe-fetch.js";
@@ -282,8 +282,13 @@ export async function runCapstoneCheck(checkId: string, deps: CapstoneDeps = {})
       where: { id: { not: checkId }, blockId: check.blockId, userId: check.userId, commitSha, packId: check.packId, packVersion: check.packVersion, status: "DONE", OR: [{ aiCalled: true }, { reusedFromId: { not: null } }] },
       orderBy: { createdAt: "desc" },
     });
-    if (previous?.report && sameAutomated((previous.automated as AutomatedCheckResult[]) ?? [], automated)) {
-      const report = previous.report as unknown as CapstoneReport;
+    // Reuse the saved grade of the same commit, recomputed under today's rules. If the rules now
+    // score a criterion differently (a pack that moved a criterion to the automated checks, say),
+    // the saved model text no longer fits: grade again instead of reusing it.
+    const stored = previous?.report ? (previous.report as unknown as CapstoneReport) : null;
+    const recomputed = stored ? recomputeReport(config.rubric, automated, gradeFromReport(stored)) : null;
+    if (previous && stored && recomputed && sameAutomated((previous.automated as AutomatedCheckResult[]) ?? [], automated) && sameCriterionScores(stored, recomputed)) {
+      const report = recomputed;
       await finish({ status: "DONE", commitSha, automated: automated as unknown as Prisma.InputJsonValue, report: report as unknown as Prisma.InputJsonValue, percent: report.percent, completed: report.completed, reusedFromId: previous.reusedFromId ?? previous.id, model: previous.model });
       if (needsMentor(report)) await queueForMentor(checkId);
       if (report.completed) await issueCertificateAutomatically(check.enrollmentId).catch((error) => logger.warn({ err: error, enrollmentId: check.enrollmentId }, "automatic certificate issuance failed"));

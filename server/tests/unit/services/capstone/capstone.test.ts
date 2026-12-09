@@ -6,7 +6,7 @@ import { RubricPackSchema, CapstoneSubmitSchema, capstoneClientConfig, type Rubr
 import type { AutomatedCheckResult } from "../../../../src/shared/blocks/capstone-check/report.js";
 import { globToRegExp, normaliseText, parseTemplateRef, runAutomatedChecks } from "../../../../src/services/capstone/automated.js";
 import { githubRepoSource, summariseCheckRun, summariseRuns, parseRepoUrl, type CapstoneRepoSource, type CiStatus } from "../../../../src/services/capstone/github.js";
-import { anthropicGrader, buildGradePrompt, costMicroUsd, GraderError, recomputeReport, type ModelGrade } from "../../../../src/services/capstone/grade.js";
+import { anthropicGrader, buildGradePrompt, costMicroUsd, gradeFromReport, GraderError, recomputeReport, sameCriterionScores, type ModelGrade } from "../../../../src/services/capstone/grade.js";
 import { calibrationDir, loadCalibrationExamples, loadRubricPackFile, parseRubricPack } from "../../../../src/services/capstone/pack-loader.js";
 import { assertFetchableUrl, isPublicAddress } from "../../../../src/services/capstone/safe-fetch.js";
 import { selectSnapshotPaths } from "../../../../src/services/capstone/snapshot.js";
@@ -168,6 +168,16 @@ describe("GitHub reads", () => {
     const repo = { owner: "me", repo: "errand-tracker" };
     expect(await source.ci(repo, "7b50975")).toEqual({ state: "failure", failed: ["capstone"] });
     expect(await source.ci(repo, "7b50975", ["capstone-2"])).toEqual({ state: "success", runs: 1 });
+    // Judged by the capstone-2 tag's own run, the commit is red, whatever main says.
+    expect(await source.ci(repo, "7b50975", [], "capstone-2")).toEqual({ state: "failure", failed: ["capstone"] });
+    expect(await source.ci(repo, "7b50975", [], "capstone-3")).toEqual({ state: "none" });
+  });
+
+  it("reads each tag with the commit it points at, in the same single call", async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify([{ name: "capstone-4", commit: { sha: "80a1a01" } }]), { status: 200 }));
+    const source = githubRepoSource({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(await source.tags({ owner: "me", repo: "errand-tracker" })).toEqual([{ name: "capstone-4", sha: "80a1a01" }]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -204,7 +214,7 @@ describe("GitHub Actions summary", () => {
 function fakeSource(overrides: Partial<CapstoneRepoSource> = {}): CapstoneRepoSource {
   return {
     repo: async () => ({ defaultBranch: "main", headSha: "abc123", isPrivate: false }),
-    tags: async () => ["v1.0.0"],
+    tags: async () => [{ name: "v1.0.0", sha: "abc123" }],
     tree: async () => ({ entries: [{ path: "README.md", size: 10 }, { path: "src/links.ts", size: 100 }], truncated: false }),
     file: async (_ref, _sha, filePath) => `contents of ${filePath}`,
     ci: async () => ({ state: "success", runs: 2 }),
@@ -264,19 +274,19 @@ describe("automated checks", () => {
     const ci = vi.fn(async (_ref: unknown, _sha: string, ignore: string[] = []): Promise<CiStatus> =>
       ignore.includes("capstone-2") ? { state: "success", runs: 1 } : { state: "failure", failed: ["capstone"] });
     // A tag named like the default branch is never treated as another capstone.
-    const tags = vi.fn(async () => ["capstone-2", "capstone-1", "main"]);
+    const tags = vi.fn(async () => ["capstone-2", "capstone-1", "main"].map((name) => ({ name, sha: "abc123" })));
     const source = fakeSource({ ci, tags });
 
     const first = await runAutomatedChecks(pack("capstone-1"), { ref, liveUrl: null }, { source, fetchPage: page("") });
-    expect(ci).toHaveBeenLastCalledWith(ref, "abc123", ["capstone-2"]);
-    expect(first.results.find((r) => r.id === "ci_green")).toMatchObject({ status: "pass" });
-    expect(first.results.find((r) => r.id === "tag")).toMatchObject({ status: "pass", message: "Found the tag capstone-1." });
+    expect(ci).toHaveBeenLastCalledWith(ref, "abc123", ["capstone-2"], "capstone-1");
+    expect(first.results.find((r) => r.id === "ci_green")).toMatchObject({ status: "pass", message: "GitHub Actions passed on the capstone-1 tag (1 workflow)." });
+    expect(first.results.find((r) => r.id === "tag")).toMatchObject({ status: "pass", message: "Found the tag capstone-1 on the latest commit of main." });
     expect(first.stopped).toBe(false);
     // One GitHub call serves both the tag check and the CI check.
     expect(tags).toHaveBeenCalledTimes(1);
 
     const second = await runAutomatedChecks(pack("capstone-2"), { ref, liveUrl: null }, { source, fetchPage: page("") });
-    expect(ci).toHaveBeenLastCalledWith(ref, "abc123", ["capstone-1"]);
+    expect(ci).toHaveBeenLastCalledWith(ref, "abc123", ["capstone-1"], "capstone-2");
     expect(second.results.find((r) => r.id === "ci_green")).toMatchObject({ status: "fail" });
     expect(second.stopped).toBe(true);
   });
@@ -284,7 +294,7 @@ describe("automated checks", () => {
   it("stops the run when the release tag is missing, instead of grading on with a capped score", async () => {
     // A learner pushed main but not the capstone tag; grading went on and showed 40% with no reason.
     const pack: RubricPack = { ...samplePack(), automated: [{ check: "repo_public" }, { check: "tag", pattern: "capstone-4" }, { check: "ci_green" }] };
-    const source = fakeSource({ ci: vi.fn(async (): Promise<CiStatus> => ({ state: "success", runs: 1 })), tags: vi.fn(async () => ["capstone-1", "capstone-2", "capstone-3"]) });
+    const source = fakeSource({ ci: vi.fn(async (): Promise<CiStatus> => ({ state: "success", runs: 1 })), tags: vi.fn(async () => ["capstone-1", "capstone-2", "capstone-3"].map((name) => ({ name, sha: "old" }))) });
     const result = await runAutomatedChecks(pack, { ref, liveUrl: null }, { source, fetchPage: page("") });
     expect(result.results.find((r) => r.id === "tag")).toMatchObject({ status: "fail", blocking: true });
     expect(result.results.find((r) => r.id === "tag")!.message).toContain("git tag -a");
@@ -297,10 +307,66 @@ describe("automated checks", () => {
 
   it("asks GitHub for nothing extra when the pack has no tag check", async () => {
     const ci = vi.fn(async (): Promise<CiStatus> => ({ state: "success", runs: 2 }));
-    const tags = vi.fn(async () => ["v1.0.0"]);
+    const tags = vi.fn(async () => [{ name: "v1.0.0", sha: "abc123" }]);
     await runAutomatedChecks(samplePack(), { ref, liveUrl: "https://example.dev" }, { source: fakeSource({ ci, tags }), fetchPage: page("data-analytics") });
-    expect(ci).toHaveBeenCalledWith(ref, "abc123", []);
+    expect(ci).toHaveBeenCalledWith(ref, "abc123", [], undefined);
     expect(tags).not.toHaveBeenCalled();
+  });
+
+  describe("a capstone graded on its release tag", () => {
+    // The Level 1 capstone 4 case: the tag and the push to main sit on the same commit, both green.
+    const tagPack: RubricPack = { ...samplePack(), automated: [{ check: "repo_public" }, { check: "tag", pattern: "capstone-4" }, { check: "ci_green" }] };
+    const runsOn = (runs: Array<{ branch: string; conclusion: string; at: string }>) =>
+      vi.fn(async (_ref: unknown, _sha: string, ignore: string[] = [], only?: string): Promise<CiStatus> =>
+        summariseRuns(runs.map((r) => ({ name: "capstone", workflow_id: 1, status: "completed", conclusion: r.conclusion, created_at: r.at, head_branch: r.branch })), ignore, only));
+
+    it("fails with the exact commands when the tag is on an older commit than the one graded", async () => {
+      const source = fakeSource({ tags: async () => [{ name: "capstone-4", sha: "a9f5350aaaa" }], ci: runsOn([{ branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" }]) });
+      const run = await runAutomatedChecks(tagPack, { ref, liveUrl: null }, { source, fetchPage: page("") });
+      const tag = run.results.find((r) => r.id === "tag")!;
+      expect(tag).toMatchObject({ status: "fail", blocking: true });
+      expect(tag.message).toBe(
+        'Your capstone-4 tag is on commit a9f5350, but the latest commit on main is abc123. Move the tag to it: git tag -a -f capstone-4 -m "capstone-4", then git push -f origin capstone-4. Wait for its run to go green, then check again.'
+      );
+      expect(run.stopped).toBe(true);
+    });
+
+    it("judges CI by the tag's own run, so a red tag run is not hidden by a green push to main", async () => {
+      const ci = runsOn([
+        { branch: "capstone-4", conclusion: "failure", at: "2026-12-09T13:48:00Z" },
+        { branch: "main", conclusion: "success", at: "2026-12-09T13:48:30Z" },
+      ]);
+      const run = await runAutomatedChecks(tagPack, { ref, liveUrl: null }, { source: fakeSource({ tags: async () => [{ name: "capstone-4", sha: "abc123" }], ci }), fetchPage: page("") });
+      expect(run.results.find((r) => r.id === "ci_green")).toMatchObject({ status: "fail", message: "GitHub Actions failed on the capstone-4 tag: capstone. Fix the build and tests, push, then check again." });
+      expect(run.stopped).toBe(true);
+    });
+
+    it("says what to do when the tag started no run", async () => {
+      const ci = runsOn([{ branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" }]);
+      const run = await runAutomatedChecks(tagPack, { ref, liveUrl: null }, { source: fakeSource({ tags: async () => [{ name: "capstone-4", sha: "abc123" }], ci }), fetchPage: page("") });
+      expect(run.results.find((r) => r.id === "ci_green")!.message).toContain("git push -f origin capstone-4");
+      expect(run.stopped).toBe(true);
+    });
+
+    it("passes when the tag is on the graded commit and its run is green", async () => {
+      const ci = runsOn([
+        { branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" },
+        { branch: "capstone-4", conclusion: "success", at: "2026-12-09T13:48:33Z" },
+      ]);
+      const tags = vi.fn(async () => [{ name: "capstone-3", sha: "33266a3" }, { name: "capstone-4", sha: "abc123" }]);
+      const run = await runAutomatedChecks(tagPack, { ref, liveUrl: null }, { source: fakeSource({ tags, ci }), fetchPage: page("") });
+      expect(run.results.map((r) => [r.id, r.status])).toEqual([["repo_public", "pass"], ["tag", "pass"], ["ci_green", "pass"]]);
+      expect(run.stopped).toBe(false);
+      expect(tags).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the old rule when a pack sets atHead: false", async () => {
+      const lenient: RubricPack = { ...tagPack, automated: [{ check: "repo_public" }, { check: "tag", pattern: "capstone-4", atHead: false }, { check: "ci_green" }] };
+      const ci = runsOn([{ branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" }]);
+      const run = await runAutomatedChecks(lenient, { ref, liveUrl: null }, { source: fakeSource({ tags: async () => [{ name: "capstone-4", sha: "old" }], ci }), fetchPage: page("") });
+      expect(run.results.map((r) => [r.id, r.status])).toEqual([["repo_public", "pass"], ["tag", "pass"], ["ci_green", "pass"]]);
+      expect(ci).toHaveBeenCalledWith(ref, "abc123", [], undefined);
+    });
   });
 
   it("matches tags and paths with globs", () => {
@@ -435,6 +501,83 @@ describe("recomputed grade", () => {
     const report = recomputeReport(samplePack(), automated, null);
     expect(report).toMatchObject({ percent: 0, completed: false, graded: false, confidence: "high" });
     expect(report.whatIsLeft[0]!.steps).toContain("Open the Actions tab on GitHub and read the failing step.");
+  });
+
+  describe("a criterion scored by the automated checks", () => {
+    const checksPack = (): RubricPack =>
+      RubricPackSchema.parse({
+        ...samplePack(),
+        criteria: [
+          {
+            id: "checks-pass",
+            title: "The capstone checks pass on the tag",
+            weight: 50,
+            required: true,
+            gate: ["ci_green"],
+            scoredBy: "checks",
+            lookFor: "The run on the tag is green.",
+            levels: { 0: "The run is red or missing.", 4: "The run on the tag is green." },
+          },
+          ...samplePack().criteria,
+        ],
+      });
+
+    it("gets full marks when its checks pass, even when the model says 0", () => {
+      // The Level 1 capstone 4 case: every check passed, and the model still gave this criterion 0 because it
+      // "could not see" the run on the tag. Half the score went with it.
+      const report = recomputeReport(checksPack(), allPass(), grade({ "checks-pass": 0, "proposal-links": 2, readme: 1, tests: 2 }));
+      expect(report.criteria[0]).toMatchObject({ id: "checks-pass", score: 4, max: 4, met: true, evidence: ["ok"], missing: [] });
+      expect(report.percent).toBe(93);
+      expect(report.completed).toBe(true);
+      expect(report.whatIsLeft.some((item) => item.criterionId === "checks-pass")).toBe(false);
+    });
+
+    it("scores 0 when a check failed, even when the model says full marks, and leaves the fix to the check", () => {
+      const automated = allPass().map((r) => (r.id === "ci_green" ? { ...r, status: "fail" as const, blocking: false, message: "GitHub Actions failed on the capstone-4 tag: capstone." } : r));
+      const report = recomputeReport(checksPack(), automated, grade({ "checks-pass": 4, "proposal-links": 2, readme: 2, tests: 2 }));
+      expect(report.criteria[0]).toMatchObject({ score: 0, met: false, gatedBy: ["ci_green"], missing: ["GitHub Actions failed on the capstone-4 tag: capstone."] });
+      expect(report.completed).toBe(false);
+      expect(report.whatIsLeft[0]).toMatchObject({ criterionId: null, title: "Get the build and tests green" });
+      expect(report.whatIsLeft.map((item) => item.criterionId)).not.toContain("checks-pass");
+    });
+
+    it("is kept out of the rubric the model grades", () => {
+      const prompt = buildGradePrompt({
+        pack: checksPack(),
+        automated: allPass(),
+        repoUrl: "https://github.com/me/site",
+        commitSha: "abc",
+        liveUrl: null,
+        snapshot: { files: [], tree: [], treeOmitted: 0, skippedForBudget: [], chars: 0 },
+        livePage: null,
+      });
+      expect(prompt.user).not.toContain("- id: checks-pass");
+      expect(prompt.user).toContain("Already scored by the platform from the automated checks");
+      expect(prompt.user).toContain("The capstone checks pass on the tag");
+      expect(prompt.user).toContain("- id: readme");
+    });
+
+    it("must name the checks that decide it", () => {
+      const pack = checksPack();
+      const bad = { ...pack, criteria: [{ ...pack.criteria[0]!, gate: [] }, ...pack.criteria.slice(1)] };
+      expect(RubricPackSchema.safeParse(bad).success).toBe(false);
+      expect(samplePack().criteria.every((criterion) => criterion.scoredBy === "model")).toBe(true);
+    });
+
+    it("recomputes a saved grade under today's rules, and tells when the saved grade no longer fits", () => {
+      // The grade saved before the pack moved checks-pass to the automated checks.
+      const saved = recomputeReport(
+        { ...checksPack(), criteria: checksPack().criteria.map((c) => ({ ...c, scoredBy: "model" as const })) },
+        allPass(),
+        grade({ "checks-pass": 0, "proposal-links": 2, readme: 1, tests: 2 })
+      );
+      expect(saved.criteria[0]!.score).toBe(0);
+      const now = recomputeReport(checksPack(), allPass(), gradeFromReport(saved));
+      expect(now.criteria[0]!.score).toBe(4);
+      expect(sameCriterionScores(saved, now)).toBe(false);
+      // The same rules give the same report back, so the saved grade can be reused.
+      expect(sameCriterionScores(now, recomputeReport(checksPack(), allPass(), gradeFromReport(now)))).toBe(true);
+    });
   });
 
   it("removes long dashes from model text", () => {
