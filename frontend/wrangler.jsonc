@@ -1,0 +1,26 @@
+// Cloudflare Workers hosting for the web app, built with OpenNext (open-next.config.ts).
+// Build and deploy: `pnpm cf:deploy`. API_URL is also read at build time by next.config.ts.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "edorax-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "edorax-web" }],
+  "routes": [
+    { "pattern": "www.edorax.com", "custom_domain": true },
+    { "pattern": "edorax.com", "custom_domain": true }
+  ],
+  "observability": { "enabled": true },
+  // The source maps are over the 60 MB upload limit; error traces come from Sentry instead.
+  "upload_source_maps": false,
+  "vars": {
+    "API_URL": "https://api.edorax.com",
+    "APP_URL": "https://www.edorax.com",
+    "NARRATION_BASE_URL": "https://audio.edorax.com"
+  }
+}
