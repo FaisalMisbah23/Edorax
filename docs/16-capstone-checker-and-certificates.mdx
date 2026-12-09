@@ -32,7 +32,10 @@ and cost, plus every earlier check. The review form is prefilled from the AI res
 **Approve** confirms the mentor's review, and changing the feedback, score or verdict overrides it.
 This writes the ordinary `Review` row, so the queue, notifications and needs-revision loop work as
 today. Mentor review does not gate certificate issuance: an AI-completed capstone counts when its
-report has passed, and the certificate is issued when the course is complete.
+report has passed, and the certificate is issued when the course is complete. A mentor's approval
+also counts: when the checker scores a capstone below the pass mark and the mentor, after reviewing
+it by hand, presses **Approve**, that capstone counts towards the certificate, and the certificate is
+issued at once if nothing else is missing. **Needs revision** never counts.
 
 ## How a check runs
 
@@ -46,7 +49,7 @@ submit -> automated checks -> (stop early if a hard gate fails) -> Sonnet grade 
 | --- | --- |
 | Repo reachable | GitHub API: repo exists and is public, default branch, head commit SHA |
 | Builds and tests pass | Status of the latest GitHub Actions run on that commit. We never run learner code on our servers. Each capstone template ships a CI workflow. |
-| Tags | Required tag pattern exists (for example `v1.*`) |
+| Tags | A tag matching the pattern (for example `capstone-4` or `v1.*`) is on the commit being graded, the newest commit of the default branch. A tag on an older commit fails with the commands to move it. `atHead: false` only asks that the tag exists. |
 | Files | Required paths exist (README, workflow, tests folder) |
 | Live URL responds | HTTPS GET returns 2xx within 5 s (Level 2) |
 | Live page contains | Optional text on the live page (for example the analytics snippet) |
@@ -78,7 +81,19 @@ The server recomputes `percent` and `completed` from the criterion scores and th
 so the model cannot claim 100% with a failing gate. A criterion tied to a failed automated
 check is capped at 0.
 
-**Same commit, same pack version: no new call.** The previous result is returned free.
+**Criteria the checks decide (`scoredBy: checks`).** Some criteria are fully proven by the
+automated checks, for example "the capstone checks pass on the tag". Mark them `scoredBy: checks`
+and list the deciding checks in `gate`. They get full marks when every gate check passed and 0
+otherwise, the model is not shown them and its score for them is ignored, and the failed checks'
+own steps are the "what is left". Leaving such a criterion to the model went wrong in December
+2026: with every check green, the model gave Level 1's checks-pass criterion 0 because it "could
+not see" the tag's run, which cost the learner half the score. Use `scoredBy: checks` whenever the
+levels are only "the checks passed" and "they did not".
+
+**Same commit, same pack version: no new call.** The saved grade is recomputed under the current
+rules and returned free. If the current rules score any criterion differently from the saved
+grade (a pack moved a criterion to `scoredBy: checks`, say), the saved model text no longer fits
+and the submission is graded again.
 
 ## Cost
 
@@ -128,6 +143,16 @@ snapshot:                       # which files the grader reads, in priority orde
   include: ["README.md", "src/**", "docs/**"]
   exclude: ["**/*.lock", "**/node_modules/**"]
 criteria:
+  - id: checks-pass
+    title: The checks pass on the release tag
+    weight: 40
+    required: true
+    gate: [ci_green, tag]
+    scoredBy: checks            # decided by the gate checks alone; the model never scores it
+    lookFor: The CI run started by the v1 tag is green.
+    levels:
+      0: The run is red, missing or not on the tag.
+      4: The run on the tag is green.
   - id: proposal-links
     title: Tracked proposal links
     weight: 20
@@ -148,9 +173,11 @@ pack has a `tag` check, runs started by a tag that does not match the pack's pat
 unless they are the only runs on that commit. So a failed `capstone-2` run does not block the
 check of capstone 1.
 
-A known gap: `ci_green` does not ask for a run on the capstone's own tag. If the newest commit has
-only a branch run, that run decides, even when the course workflow runs the capstone's real checks
-only on the tag.
+When the pack's `tag` check finds its tag on the graded commit, `ci_green` judges by the runs
+that tag started and nothing else: a course workflow can run the capstone's real checks only on a
+tag push, so a green push to the branch on the same commit proves nothing about them. No run from
+the tag fails with the command to push the tag again. (Before December 2026 a branch run could
+decide, which this closes.)
 
 ```yaml
 # calibration/strong-submission.yaml
