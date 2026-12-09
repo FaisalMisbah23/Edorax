@@ -45,11 +45,11 @@ const AutomatedCheckSpecSchema = z.discriminatedUnion("check", [
   z.object({ check: z.literal("repo_public"), id: checkId.optional() }).strict(),
   z.object({ check: z.literal("ci_green"), id: checkId.optional(), stop }).strict(),
   /**
-   * A release tag matching `pattern`. By default it must point at the commit being graded (the
-   * newest commit of the default branch), and `ci_green` then judges by the runs that tag started.
-   * `atHead: false` only asks that the tag exists, as before.
+   * A release tag matching `pattern`. By default (`gradeAt: tag`) the tag is the submission: the
+   * commit it points at is the one graded, and `ci_green` judges by the runs that tag started.
+   * `gradeAt: branch` grades the newest commit of the default branch and only asks that the tag exists.
    */
-  z.object({ check: z.literal("tag"), id: checkId.optional(), pattern: z.string().min(1).max(80), atHead: z.boolean().optional(), stop }).strict(),
+  z.object({ check: z.literal("tag"), id: checkId.optional(), pattern: z.string().min(1).max(80), gradeAt: z.enum(["tag", "branch"]).optional(), stop }).strict(),
   z.object({ check: z.literal("files"), id: checkId.optional(), paths: z.array(z.string().min(1).max(200)).min(1).max(30), stop }).strict(),
   /** Course-owned files (workflow, supplied tests) must be byte-identical to the template at a tag. */
   z.object({ check: z.literal("files_match"), id: checkId.optional(), paths: z.array(repoPath).min(1).max(20), against: z.string().regex(TEMPLATE_REF, "Use https://github.com/owner/repo@<tag or commit>"), stop }).strict(),

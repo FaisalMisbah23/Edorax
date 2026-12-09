@@ -51,7 +51,7 @@ submit -> automated checks -> (stop early if a hard gate fails) -> Sonnet grade 
 | --- | --- |
 | Repo reachable | GitHub API: repo exists and is public, default branch, head commit SHA |
 | Builds and tests pass | Status of the latest GitHub Actions run on that commit. We never run learner code on our servers. Each capstone template ships a CI workflow. |
-| Tags | A tag matching the pattern (for example `capstone-4` or `v1.*`) is on the commit being graded, the newest commit of the default branch. A tag on an older commit fails with the commands to move it. `atHead: false` only asks that the tag exists. |
+| Tags | A tag matching the pattern (for example `capstone-4` or `v1.*`) exists. By default (`gradeAt: tag`) the tag is the submission: the commit it points at is the one graded, and the report says so when that is not the newest commit, with the commands to move the tag. `gradeAt: branch` grades the newest commit of the default branch instead. |
 | Files | Required paths exist (README, workflow, tests folder) |
 | Live URL responds | HTTPS GET returns 2xx within 5 s (Level 2) |
 | Live page contains | Optional text on the live page (for example the analytics snippet) |
@@ -168,18 +168,20 @@ criteria:
 oralExam: { enabled: false }    # Level 3 hook, see below
 ```
 
-What `ci_green` reads: the GitHub Actions runs on the newest commit of the default branch, and
-the latest run of each workflow decides. One rule on top of that, for a course that keeps several
+What `ci_green` reads: the GitHub Actions runs on the graded commit (the release tag's commit, or
+the newest commit of the default branch when the pack has no tag), and the latest run of each
+workflow decides. One rule on top of that, for a course that keeps several
 capstones in one repo with a tag for each (Level 1 has `capstone-1` to `capstone-4`): when the
 pack has a `tag` check, runs started by a tag that does not match the pack's pattern are left out,
 unless they are the only runs on that commit. So a failed `capstone-2` run does not block the
 check of capstone 1.
 
-When the pack's `tag` check finds its tag on the graded commit, `ci_green` judges by the runs
-that tag started and nothing else: a course workflow can run the capstone's real checks only on a
-tag push, so a green push to the branch on the same commit proves nothing about them. No run from
-the tag fails with the command to push the tag again. (Before December 2026 a branch run could
-decide, which this closes.)
+When the pack grades a tag, `ci_green` judges by the runs that tag started and nothing else: a
+course workflow can run the capstone's real checks only on a tag push, so a green push to the
+branch on the same commit proves nothing about them. No run from the tag fails with the command to
+push the tag again. Grading the tagged commit also lets a learner check an earlier capstone after
+later work has changed the code (Level 1's capstone 3 needs `src/db.js`, which module 4 removes).
+(Before December 2026 the newest commit of the branch was graded and a branch run could decide.)
 
 ```yaml
 # calibration/strong-submission.yaml

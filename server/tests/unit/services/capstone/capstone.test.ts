@@ -280,7 +280,7 @@ describe("automated checks", () => {
     const first = await runAutomatedChecks(pack("capstone-1"), { ref, liveUrl: null }, { source, fetchPage: page("") });
     expect(ci).toHaveBeenLastCalledWith(ref, "abc123", ["capstone-2"], "capstone-1");
     expect(first.results.find((r) => r.id === "ci_green")).toMatchObject({ status: "pass", message: "GitHub Actions passed on the capstone-1 tag (1 workflow)." });
-    expect(first.results.find((r) => r.id === "tag")).toMatchObject({ status: "pass", message: "Found the tag capstone-1 on the latest commit of main." });
+    expect(first.results.find((r) => r.id === "tag")).toMatchObject({ status: "pass", message: "Found the tag capstone-1 on your latest commit." });
     expect(first.stopped).toBe(false);
     // One GitHub call serves both the tag check and the CI check.
     expect(tags).toHaveBeenCalledTimes(1);
@@ -320,15 +320,23 @@ describe("automated checks", () => {
       vi.fn(async (_ref: unknown, _sha: string, ignore: string[] = [], only?: string): Promise<CiStatus> =>
         summariseRuns(runs.map((r) => ({ name: "capstone", workflow_id: 1, status: "completed", conclusion: r.conclusion, created_at: r.at, head_branch: r.branch })), ignore, only));
 
-    it("fails with the exact commands when the tag is on an older commit than the one graded", async () => {
-      const source = fakeSource({ tags: async () => [{ name: "capstone-4", sha: "a9f5350aaaa" }], ci: runsOn([{ branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" }]) });
-      const run = await runAutomatedChecks(tagPack, { ref, liveUrl: null }, { source, fetchPage: page("") });
-      const tag = run.results.find((r) => r.id === "tag")!;
-      expect(tag).toMatchObject({ status: "fail", blocking: true });
-      expect(tag.message).toBe(
-        'Your capstone-4 tag is on commit a9f5350, but the latest commit on main is abc123. Move the tag to it: git tag -a -f capstone-4 -m "capstone-4", then git push -f origin capstone-4. Wait for its run to go green, then check again.'
-      );
-      expect(run.stopped).toBe(true);
+    it("grades the commit the tag points at, so an earlier capstone can be checked after later work", async () => {
+      // Level 1 keeps four capstones in one repo. Capstone 3 needs src/db.js, and module 4 removes it,
+      // so checking capstone 3 against the newest commit of main would fail for correct work.
+      const tree = vi.fn(async (_ref: unknown, sha: string) => ({ entries: [{ path: sha === "a9f5350aaaa" ? "src/db.js" : "src/store.js", size: 10 }], truncated: false }));
+      const ci = runsOn([{ branch: "capstone-4", conclusion: "success", at: "2026-12-07T12:53:11Z" }]);
+      const filesPack: RubricPack = { ...tagPack, automated: [...tagPack.automated, { check: "files", paths: ["src/db.js"] }] };
+      const source = fakeSource({ tags: async () => [{ name: "capstone-4", sha: "a9f5350aaaa" }], ci, tree });
+      const run = await runAutomatedChecks(filesPack, { ref, liveUrl: null }, { source, fetchPage: page("") });
+      expect(tree).toHaveBeenCalledWith(ref, "a9f5350aaaa");
+      expect(run.repo).toMatchObject({ commitSha: "a9f5350aaaa", headSha: "abc123", releaseTag: { name: "capstone-4" } });
+      expect(ci).toHaveBeenCalledWith(ref, "a9f5350aaaa", [], "capstone-4");
+      expect(run.results.map((r) => [r.id, r.status])).toEqual([["repo_public", "pass"], ["tag", "pass"], ["ci_green", "pass"], ["files", "pass"]]);
+      expect(run.results[0]!.message).toBe("Found the repo. Checking the commit your capstone-4 tag points at (a9f5350).");
+      // The learner is told the tag is not on their latest commit, and how to move it if they meant to.
+      expect(run.results[1]!.message).toContain("which is not your latest commit on main (abc123)");
+      expect(run.results[1]!.message).toContain('git tag -a -f capstone-4 -m "capstone-4"');
+      expect(run.stopped).toBe(false);
     });
 
     it("judges CI by the tag's own run, so a red tag run is not hidden by a green push to main", async () => {
@@ -360,8 +368,8 @@ describe("automated checks", () => {
       expect(tags).toHaveBeenCalledTimes(1);
     });
 
-    it("keeps the old rule when a pack sets atHead: false", async () => {
-      const lenient: RubricPack = { ...tagPack, automated: [{ check: "repo_public" }, { check: "tag", pattern: "capstone-4", atHead: false }, { check: "ci_green" }] };
+    it("grades the newest commit of main when a pack sets gradeAt: branch", async () => {
+      const lenient: RubricPack = { ...tagPack, automated: [{ check: "repo_public" }, { check: "tag", pattern: "capstone-4", gradeAt: "branch" }, { check: "ci_green" }] };
       const ci = runsOn([{ branch: "main", conclusion: "success", at: "2026-12-09T13:47:26Z" }]);
       const run = await runAutomatedChecks(lenient, { ref, liveUrl: null }, { source: fakeSource({ tags: async () => [{ name: "capstone-4", sha: "old" }], ci }), fetchPage: page("") });
       expect(run.results.map((r) => [r.id, r.status])).toEqual([["repo_public", "pass"], ["tag", "pass"], ["ci_green", "pass"]]);
