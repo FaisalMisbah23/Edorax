@@ -1,60 +1,57 @@
 import Link from "next/link";
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
-import { getHomeCatalog } from "@/lib/home-catalog";
-import { COURSE_CATEGORY_INFO } from "@/lib/course-categories";
+import { getHomeCatalogResult } from "@/lib/home-catalog";
+import { HOME_SKILLS, skillsForCourse, sortHomeCourses } from "@/lib/home-course-skills";
+import { withoutGuidedTracks } from "@/lib/guided-labs";
+import type { CourseCategory } from "@/shared/domain/enums";
 import { Dot } from "@/components/brand/dot";
-import { CourseFilter, type CourseCard } from "./home-courses";
-import { TrackPicker, type TrackView } from "./home-tracks";
+import { TopCourses, type CourseCard, type CourseTone } from "./home-courses";
+import { CareerTracks, type TrackView } from "./home-tracks";
 import s from "./home-sections.module.css";
 
 // The home page under the hero, built to help a visitor decide: real numbers, a role picker
 // with the courses, hours and price, the top courses with a skill filter, the shell labs and
 // their launch video, the certificate, pricing and the questions people ask before paying.
-// Course data comes from the live catalog, so new courses show up without a code change;
-// a course missing from the catalog is skipped. Catalog descriptions are never shown here
-// (they open with the trainer's byline).
+// Course data comes from the live catalog, so new courses show up without a code change.
+// The Explore courses card and its skill filters are built entirely from catalog data (see
+// lib/home-course-skills.ts), with the same eligibility as /catalog. The Career tracks below are
+// an editorial, ordered path per role (the role, its order and its slugs are listed here), but
+// every title, hour count, price and total in them comes from the catalog, and a
+// slug missing from the catalog is skipped.
 
 const SHELL_LABS = [["Linux", 19], ["Docker", 8], ["Ansible", 9], ["Kubernetes", 10]] as const;
 const SHELL_LAB_COUNT = SHELL_LABS.reduce((sum, [, n]) => sum + n, 0);
 
 const TRACKS = [
-  { id: "cloud", title: "Cloud and DevOps engineer", line: "From how networks work to running real systems on AWS. Plus 46 free shell labs.", slugs: ["networking", "docker-in-practice", "terraform-in-practice", "ansible-in-practice", "aws-in-practice"] },
+  { id: "cloud", title: "Cloud and DevOps engineer", line: "From how networks work to running real systems on AWS.", slugs: ["networking", "docker-in-practice", "terraform-in-practice", "ansible-in-practice", "aws-in-practice"] },
   { id: "ai", title: "AI engineer", line: "Build with AI, then measure it, trust it and explain it in interviews.", slugs: ["build-with-ai", "rag-eval-harness", "ai-evals-harnesses", "ai-engineering-interview"] },
   { id: "swe", title: "Software engineer", line: "Start free with the web basics, then the ideas real teams use.", slugs: ["html-foundations", "css-fundamentals", "dw-level-1", "software-engineering-concepts", "database-challenges", "system-design"] },
   { id: "career", title: "Career and communication", line: "Say it clearly, work well with people and get the call.", slugs: ["communication", "business-communication", "collaboration", "career-brand", "founder-interviews"] },
 ];
 
-// Top courses, in order, each with the skill button that shows it.
-const TOP: [string, string][] = [
-  ["system-design", "System design"],
-  ["aws-in-practice", "Cloud and DevOps"],
-  ["docker-in-practice", "Cloud and DevOps"],
-  ["ai-evals-harnesses", "AI engineering"],
-  ["networking", "Networking"],
-  ["ai-engineering-interview", "AI engineering"],
-  ["communication", "People skills"],
-  ["dw-level-1", "Web development"],
-  ["terraform-in-practice", "Cloud and DevOps"],
-  ["career-brand", "People skills"],
-  ["database-challenges", "System design"],
-  ["css-fundamentals", "Web development"],
-  ["build-with-ai", "AI engineering"],
-  ["business-communication", "People skills"],
-];
-const SKILLS = ["AI engineering", "Cloud and DevOps", "System design", "Networking", "Web development", "People skills"];
-
 function isFree(c: CatalogCourseSummary) {
   return c.pricingType === "FREE" || c.priceCents === 0;
 }
 
-function priceLabel(c: CatalogCourseSummary) {
-  if (isFree(c)) return "Free";
-  const amount = c.priceCents / 100;
-  return `${Number.isInteger(amount) ? amount : amount.toFixed(2)} ${c.currency}`;
+// Colour and short label of a course card, by the course's broad category.
+const CATEGORY_CARD: Record<CourseCategory, { tone: CourseTone; label: string }> = {
+  TECH: { tone: "tech", label: "Tech" },
+  CLOUD_DEVOPS: { tone: "cloud", label: "Cloud & DevOps" },
+  SOFT_SKILLS: { tone: "soft", label: "Soft skills" },
+};
+
+/** "$10" for a whole amount, "$9.50" otherwise. */
+function formatMoney(cents: number, currency: string) {
+  const amount = cents / 100;
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 }).format(amount);
+  } catch {
+    return `${Number.isInteger(amount) ? amount : amount.toFixed(2)} ${currency}`;
+  }
 }
 
-function categoryLabel(c: CatalogCourseSummary) {
-  return COURSE_CATEGORY_INFO.find((info) => info.value === c.category)?.label ?? "Course";
+function cardPrice(c: CatalogCourseSummary) {
+  return isFree(c) ? "Free" : formatMoney(c.priceCents, c.currency);
 }
 
 function number(n: number) {
@@ -72,28 +69,72 @@ function SectionHead({ eyebrow, title, line }: { eyebrow: string; title: string;
 }
 
 export async function CatalogSections() {
-  const catalog = await getHomeCatalog();
-  if (catalog.length === 0) return null;
+  const { courses: catalog, failed } = await getHomeCatalogResult();
+  if (catalog.length === 0) {
+    // No courses to show, or the API did not answer. Keep the section and say so, instead of
+    // leaving a hole in the page.
+    return (
+      <TopCourses
+        courses={[]}
+        skills={[]}
+        notice={failed ? "We could not load the courses right now. Please try again in a minute, or browse the catalog." : "No courses are available yet. Check back soon."}
+      />
+    );
+  }
   const bySlug = new Map(catalog.map((c) => [c.slug, c]));
   const hours = catalog.reduce((sum, c) => sum + (c.estimatedHours ?? 0), 0);
   const chapters = catalog.reduce((sum, c) => sum + (c.chapterCount ?? 0), 0);
 
   const tracks: TrackView[] = TRACKS.map((t) => {
     const courses = t.slugs.map((slug) => bySlug.get(slug)).filter((c): c is CatalogCourseSummary => Boolean(c));
+    const paid = courses.filter((c) => !isFree(c));
+    const currencies = new Set(paid.map((c) => c.currency));
     return {
       id: t.id,
       title: t.title,
       line: t.line,
-      courses: courses.map((c) => ({ slug: c.slug, title: c.title, hours: c.estimatedHours ?? 0, free: isFree(c), priceLabel: priceLabel(c) })),
-      paidCents: courses.filter((c) => !isFree(c)).reduce((sum, c) => sum + c.priceCents, 0),
-      currency: courses.find((c) => !isFree(c))?.currency ?? "USD",
+      courses: courses.map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        title: c.title,
+        hours: c.estimatedHours ?? 0,
+        free: isFree(c),
+        priceLabel: cardPrice(c),
+      })),
+      // One total, and only when every paid course is priced in the same currency.
+      totalLabel: currencies.size > 1 ? null : paid.length === 0 ? "Free" : formatMoney(paid.reduce((sum, c) => sum + c.priceCents, 0), paid[0]!.currency),
     };
   }).filter((t) => t.courses.length >= 2);
 
-  const cards: CourseCard[] = TOP.flatMap(([slug, skill]) => {
-    const c = bySlug.get(slug);
-    return c ? [{ slug, title: c.title, category: categoryLabel(c), skill, hours: c.estimatedHours ?? 0, chapters: c.chapterCount ?? 0, free: isFree(c), priceLabel: priceLabel(c) }] : [];
+  // Every published course /catalog lists (the Dev Weekends guided tracks live under Labs), most
+  // popular first. The chips each one belongs to come from its own subcategory, tags and
+  // category, the cover is the one its course page shows, and the instructor is the course's
+  // own, so nothing here names a course.
+  const cards: CourseCard[] = sortHomeCourses(withoutGuidedTracks(catalog)).map((c) => {
+    const look = CATEGORY_CARD[c.category] ?? CATEGORY_CARD.TECH;
+    const chips = skillsForCourse(c);
+    return {
+      id: c.id,
+      slug: c.slug,
+      title: c.title,
+      coverUrl: c.coverUrl,
+      category: c.category,
+      tone: look.tone,
+      categoryLabel: look.label,
+      skills: chips,
+      difficulty: c.difficulty,
+      instructorName: c.instructorName,
+      hours: c.estimatedHours ?? 0,
+      chapters: c.chapterCount ?? 0,
+      free: isFree(c),
+      priceLabel: cardPrice(c),
+      priceCents: isFree(c) ? 0 : c.priceCents,
+      ratingAverage: c.ratingAverage,
+      ratingCount: c.ratingCount,
+      searchText: [c.title, c.instructorName ?? "", c.subcategory ?? "", ...c.tags, ...chips, look.label].join(" ").toLowerCase(),
+    };
   });
+  const skills = HOME_SKILLS.map((skill) => skill.label).filter((label) => cards.some((c) => c.skills.includes(label)));
 
   return (
     <>
@@ -118,31 +159,22 @@ export async function CatalogSections() {
         </div>
       </section>
 
-      <section id="tracks" className={s.section}>
-        <div className={s.wrap}>
-          <SectionHead eyebrow="Career tracks" title="What do you want to become?" line="Pick a role. See the courses in order, how long it takes and what it costs." />
-          <TrackPicker tracks={tracks} />
-        </div>
-      </section>
+      {tracks.length > 0 ? <CareerTracks tracks={tracks} /> : null}
 
-      <section id="courses" className={`${s.section} ${s.white}`}>
-        <div className={s.wrap}>
-          <div className={s.headRow}>
-            <SectionHead eyebrow="Top courses" title="Long, hands-on, and 10 USD." />
-            <Link href="/catalog" className={s.textLink}>
-              All {catalog.length} courses <span aria-hidden="true">&rarr;</span>
-            </Link>
-          </div>
-          <CourseFilter courses={cards} skills={SKILLS.filter((skill) => cards.some((c) => c.skill === skill))} />
-        </div>
-      </section>
+      <TopCourses courses={cards} skills={skills} />
     </>
   );
 }
 
 /** Shown while the course list loads, so the page below the hero does not jump. */
 export function CatalogSectionsFallback() {
-  return <div aria-hidden="true" style={{ minHeight: "1700px" }} />;
+  return (
+    <div aria-busy="true" style={{ minHeight: "1700px" }}>
+      <span className="sr-only" role="status">
+        Loading courses
+      </span>
+    </div>
+  );
 }
 
 export function ShellLabs() {
