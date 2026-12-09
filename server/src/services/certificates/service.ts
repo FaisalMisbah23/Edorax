@@ -121,7 +121,10 @@ export async function certificateEligibility(
   for (const block of capstones) {
     const passed = enrollment.userId
       ? await prisma.capstoneCheck.findFirst({
-          where: { blockId: block.id, userId: enrollment.userId, status: "DONE", completed: true },
+          // Passed by the AI check, or approved by a mentor who reviewed it by hand. The mentor is
+          // the last word: when the checker gets one wrong, an approval must not leave the
+          // learner without the certificate.
+          where: { blockId: block.id, userId: enrollment.userId, status: "DONE", OR: [{ completed: true }, { response: { status: "REVIEWED" } }] },
           orderBy: { createdAt: "desc" },
           select: { repoUrl: true, liveUrl: true, commitSha: true, percent: true },
         })
