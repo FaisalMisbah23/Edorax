@@ -210,6 +210,19 @@ const schema = z.object({
   VOICE_AI_DAILY_TURNS_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
   VOICE_AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(2_000),
   VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(10),
+  /** Voice sessions one learner may start per UTC day (keeps the table and the prompts bounded). */
+  VOICE_AI_DAILY_SESSIONS_LIMIT: z.coerce.number().int().min(1).max(500).default(40),
+  /**
+   * Server speech (text to speech), transcription and live streaming all use the platform's own keys,
+   * so each has its own per-learner and platform-wide daily cap, counted in PlatformAiCall.
+   * A live session streams audio for up to VOICE_AI_MAX_MINUTES, so its caps are much lower.
+   */
+  VOICE_TTS_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(120),
+  VOICE_TTS_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(200_000).default(3_000),
+  VOICE_STT_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(100),
+  VOICE_STT_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(200_000).default(3_000),
+  VOICE_LIVE_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(6),
+  VOICE_LIVE_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(10_000).default(300),
   VOICE_LIVE_ENABLED: z
     .string()
     .optional()

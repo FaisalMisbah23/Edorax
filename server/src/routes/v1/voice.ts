@@ -83,7 +83,7 @@ router.post(
   validateBody(voiceTtsBody),
   userRateLimit({
     scope: "voice-tts",
-    max: 40,
+    max: 20,
     message: "Too many speech synthesis requests. Please wait a moment.",
   }),
   voice.synthesizeTts
@@ -94,7 +94,7 @@ router.post(
   validateBody(voiceTranscribeBody),
   userRateLimit({
     scope: "voice-transcribe",
-    max: 30,
+    max: 20,
     message: "Too many voice recordings sent. Please wait a moment.",
   }),
   voice.transcribeAudio

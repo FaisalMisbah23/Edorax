@@ -1,5 +1,6 @@
 import { env, isVoiceTtsConfigured } from "../../../config/env.js";
 import { AppError } from "../../../utils/errors.js";
+import { releasePlatformCall, reservePlatformCall } from "../platform-usage.js";
 
 const TTS_TIMEOUT_MS = 25_000;
 
@@ -26,6 +27,17 @@ function wrapPcmAsWav(pcm: Buffer, sampleRate = 24_000): Buffer {
   return Buffer.concat([header, pcm]);
 }
 
+/** The provider turned the request away before doing any work, so it was not billed. */
+const NOT_BILLED_STATUS = new Set([401, 402, 403, 429]);
+
+type UnbilledError = AppError & { unbilled?: boolean };
+
+function providerFailure(status: number): AppError {
+  const error: UnbilledError = new AppError("Voice synthesis failed.", 502, "TTS_UNAVAILABLE");
+  if (NOT_BILLED_STATUS.has(status)) error.unbilled = true;
+  return error;
+}
+
 async function fetchWithRetry(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -45,12 +57,39 @@ async function fetchWithRetry(fetchImpl: typeof fetch, url: string, init: Reques
  * falls back cleanly to built-in SpeechSynthesis without failing the call.
  */
 export async function synthesizeVoiceSpeech(
+  userId: string,
   text: string,
   deps: { fetchImpl?: typeof fetch } = {}
 ): Promise<TtsAudioResult> {
   if (!isVoiceTtsConfigured()) {
     throw new AppError("Server TTS is not configured.", 501, "TTS_NOT_CONFIGURED");
   }
+  if (!env.VOICE_AI_ENABLED) {
+    throw new AppError("Voice AI is turned off on this server.", 503, "VOICE_DISABLED");
+  }
+
+  // The speech provider is billed to the platform for every call, so it counts against a daily
+  // cap (per learner and for everyone) that is reserved before the provider is called.
+  const reservationId = await reservePlatformCall({
+    userId,
+    feature: "voice-tts",
+    limits: {
+      perUserDaily: env.VOICE_TTS_DAILY_LIMIT,
+      globalDaily: env.VOICE_TTS_GLOBAL_DAILY_LIMIT,
+      perMinute: 20,
+      userMessage: "You reached today's limit for spoken replies. Reading the text still works. Try again tomorrow.",
+      globalMessage: "Spoken replies are busy right now. Reading the text still works.",
+    },
+  });
+  try {
+    return await synthesizeWithProvider(text, deps);
+  } catch (error) {
+    if ((error as UnbilledError).unbilled) await releasePlatformCall(reservationId);
+    throw error;
+  }
+}
+
+async function synthesizeWithProvider(text: string, deps: { fetchImpl?: typeof fetch }): Promise<TtsAudioResult> {
 
   const fetchImpl = deps.fetchImpl ?? fetch;
 
@@ -78,7 +117,7 @@ export async function synthesizeVoiceSpeech(
     });
 
     if (!response.ok) {
-      throw new AppError("Voice synthesis failed.", 502, "TTS_UNAVAILABLE");
+      throw providerFailure(response.status);
     }
 
     const body = (await response.json().catch(() => null)) as {
@@ -120,7 +159,7 @@ export async function synthesizeVoiceSpeech(
     });
 
     if (!response.ok) {
-      throw new AppError("Voice synthesis failed.", 502, "TTS_UNAVAILABLE");
+      throw providerFailure(response.status);
     }
     const audio = Buffer.from(await response.arrayBuffer());
     return { audio, contentType: "audio/mpeg" };
@@ -142,7 +181,7 @@ export async function synthesizeVoiceSpeech(
     });
 
     if (!response.ok) {
-      throw new AppError("Voice synthesis failed.", 502, "TTS_UNAVAILABLE");
+      throw providerFailure(response.status);
     }
     const audio = Buffer.from(await response.arrayBuffer());
     return { audio, contentType: "audio/mpeg" };

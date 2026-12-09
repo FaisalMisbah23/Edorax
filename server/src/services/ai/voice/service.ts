@@ -14,7 +14,7 @@ import {
   type VoiceTurnInput,
 } from "../../../shared/voice/schema.js";
 import type { SessionUser } from "../../../types/auth.js";
-import { AppError, BadRequestError, ConflictError, NotFoundError } from "../../../utils/errors.js";
+import { AppError, BadRequestError, ConflictError, NotFoundError, TooManyRequestsError } from "../../../utils/errors.js";
 import { loadBlockForSubmission } from "../../blocks/access.js";
 import { loadAskableChapter } from "../chapter-qa/service.js";
 import { teachingText } from "../chapter-qa/teaching-text.js";
@@ -345,6 +345,13 @@ export async function startVoiceSession(
       const view = toVoiceSessionView(existing, now);
       if (!view.limitReached) return view;
     }
+  }
+
+  // Bound how many sessions one learner can open in a day. Not a lock: a burst can pass by a few,
+  // which is fine for a guard on table size. Cost is capped separately where the model is called.
+  const startedToday = await prisma.voiceSession.count({ where: { userId: user.id, createdAt: { gte: startOfUtcDay(now) } } });
+  if (startedToday >= env.VOICE_AI_DAILY_SESSIONS_LIMIT) {
+    throw new TooManyRequestsError("You started a lot of voice sessions today. Try again tomorrow.");
   }
 
   const meta = VOICE_MODE_META[input.mode];
