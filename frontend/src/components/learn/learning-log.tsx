@@ -7,6 +7,7 @@ import {
 } from "@buildment/learning-ui/components/learn/learning-log";
 import { saveLearningLogAnswers } from "@/server/actions/learning-log";
 import { useMascot } from "@/lib/engagement/use-mascot";
+import { notifyChapterProgressChanged } from "@/lib/chapter-progress-sync";
 
 type Answers = Record<string, string>;
 const LearningLogContext = createContext<{ chapterId: string; initialAnswers: Answers } | null>(null);
@@ -41,6 +42,7 @@ export function LearningLog(props: {
     const result = await saveLearningLogAnswers({ chapterId, answers });
     if (!result.ok) return { ok: false };
     track({ type: "notes_saved", chapterId });
+    notifyChapterProgressChanged();
     return result;
   }, [chapterId, track]);
   return (

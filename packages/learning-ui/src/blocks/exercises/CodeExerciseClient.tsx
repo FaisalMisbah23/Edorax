@@ -22,6 +22,7 @@ import { fireMiniConfetti } from "../../components/learn/mini-confetti";
 
 type CheckResult = {
   isCorrect: boolean | null;
+  checkpointSatisfied?: boolean;
   failedTestName?: string;
   errorMessage?: string;
   explanation?: string;
@@ -222,7 +223,7 @@ export function CodeExerciseClient({
   const hints = config.hints ?? [];
   const canRetry = result && !result.isCorrect && config.allowRetry;
   const hasAnswered = result !== null;
-  const settled = hasAnswered && (result.isCorrect === true || config.allowRetry === false);
+  const settled = hasAnswered && (result.checkpointSatisfied === true || result.isCorrect === true || config.allowRetry === false);
   const passed = result?.isCorrect === true;
   const filename = config.filename ?? "exercise.js";
   const language = config.language === "javascript" ? "JavaScript" : config.language;

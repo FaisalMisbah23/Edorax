@@ -310,10 +310,12 @@ export async function createLessonReport(
     select: { id: true },
   });
 
+  // A screenshot can stand in for the note, so the thread still has a first message to show.
+  const body = input.body.trim() || "Screenshot attached.";
   const message = await appendMessage(
     thread.id,
     user.id,
-    input.body,
+    body,
     undefined,
     [user.id, chapter.course.mentorId],
     attachmentIds,
@@ -322,7 +324,7 @@ export async function createLessonReport(
     notifyMentorLessonReport({
       threadId: thread.id,
       messageId: message.id,
-      body: input.body,
+      body,
       category: input.category,
       menteeName: user.name,
     }),
@@ -366,6 +368,15 @@ export async function reply(
     }
   }
 
+  // A learner writing back on a resolved thread means it is not fixed yet: open it again.
+  const reopened = thread.status === "RESOLVED" && user.id === thread.menteeId;
+  if (reopened) {
+    await prisma.helpThread.update({
+      where: { id: thread.id },
+      data: { status: "OPEN", resolvedAt: null },
+    });
+  }
+
   const message = await appendMessage(
     thread.id,
     user.id,
@@ -374,6 +385,11 @@ export async function reply(
     participantIds(thread),
     attachable,
   );
+  if (reopened) {
+    for (const participantId of participantIds(thread)) {
+      publish(participantId, "help-thread", { threadId: thread.id, status: "OPEN" });
+    }
+  }
 
   if (user.id === thread.menteeId) {
     await dispatchNotification(() =>

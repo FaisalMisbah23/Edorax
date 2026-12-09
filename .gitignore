@@ -68,3 +68,7 @@ frontend/public/vendor/mermaid.min.js
 
 # browser shell labs: kernel, Debian image and package image (pnpm labs:assets, pnpm labs:image)
 frontend/public/unkernel/
+frontend/.open-next/
+frontend/.wrangler/
+frontend/.dev.vars
+frontend/cf-deploy/

@@ -323,5 +323,63 @@ describe("league reset", () => {
     const placement = await prisma.leaguePlacement.findUniqueOrThrow({ where: { userId_weekKey: { userId: protectedLearner.user.id, weekKey } } });
     expect(placement).toMatchObject({ rank: 10, outcome: "RECOVERY_HELD" });
     expect(await prisma.user.findUniqueOrThrow({ where: { id: protectedLearner.user.id } })).toMatchObject({ leagueTier: "SILVER" });
+
+    const protectedNotices = await prisma.notification.findMany({
+      where: { userId: protectedLearner.user.id, type: "league.protected" },
+    });
+    expect(protectedNotices).toHaveLength(1);
+    expect(protectedNotices[0]).toMatchObject({
+      title: "Silver League held",
+      body: "Your recovery quest protected your place at the Monday reset.",
+      url: "/leaderboard",
+    });
+  });
+
+  it("notifies promoted and shield-protected learners once without notifying demoted or held learners", async () => {
+    const weekKey = previousLeagueWeek(new Date("2027-05-11T12:00:00Z"));
+    const at = dayKeyToDate(shiftDayKey(dateToDayKey(weekKey), 2));
+    const silver: Awaited<ReturnType<typeof optedInLearner>>[] = [];
+    for (let i = 0; i < 10; i += 1) silver.push(await optedInLearner(`Notify Silver ${i}`, { leagueTier: "SILVER" }));
+
+    // Rank 1 gets promoted (top 10%), ranks 2-8 hold, rank 9 is saved by a League Shield, rank 10 demotes.
+    for (let i = 0; i < 10; i += 1) {
+      await award(silver[i]!.user.id, silver[i]!.enrollment.id, (10 - i) * 15, `notify-silver-${i}`, at);
+    }
+    const promotedLearner = silver[0]!;
+    const heldLearner = silver[4]!;
+    const shieldedLearner = silver[8]!;
+    const demotedLearner = silver[9]!;
+
+    await prisma.rewardInventory.create({
+      data: { userId: shieldedLearner.user.id, rewardId: "league-shield", quantity: 1 },
+    });
+
+    await clearPlacementMarker(weekKey);
+    await resetLeaguesForWeek(weekKey);
+    // Retrying settlement must not emit duplicate notifications.
+    await resetLeaguesForWeek(weekKey);
+
+    const promoNotices = await prisma.notification.findMany({ where: { userId: promotedLearner.user.id, type: "league.promoted" } });
+    expect(promoNotices).toHaveLength(1);
+    expect(promoNotices[0]).toMatchObject({
+      title: "Promoted to Gold League",
+      url: "/leaderboard",
+    });
+
+    const shieldNotices = await prisma.notification.findMany({ where: { userId: shieldedLearner.user.id, type: "league.protected" } });
+    expect(shieldNotices).toHaveLength(1);
+    expect(shieldNotices[0]).toMatchObject({
+      title: "Silver League held",
+      body: "Your League Shield protected your place at the Monday reset.",
+      url: "/leaderboard",
+    });
+
+    const quietNotices = await prisma.notification.findMany({
+      where: {
+        userId: { in: [heldLearner.user.id, demotedLearner.user.id] },
+        type: { in: ["league.promoted", "league.protected"] },
+      },
+    });
+    expect(quietNotices).toHaveLength(0);
   });
 });

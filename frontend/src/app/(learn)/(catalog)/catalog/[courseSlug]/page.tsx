@@ -23,7 +23,7 @@ async function loadCourse(courseSlug: string) {
 async function loadReviews(courseSlug: string): Promise<CourseReviewsView | null> {
   try {
     return await serverApiFetch<CourseReviewsView>(
-      `/api/v1/catalog/${encodeURIComponent(courseSlug)}/reviews?page=1&pageSize=5`
+      `/api/v1/catalog/${encodeURIComponent(courseSlug)}/reviews?page=1&pageSize=4`
     );
   } catch {
     return null;
@@ -176,8 +176,6 @@ export default async function CatalogCoursePage({
       </header>
       </div>
 
-      {reviews ? <CourseReviews reviews={reviews} /> : null}
-
       <div className="mt-6">
         <CourseProjectShowcase courseSlug={course.slug} />
       </div>
@@ -213,6 +211,9 @@ export default async function CatalogCoursePage({
           <p className="mt-1 text-muted-foreground">{course.projectGoal}</p>
         </section>
       ) : null}
+
+      {/* Last block of the page. Four preview cards come from the server; the pop-up loads the rest from the API. */}
+      <CourseReviews courseSlug={course.slug} initial={reviews} />
 
       {/* On phones the enroll bar stays in reach; signed-in learners have the tab bar (4rem plus the safe area) under it. */}
       <div

@@ -194,7 +194,7 @@ export async function notifyMenteeHelpThreadResolved(threadId: string): Promise<
     recipients: [{ userId: thread.menteeId }],
     dedupeKey: `help-resolved:${threadId}`,
     title: "Your question was resolved",
-    body: `${thread.course.title} · ${lesson}`,
+    body: `${thread.course.title} · ${lesson}. Not fixed? Write back in the thread to reopen it.`,
     url: path,
     courseId: thread.courseId,
     email: async ({ name }) => ({
@@ -703,4 +703,64 @@ export async function notifyMentorOrganizationCourseApproved(requestId: string):
       text: `${request.organization.name} was approved to allocate "${request.course.title}".`,
     }),
   });
+}
+
+// --- Weekly league settlement -----------------------------------------------------------------
+
+export async function notifyLeaguePromoted(
+  input: {
+    userId: string;
+    weekKey: string;
+    toTierLabel: string;
+    outcome: "PROMOTED" | "PROMOTED_TARGET" | "PROMOTED_BOTH";
+    creditsEarned?: number;
+  },
+  options: { tx?: Prisma.TransactionClient } = {}
+): Promise<void> {
+  const path =
+    input.outcome === "PROMOTED_TARGET"
+      ? "by reaching your weekly XP goal"
+      : input.outcome === "PROMOTED_BOTH"
+        ? "by finishing in the promotion zone and hitting your weekly goal"
+        : "by finishing in the promotion zone";
+  const bonus = input.creditsEarned ? ` (+${input.creditsEarned} Build Credits)` : "";
+  await notify(
+    {
+      type: "league.promoted",
+      recipients: [{ userId: input.userId }],
+      dedupeKey: `league:promoted:${input.weekKey}:${input.userId}`,
+      title: `Promoted to ${input.toTierLabel} League`,
+      body: `You moved up at the Monday reset ${path}${bonus}.`,
+      url: "/leaderboard",
+      data: { weekKey: input.weekKey, outcome: input.outcome },
+    },
+    options
+  );
+}
+
+export async function notifyLeagueProtected(
+  input: {
+    userId: string;
+    weekKey: string;
+    tierLabel: string;
+    outcome: "SHIELD_HELD" | "RECOVERY_HELD";
+  },
+  options: { tx?: Prisma.TransactionClient } = {}
+): Promise<void> {
+  const body =
+    input.outcome === "SHIELD_HELD"
+      ? "Your League Shield protected your place at the Monday reset."
+      : "Your recovery quest protected your place at the Monday reset.";
+  await notify(
+    {
+      type: "league.protected",
+      recipients: [{ userId: input.userId }],
+      dedupeKey: `league:protected:${input.weekKey}:${input.userId}`,
+      title: `${input.tierLabel} League held`,
+      body,
+      url: "/leaderboard",
+      data: { weekKey: input.weekKey, outcome: input.outcome },
+    },
+    options
+  );
 }

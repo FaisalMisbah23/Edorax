@@ -5,38 +5,49 @@ status: draft v1 — updated 2026-08-03 with editor/runner/auth research
 
 # Technical architecture
 
+> **2026-12-06, checked against the code on `main`:** the Stack list below now describes what the
+> code uses. The research sections further down are kept as the record of the 2026-08-03 plan.
+> Where the plan was replaced, the section says so.
+
 **Reads:** [`02-content-authoring.mdx`](02-content-authoring.mdx), [`03-blocks-registry.mdx`](03-blocks-registry.mdx)
 
 ## Stack
 
-- **Framework:** Next.js 15 (App Router), TypeScript strict, React Server Components by default.
+- **Framework:** Next.js 16 (App Router), TypeScript strict, React Server Components by default.
 - **Backend:** Separate Express 5 + TypeScript API in `server/`, deployed independently from
   the Next.js frontend in `frontend/`. Express owns database access, sessions, email, and
   background jobs; the frontend calls it over HTTP through the `/api/v1` proxy.
-- **DB:** Postgres (Supabase or Neon). **ORM:** Prisma.
-- **Auth:** Auth.js v5 (formerly NextAuth) with email magic link + Google. Session in DB. See
-  "Auth.js v5 status" below.
+- **DB:** PostgreSQL (16 in `docker-compose.yml` and CI). **ORM:** Prisma 7 with the `pg` driver
+  adapter. Only the Express API talks to the database.
+- **Auth:** built into the Express API (`server/src/services/auth`), not Auth.js. Password,
+  email magic link, Google sign-in, email verification and TOTP two-factor. Sessions are random
+  tokens stored in the `Session` table for 30 days, sent as a cookie or a Bearer header. See
+  "Auth.js v5 status" below for the history.
 - **Styling:** Tailwind CSS + shadcn/ui (built on Base UI primitives as of the current shadcn/ui
   release — the original spec assumed Radix; shadcn switched its primitive layer since then. Use
   the `render` prop for polymorphism, e.g. `buttonVariants()` applied to a `<Link>`, not `asChild`).
 - **Content:** MDX authored via **MDXEditor** (see [`02-content-authoring.mdx`](02-content-authoring.mdx)),
   rendered via `next-mdx-remote-client` (see below), compiled server-side at publish.
 - **Validation:** Zod, shared between client forms and server actions.
-- **Code sandbox (v1):** **Pyodide** (Python) + **Sandpack** (JS/TS), loaded lazily per chapter. See
-  "Code runner" below — this replaces the original WebContainers plan.
+- **Code sandbox:** runnable JavaScript examples run in a Web Worker in the learner's browser (see
+  [`runnable-js-block.md`](runnable-js-block.md)). Pyodide and Sandpack, planned in "Code runner"
+  below, are not dependencies of the frontend today.
 - **Editor:** MDXEditor (Lexical) for MDX authoring; MDXEditor's bundled CodeMirror 6 integration
   for fenced-code editing inside blocks.
-- **Background jobs:** Vercel Cron for nightly `recomputeProgress` sweep; a queue is deferred (see
-  [`10-deferred-v2.mdx`](10-deferred-v2.mdx)).
+- **Background jobs:** timers inside the API process (`server/src/jobs/scheduler.ts`), turned off
+  with `JOBS_ENABLED=false`. The same jobs can be started over HTTP at `/api/v1/jobs/*` with the
+  cron secret. Email is sent from an outbox table by `server/src/jobs/notification-worker.ts`. A
+  queue is still deferred (see [`10-deferred-v2.mdx`](10-deferred-v2.mdx)).
 - **Email:** Resend (invites, review notifications, nudges).
-- **File storage:** S3-compatible (Supabase Storage / R2) for course covers and attachments.
-- **Analytics/errors:** PostHog + Sentry.
+- **File storage:** Cloudflare R2 through the S3 client (`server/src/services/storage/r2.ts`).
+- **Analytics/errors:** PostHog and Sentry in the frontend. The API logs with pino and has no
+  error tracking yet.
 - **AI review drafts:** OpenRouter Chat Completions API, called server-side with strict structured
   output after an explicit mentor action. The model is configurable with `OPENROUTER_REVIEW_MODEL`;
   generated feedback remains an editable suggestion and never performs grading writes.
 - **Testing:** Vitest (unit — graders, progress math), Playwright (E2E — the learner flow end to end).
-- **Hosting:** Vercel for the Next.js frontend (`frontend/`); deploy the Express API (`server/`)
-  as a separate service.
+- **Hosting:** the frontend and the API deploy as two separate services. See "Deploy" in the root
+  [`README.md`](../README.md).
 
 ## Why this stack
 
@@ -88,6 +99,10 @@ revenue to justify the license, or if Node-specific features (native npm package
 become a hard requirement — is a runner-module swap, not a schema or grading-flow change.
 
 ### Auth.js v5 status
+
+> **Replaced.** Auth.js is no longer used. Sign-in lives in the Express API
+> (`server/src/services/auth`), and Google sign-in was added there in PR #267. The text below is
+> the original 2026-08-03 research, kept for history.
 
 Confirmed stable and production-ready. One thing worth flagging: Auth.js v5 is now maintained by
 the **Better Auth** team in a security-fix-only capacity — no new features are planned for Auth.js

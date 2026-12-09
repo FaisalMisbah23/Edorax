@@ -16,6 +16,7 @@ import {
   MessageSquareText,
   Settings,
   ShieldCheck,
+  Trophy,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -57,6 +58,8 @@ const CATEGORY_ICON: Record<NotificationCategory, LucideIcon> = {
 /** A few types get their own icon instead of their category's. */
 const TYPE_ICON: Partial<Record<NotificationType, LucideIcon>> = {
   "course.announcement": Megaphone,
+  "league.promoted": Trophy,
+  "league.protected": ShieldCheck,
 };
 
 /** Label for the link under each notification (where clicking it goes). */
@@ -74,6 +77,8 @@ const ACTION_LABEL: Partial<Record<NotificationType, string>> = {
   "study.reminder": "Continue learning",
   "course.suggestion": "View course",
   "course.announcement": "Open",
+  "league.promoted": "View league",
+  "league.protected": "View league",
   "instructor.request": "Review request",
   "organization.course_request": "Review request",
 };
