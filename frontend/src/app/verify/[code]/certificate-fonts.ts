@@ -1,26 +1,12 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { SITE_URL } from "@/lib/site";
 
-/**
- * Fonts ship with the app (public/fonts/certificate), so the image never waits on a font service.
- * They are read from disk where there is one (Node, Docker, Vercel). Hosts with no file system at
- * run time (Cloudflare Workers) serve public/ as static files, so the font is fetched from the site.
- */
+/** Fonts ship with the app (public/fonts/certificate), so the image never waits on a font service. */
 const FONT_DIR = join(process.cwd(), "public/fonts/certificate");
-const fromDisk = (file: string) =>
-  readFile(join(FONT_DIR, file)).then(
-    (buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer,
-  );
-const fromSite = (file: string) =>
-  fetch(`${SITE_URL}/fonts/certificate/${file}`).then((response) => {
-    if (!response.ok) throw new Error(`font ${file}: ${response.status}`);
-    return response.arrayBuffer();
-  });
 const readFont = (file: string) =>
-  fromDisk(file)
-    .catch(() => fromSite(file))
+  readFile(join(FONT_DIR, file))
+    .then((buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer)
     .catch(() => null);
 
 type Font = { name: string; data: ArrayBuffer; weight: 400 | 700; style: "normal" };

@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { issuedOn } from "../certificate-data";
 import type { TemplateProps } from "./types";
 import { Qr } from "./parts";
-import { EDORAX_WORDMARK_SVG } from "./edorax-wordmark";
 
 // The Edorax brand design: paper ground with an ink frame, the learner's name with a yellow
 // marker line, what they completed, and a cobalt panel on the right with Dot, "Verified" and the
@@ -15,7 +16,16 @@ const PAPER = "#F6F7FB";
 const YELLOW = "#FFC933";
 const LIGHT = "#C9CFF0";
 
-const WORDMARK = `data:image/svg+xml;base64,${Buffer.from(EDORAX_WORDMARK_SVG).toString("base64")}`;
+function svgDataUri(file: string) {
+  try {
+    const svg = readFileSync(join(process.cwd(), "public/brand", file), "utf8");
+    return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+const WORDMARK = svgDataUri("edorax-wordmark.svg");
 
 function DotCheer({ size }: { size: number }) {
   return (

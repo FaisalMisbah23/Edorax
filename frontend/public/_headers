@@ -1,4 +1,0 @@
-# Cloudflare Workers static assets. next.config.ts headers() do not apply to files served
-# straight from public/, so the service worker's no-cache rule is repeated here.
-/sw.js
-  Cache-Control: no-cache, no-store, must-revalidate

@@ -6,8 +6,6 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
-  # wrangler's local runtime (Cloudflare build only); its script checks the platform binary.
-  workerd: true
 
 # pnpm 10 delays brand-new package versions by default (minimumReleaseAge). A fresh install
 # (CI, Docker, Vercel, Heroku) then fails whenever a transitive dependency released in the last

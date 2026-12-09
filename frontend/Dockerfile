@@ -26,8 +26,6 @@ WORKDIR /app
 COPY --from=build /repo/frontend/.next/standalone ./
 COPY --from=build /repo/frontend/.next/static .next/static
 COPY --from=build /repo/frontend/public public
-# Next writes its prerender cache under .next/cache at run time; the node user must own it.
-RUN mkdir -p .next/cache && chown -R node:node .next/cache
 EXPOSE 3000
 USER node
 CMD ["node", "server.js"]
