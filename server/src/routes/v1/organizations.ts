@@ -4,7 +4,7 @@ import { authenticate } from "../../middlewares/authenticate.js";
 import { requireVerified } from "../../middlewares/require-verified.js";
 import { requireInstructorWithdrawals } from "../../middlewares/instructor-withdrawals.js";
 import { createInstructorCouponBody, instructorCouponActiveBody, participateCampaignBody, requestWithdrawalBody } from "../../validations/teach.js";
-import { validate, validateBody, validateParams } from "../../middlewares/validate.js";
+import { validate, validateParams } from "../../middlewares/validate.js";
 import {
   changeMemberRoleBody,
   createOrganizationInviteBody,

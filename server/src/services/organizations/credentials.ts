@@ -4,7 +4,6 @@ import type { SessionUser } from "../../types/auth.js";
 import { prisma } from "../../db/prisma.js";
 import { NotFoundError } from "../../utils/errors.js";
 import { hashIntegrationSecret } from "../integrations/credential-hash.js";
-import { recordOrganizationEvent } from "./audit.js";
 import { requireOrganizationAdmin } from "./members.js";
 
 export async function rotateOrganizationCredential(user: SessionUser, organizationId: string): Promise<IssuedCredential> {
