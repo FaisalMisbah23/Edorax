@@ -6,7 +6,7 @@ import { requireLearnSurface } from "@/server/auth/guards";
 import { serverApiFetch } from "@/lib/api-server";
 import { LearnerQuestionsOverview } from "@/components/help/learner-questions-overview";
 
-export const metadata: Metadata = { title: "Your questions" };
+export const metadata: Metadata = { title: "Messages" };
 
 export default async function MenteeHelpListPage({ searchParams }: { searchParams: Promise<{ course?: string; chapter?: string; question?: string }> }) {
   const user = await requireLearnSurface();
@@ -20,9 +20,9 @@ export default async function MenteeHelpListPage({ searchParams }: { searchParam
       <header className="flex flex-col gap-5 border-b pb-7 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-muted-foreground">Learning support</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Your questions</h1>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Messages</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Keep track of questions from your lessons and continue the conversation with your mentor.
+            Messages from your instructor and the questions you asked in lessons. Open one to read it and reply.
           </p>
         </div>
         <Link href="/my-courses" className="inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-lg border bg-card px-4 text-sm font-medium transition-colors hover:bg-muted sm:self-auto">
@@ -34,7 +34,7 @@ export default async function MenteeHelpListPage({ searchParams }: { searchParam
         <section className="mt-8 grid overflow-hidden rounded-2xl border bg-card lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="px-6 py-10 sm:px-10 sm:py-14">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary"><MessageCircleQuestion className="size-6" aria-hidden /></span>
-            <h2 className="mt-5 text-2xl font-semibold tracking-tight">No questions yet</h2>
+            <h2 className="mt-5 text-2xl font-semibold tracking-tight">No messages yet</h2>
             <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
               When a lesson leaves you stuck, open it and choose <strong className="font-medium text-foreground">Ask a question</strong>. Your mentor&apos;s answer will appear here and in that lesson.
             </p>

@@ -55,7 +55,7 @@ describe("loadMenteeDashboard learner scope", () => {
       where: { menteeId: "learner-a" },
     }));
     expect(helpCount).toHaveBeenCalledWith({
-      where: { menteeId: "learner-a", status: "OPEN", kind: { not: "COURSE_RATING" } },
+      where: { menteeId: "learner-a", status: "OPEN", kind: { in: ["QUESTION", "LESSON_REPORT"] } },
     });
   });
 

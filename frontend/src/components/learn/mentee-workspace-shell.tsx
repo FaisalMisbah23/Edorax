@@ -205,7 +205,7 @@ export function MenteeWorkspaceShell({
     { label: "Leaderboard", mobileLabel: "Ranks", href: "/leaderboard", icon: Trophy, active: pathname === "/leaderboard" },
     {
       label: helpUiCopy.learnerNav,
-      mobileLabel: "Questions",
+      mobileLabel: "Messages",
       href: "/my-questions",
       icon: CircleHelp,
       active: pathname.startsWith("/my-questions"),

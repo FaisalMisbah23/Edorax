@@ -493,7 +493,7 @@ export async function reopen(user: SessionUser, threadId: string) {
   return { threadId: thread.id, alreadyOpen: false };
 }
 
-async function appendMessage(
+export async function appendMessage(
   threadId: string,
   authorId: string,
   body: string,

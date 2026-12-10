@@ -7,8 +7,10 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { MESSAGE_TEMPLATES, fillMessageTemplate } from "@/shared/lib/message-templates";
 
 // Ready-made replies for the mentor. Picking one drops the text into the typing bar so it
 // can be edited before sending — nothing is sent automatically.
@@ -38,8 +40,13 @@ const QUICK_REPLIES = [
 /** A round "lightning" button that lives inside the typing bar and opens the list of quick replies. */
 export function MentorQuickReplies({
   onPick,
+  learnerName,
+  courseTitle,
 }: {
   onPick: (text: string) => void;
+  /** Fill the kudos and reminder messages with the learner's first name and the course. */
+  learnerName?: string;
+  courseTitle?: string;
 }) {
   return (
     <DropdownMenu>
@@ -58,7 +65,7 @@ export function MentorQuickReplies({
       <DropdownMenuContent
         side="top"
         align="start"
-        className="w-80 rounded-2xl p-1.5"
+        className="max-h-[70dvh] w-80 overflow-y-auto rounded-2xl p-1.5"
       >
         <DropdownMenuGroup>
           <DropdownMenuLabel className="px-2.5 py-1.5">
@@ -79,6 +86,23 @@ export function MentorQuickReplies({
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
+        {learnerName && courseTitle ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="px-2.5 py-1.5">Kudos and reminders</DropdownMenuLabel>
+              {MESSAGE_TEMPLATES.map((template) => {
+                const text = fillMessageTemplate(template.text, { learnerName, courseTitle });
+                return (
+                  <DropdownMenuItem key={template.key} onClick={() => onPick(text)} className="flex-col items-start gap-0.5 rounded-xl px-2.5 py-2">
+                    <span className="text-sm font-medium text-foreground">{template.label}</span>
+                    <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{text}</span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuGroup>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

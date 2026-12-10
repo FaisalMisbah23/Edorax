@@ -833,7 +833,7 @@ export type AiReviewDraftResult = { draft: AiReviewDraft; model: string; costUsd
 export type MentorHelpInboxThread = TeachLinks & {
   id: string;
   status: HelpThreadStatus;
-  kind: "QUESTION" | "LESSON_REPORT" | "COURSE_RATING";
+  kind: "QUESTION" | "LESSON_REPORT" | "COURSE_RATING" | "MESSAGE";
   category: "ERROR" | "TYPO" | "CONFUSING" | "BROKEN_LINK" | "SUGGESTION" | "OTHER" | null;
   quote: string | null;
   menteeLabel: string;
@@ -847,8 +847,28 @@ export type MentorHelpInboxThread = TeachLinks & {
   /** True when the learner wrote last, so the thread is waiting on the mentor. */
   needsReply: boolean;
   /** The latest messages, oldest first, so the mentor can read and answer from the list. */
-  messages: Array<{ id: string; body: string; fromLearner: boolean; authorName: string; createdAt: string }>;
+  messages: Array<{
+    id: string;
+    body: string;
+    fromLearner: boolean;
+    authorName: string;
+    createdAt: string;
+    /** Screenshots sent with the message (absent from an API older than this field). */
+    attachments?: Array<{ id: string; url: string; contentType: string }>;
+  }>;
   messageCount: number;
+  /** Screenshots anywhere in the conversation, including messages older than the ones shown. */
+  attachmentCount?: number;
+};
+
+/** POST /api/v1/teach/messages: one private message to each learner, in their MESSAGE thread. */
+export const MESSAGE_RECIPIENTS_PER_REQUEST = 100;
+export type SendLearnerMessagesInput = { enrollmentIds: string[]; body: string; attachmentIds?: string[] };
+export type SendLearnerMessagesResult = {
+  sent: Array<{ enrollmentId: string; threadId: string }>;
+  skipped: Array<{ enrollmentId: string; reason: "not_found" | "not_your_course" | "yourself" }>;
+  /** Could not be sent (an error for that learner only); safe to send again to just these. */
+  failed: Array<{ enrollmentId: string }>;
 };
 
 /** Claude's suggested reply to a learner question, for the mentor to edit and send. */
