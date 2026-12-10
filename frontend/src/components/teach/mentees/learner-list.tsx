@@ -160,7 +160,7 @@ export function LearnerList({
                         </div>
                         <p className="truncate text-xs text-muted-foreground">{person.email ?? "No email"}</p>
                       </div>
-                      <dl className="grid grid-cols-4 gap-2 text-xs lg:w-[26rem] lg:shrink-0">
+                      <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:w-[26rem] lg:shrink-0">
                         <Metric label="Done" value={`${person.averagePercent}%`} />
                         <Metric label="Chapters" value={String(person.chaptersCompleted)} />
                         <Metric label="Study" value={formatStudyAmount(person.studySeconds)} />

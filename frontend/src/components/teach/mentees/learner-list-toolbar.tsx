@@ -42,6 +42,15 @@ export function LearnerListToolbar({
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState(params.q ?? "");
   const lastPushed = useRef(params.q ?? "");
+  const chipsRef = useRef<HTMLDivElement>(null);
+
+  // On a phone the chips scroll sideways: keep the chosen one in view.
+  useEffect(() => {
+    const row = chipsRef.current;
+    const chip = row?.querySelector<HTMLElement>('[aria-current="true"]');
+    // Scroll the row only, never the page.
+    if (row && chip) row.scrollLeft = chip.offsetLeft - row.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
+  }, [params.activity]);
 
   const go = (change: Partial<ListParams>) => startTransition(() => router.push(listHref(basePath, params, change), { scroll: false }));
 
@@ -85,7 +94,7 @@ export function LearnerListToolbar({
         ) : null}
       </div>
 
-      <div className="flex gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0" role="group" aria-label="Activity">
+      <div ref={chipsRef} className="flex gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0" role="group" aria-label="Activity">
         <ActivityChip href={listHref(basePath, params, { activity: undefined })} active={!params.activity} label="Any activity" />
         {MENTEE_LIST_ACTIVITY.map((activity) => (
           <ActivityChip
