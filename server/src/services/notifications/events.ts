@@ -37,6 +37,7 @@ export async function notifyMentorHelpQuestion(input: {
     where: { id: input.threadId },
     select: {
       id: true,
+      kind: true,
       courseId: true,
       course: { select: { title: true, mentorId: true } },
       chapter: { select: { title: true } },
@@ -49,17 +50,19 @@ export async function notifyMentorHelpQuestion(input: {
   const lesson = chapterLabel(thread.chapter?.title);
   const preview = formatMessagePreview(input.body);
   const path = `/help/${thread.id}`;
+  // A learner answering a message the instructor started is a reply, not a new question.
+  const headline = thread.kind === "MESSAGE" ? `${menteeLabel} replied to your message` : `${menteeLabel} asked a question`;
 
   await notify({
     type: "help.question",
     recipients: [{ userId: thread.course.mentorId }],
     dedupeKey: `help-message:${input.messageId}`,
-    title: `${menteeLabel} asked a question`,
-    body: `${courseTitle} · ${lesson}: ${formatMessagePreview(input.body, 140)}`,
+    title: headline,
+    body: thread.kind === "MESSAGE" ? `${courseTitle}: ${formatMessagePreview(input.body, 140)}` : `${courseTitle} · ${lesson}: ${formatMessagePreview(input.body, 140)}`,
     url: path,
     courseId: thread.courseId,
     email: async ({ name }) => ({
-      subject: `${menteeLabel} asked a question · ${courseTitle}`,
+      subject: `${headline} · ${courseTitle}`,
       html: await renderEmailTemplate("notify-mentor-help-question", {
         name: name ?? "there",
         learnerName: menteeLabel,
@@ -135,6 +138,7 @@ export async function notifyMenteeHelpReply(input: {
     where: { id: input.threadId },
     select: {
       id: true,
+      kind: true,
       courseId: true,
       menteeId: true,
       course: { select: { title: true } },
@@ -148,17 +152,18 @@ export async function notifyMenteeHelpReply(input: {
   const lesson = chapterLabel(thread.chapter?.title);
   const preview = formatMessagePreview(input.body);
   const path = `/my-questions/${thread.id}`;
+  const isMessage = thread.kind === "MESSAGE";
 
   await notify({
     type: "help.reply",
     recipients: [{ userId: thread.menteeId }],
     dedupeKey: `help-message:${input.messageId}`,
-    title: `${mentorLabel} replied to your question`,
-    body: `${courseTitle} · ${lesson}: ${formatMessagePreview(input.body, 140)}`,
+    title: isMessage ? `${mentorLabel} sent you a message` : `${mentorLabel} replied to your question`,
+    body: isMessage ? `${courseTitle}: ${formatMessagePreview(input.body, 140)}` : `${courseTitle} · ${lesson}: ${formatMessagePreview(input.body, 140)}`,
     url: path,
     courseId: thread.courseId,
     email: async ({ name }) => ({
-      subject: `${mentorLabel} replied · ${courseTitle}`,
+      subject: isMessage ? `${mentorLabel} sent you a message · ${courseTitle}` : `${mentorLabel} replied · ${courseTitle}`,
       html: await renderEmailTemplate("notify-mentee-help-reply", {
         name: name ?? "there",
         mentorName: mentorLabel,

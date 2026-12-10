@@ -5,13 +5,15 @@ import type { SessionUser } from "../../types/auth.js";
 import type { HelpInboxQuery } from "../../validations/teach.js";
 import { mentoredCoursesWhere } from "./access.js";
 import { learnerLabel } from "./reviews.js";
+import { helpAttachmentUrl } from "../help/attachments.js";
 
 // The mentor's question inbox across every course they teach. Thread detail,
 // replies and resolution reuse the shared /api/v1/help endpoints.
 
 export async function countOpenHelpRequests(user: SessionUser): Promise<number> {
   // Course scores wait on the Feedback page, not in the question inbox.
-  return prisma.helpThread.count({ where: { status: "OPEN", kind: { not: "COURSE_RATING" }, course: mentoredCoursesWhere(user) } });
+  // Conversations the instructor started are not questions waiting on them; replies arrive as notifications.
+  return prisma.helpThread.count({ where: { status: "OPEN", kind: { in: ["QUESTION", "LESSON_REPORT"] }, course: mentoredCoursesWhere(user) } });
 }
 
 export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQuery): Promise<MentorHelpInboxView> {
@@ -30,7 +32,7 @@ export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQue
           where: {
             courseId: query.courseId && courseIds.includes(query.courseId) ? query.courseId : { in: courseIds },
             ...(status === "resolved" ? { status: "RESOLVED" } : status === "all" ? {} : { status: "OPEN" }),
-            ...(kind === "reports" ? { kind: "LESSON_REPORT" } : kind === "questions" ? { kind: "QUESTION" } : { kind: { not: "COURSE_RATING" } }),
+            ...(kind === "reports" ? { kind: "LESSON_REPORT" } : kind === "questions" ? { kind: "QUESTION" } : kind === "messages" ? { kind: "MESSAGE" } : { kind: { not: "COURSE_RATING" } }),
             ...(query.learnerId ? { menteeId: query.learnerId } : {}),
           },
           // Open questions oldest first so nobody waits unnoticed; resolved ones newest first.
@@ -42,11 +44,28 @@ export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQue
             messages: {
               orderBy: { createdAt: "desc" },
               take: 4,
-              select: { id: true, body: true, createdAt: true, authorId: true, author: { select: { name: true } } },
+              select: {
+                id: true,
+                body: true,
+                createdAt: true,
+                authorId: true,
+                author: { select: { name: true } },
+                attachments: { select: { id: true, contentType: true }, orderBy: { createdAt: "asc" } },
+              },
             },
             _count: { select: { messages: true } },
           },
         });
+
+  // Screenshots across each whole conversation, so one in an older message is still announced.
+  const withScreenshots = threads.length
+    ? await prisma.helpMessage.findMany({
+        where: { threadId: { in: threads.map((thread) => thread.id) }, attachments: { some: {} } },
+        select: { threadId: true, _count: { select: { attachments: true } } },
+      })
+    : [];
+  const attachmentsByThread = new Map<string, number>();
+  for (const row of withScreenshots) attachmentsByThread.set(row.threadId, (attachmentsByThread.get(row.threadId) ?? 0) + row._count.attachments);
 
   const now = Date.now();
   // Threads waiting on the mentor come first, longest wait first; answered ones follow.
@@ -79,8 +98,10 @@ export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQue
           fromLearner: message.authorId === thread.menteeId,
           authorName: message.author.name ?? "Unknown",
           createdAt: message.createdAt.toISOString(),
+          attachments: message.attachments.map((attachment) => ({ id: attachment.id, url: helpAttachmentUrl(attachment.id), contentType: attachment.contentType })),
         })),
         messageCount: thread._count.messages,
+        attachmentCount: attachmentsByThread.get(thread.id) ?? 0,
       };
     }),
   };

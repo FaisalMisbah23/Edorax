@@ -1701,6 +1701,9 @@ enum HelpThreadKind {
   LESSON_REPORT
   /// The written comment of a learner's 1 to 10 course score (see CourseScore).
   COURSE_RATING
+  /// A conversation the instructor starts with a learner (a message, a reminder or kudos).
+  /// One per course and learner; later messages reuse it.
+  MESSAGE
 }
 
 // A mentor flags a thread as feedback for the team: a problem with the course or the platform.

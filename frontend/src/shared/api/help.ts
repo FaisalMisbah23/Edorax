@@ -34,7 +34,7 @@ export type HelpMessageView = {
   seenAt: string | null;
 };
 
-export type HelpThreadKind = "QUESTION" | "LESSON_REPORT" | "COURSE_RATING";
+export type HelpThreadKind = "QUESTION" | "LESSON_REPORT" | "COURSE_RATING" | "MESSAGE";
 
 export type HelpThreadCategory =
   | "ERROR"
