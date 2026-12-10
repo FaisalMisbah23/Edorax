@@ -862,10 +862,13 @@ export type MentorHelpInboxThread = TeachLinks & {
 };
 
 /** POST /api/v1/teach/messages: one private message to each learner, in their MESSAGE thread. */
+export const MESSAGE_RECIPIENTS_PER_REQUEST = 100;
 export type SendLearnerMessagesInput = { enrollmentIds: string[]; body: string; attachmentIds?: string[] };
 export type SendLearnerMessagesResult = {
   sent: Array<{ enrollmentId: string; threadId: string }>;
   skipped: Array<{ enrollmentId: string; reason: "not_found" | "not_your_course" | "yourself" }>;
+  /** Could not be sent (an error for that learner only); safe to send again to just these. */
+  failed: Array<{ enrollmentId: string }>;
 };
 
 /** Claude's suggested reply to a learner question, for the mentor to edit and send. */

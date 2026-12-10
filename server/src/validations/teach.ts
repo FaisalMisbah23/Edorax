@@ -131,7 +131,7 @@ export const reportsQuery = z.object({ chapterId: z.string().optional() });
 export const reviewQueueQuery = z.object({ courseId: z.string().optional(), learnerId: z.string().max(64).optional() });
 
 export const sendLearnerMessagesBody = z.object({
-  enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(300),
+  enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(100),
   body: z.string().trim().min(1, "Write a message first.").max(4000),
   attachmentIds: z.array(z.string().min(1).max(64)).max(4).optional(),
 });

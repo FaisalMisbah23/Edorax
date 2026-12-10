@@ -69,13 +69,15 @@ export function MessageLearnerDialog({
       }
       if (result.sent.length === 0) {
         const reasons = [...new Set(result.skipped.map((item) => SKIP_REASON[item.reason] ?? item.reason))];
-        setError(`Not sent: ${reasons.join(", ") || "nobody to send to"}. Only the course owner can message its learners.`);
+        if (result.failed.length) reasons.push(`${result.failed.length} could not be sent, try again`);
+        setError(`Not sent: ${reasons.join(", ") || "nobody to send to"}.`);
         return;
       }
       const skipped = result.skipped.length
         ? ` ${result.skipped.length} skipped (${[...new Set(result.skipped.map((item) => SKIP_REASON[item.reason] ?? item.reason))].join(", ")}).`
         : "";
-      const summary = result.sent.length === 1 && targets.length === 1 ? `Message sent to ${sample?.name}.` : `Message sent to ${result.sent.length} ${result.sent.length === 1 ? "learner" : "learners"}.${skipped}`;
+      const failed = result.failed.length ? ` ${result.failed.length} could not be sent; send again to reach them.` : "";
+      const summary = result.sent.length === 1 && targets.length === 1 ? `Message sent to ${sample?.name}.` : `Message sent to ${result.sent.length} ${result.sent.length === 1 ? "learner" : "learners"}.${skipped}${failed}`;
       setDone({ summary, threadId: result.sent.length === 1 ? result.sent[0]!.threadId : null });
       onSent?.(summary);
       router.refresh();

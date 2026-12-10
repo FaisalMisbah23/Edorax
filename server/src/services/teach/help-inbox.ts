@@ -4,6 +4,7 @@ import { prisma } from "../../db/prisma.js";
 import type { SessionUser } from "../../types/auth.js";
 import type { HelpInboxQuery } from "../../validations/teach.js";
 import { mentoredCoursesWhere } from "./access.js";
+import { WAITING_ON_MENTOR_SELECT, countsAsOpenForMentor } from "./help-waiting.js";
 import { learnerLabel } from "./reviews.js";
 import { helpAttachmentUrl } from "../help/attachments.js";
 
@@ -11,9 +12,13 @@ import { helpAttachmentUrl } from "../help/attachments.js";
 // replies and resolution reuse the shared /api/v1/help endpoints.
 
 export async function countOpenHelpRequests(user: SessionUser): Promise<number> {
-  // Course scores wait on the Feedback page, not in the question inbox.
-  // Conversations the instructor started are not questions waiting on them; replies arrive as notifications.
-  return prisma.helpThread.count({ where: { status: "OPEN", kind: { in: ["QUESTION", "LESSON_REPORT"] }, course: mentoredCoursesWhere(user) } });
+  // Same rule as the lists (help-waiting.ts): questions and reports, plus conversations the
+  // instructor started once the learner has replied.
+  const open = await prisma.helpThread.findMany({
+    where: { status: "OPEN", kind: { in: ["QUESTION", "LESSON_REPORT", "MESSAGE"] }, course: mentoredCoursesWhere(user) },
+    select: WAITING_ON_MENTOR_SELECT,
+  });
+  return open.filter(countsAsOpenForMentor).length;
 }
 
 export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQuery): Promise<MentorHelpInboxView> {
