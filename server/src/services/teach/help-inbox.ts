@@ -25,7 +25,7 @@ export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQue
   const status = query.status ?? "open";
 
   const kind = query.kind ?? "all";
-  const threads =
+  const fetched =
     courseIds.length === 0
       ? []
       : await prisma.helpThread.findMany({
@@ -56,6 +56,11 @@ export async function loadMentorHelpInbox(user: SessionUser, query: HelpInboxQue
             _count: { select: { messages: true } },
           },
         });
+
+  // Conversations the instructor started (messages, kudos) only show in the everyday view once the
+  // learner has written back; all of them stay under "Your messages".
+  const learnerWroteLast = (thread: (typeof fetched)[number]) => thread.messages[0]?.authorId === thread.menteeId;
+  const threads = kind === "all" ? fetched.filter((thread) => thread.kind !== "MESSAGE" || learnerWroteLast(thread)) : fetched;
 
   // Screenshots across each whole conversation, so one in an older message is still announced.
   const withScreenshots = threads.length

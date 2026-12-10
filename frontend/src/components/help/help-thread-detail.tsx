@@ -175,9 +175,12 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
     }
   }
 
+  // A reply in a conversation can be short; a new question needs a little detail.
+  const minLength = replyInThread ? 1 : 10;
+
   function send() {
     const text = body.trim();
-    if (text.length < 10) return;
+    if (text.length < minLength) return;
     if (screenshots.busy) {
       setError("Your screenshot is still uploading. Give it a moment.");
       return;
@@ -266,6 +269,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
     props.variant === "mentee" ? (
       <HelpNoteComposer
         id={composerId}
+        minLength={minLength}
         label={canReopen ? copy.resolvedReplyLabel : hasThread && isOpen ? copy.composerFollowUp : copy.composerNew}
         placeholder={
           canReopen
@@ -358,6 +362,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
           {isOpen ? (
             <HelpNoteComposer
               id={composerId}
+              minLength={1}
               label="Write a reply"
               placeholder="Type a reply"
               body={body}

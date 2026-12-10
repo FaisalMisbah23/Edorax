@@ -72,7 +72,7 @@ export function MenteeHelpThreadView({
               type="button"
               size="sm"
               className="h-9 rounded-lg px-4"
-              disabled={pending || body.trim().length < 10}
+              disabled={pending || body.trim().length < 1}
               onClick={submit}
             >
               {pending ? (

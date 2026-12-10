@@ -115,6 +115,18 @@ describe("mentor inbox", () => {
     // Learner replies to a message still count for the learner list via "waiting on mentor".
     expect(res.body.data.openCount).toBe(0);
 
+    // The everyday view shows a message thread only once the learner wrote back: Test Learner
+    // replied earlier but the mentor wrote last since; Sana never replied.
+    const everyday = await request(app).get("/api/v1/teach/help/threads?status=all").set(mentor());
+    expect(everyday.body.data.threads.some((item: { kind: string }) => item.kind === "MESSAGE")).toBe(false);
+    const sanaThread = await prisma.helpThread.findFirstOrThrow({ where: { courseId: fx.course.id, menteeId: second.userId, kind: "MESSAGE" } });
+    const sanaReply = await request(app).post(`/api/v1/help/threads/${sanaThread.id}/messages`).set({ Authorization: `Bearer ${second.token}` }).send({ body: "Thanks!" });
+    expect(sanaReply.status, JSON.stringify(sanaReply.body)).toBe(201);
+    // A short reply is fine inside a conversation; an empty one is not.
+    expect((await request(app).post(`/api/v1/help/threads/${sanaThread.id}/messages`).set({ Authorization: `Bearer ${second.token}` }).send({ body: "  " })).status).toBe(400);
+    const afterReply = await request(app).get("/api/v1/teach/help/threads?status=all").set(mentor());
+    expect(afterReply.body.data.threads.filter((item: { kind: string }) => item.kind === "MESSAGE").map((item: { menteeLabel: string }) => item.menteeLabel)).toEqual(["Sana Iqbal"]);
+
     const questions = await request(app).get("/api/v1/teach/help/threads?kind=questions&status=all").set(mentor());
     expect(questions.body.data.threads.some((item: { kind: string }) => item.kind === "MESSAGE")).toBe(false);
   });

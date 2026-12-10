@@ -108,7 +108,7 @@ export function MentorHelpThread({
                 type="button"
                 size="sm"
                 className="h-9 rounded-lg bg-primary px-5 text-primary-foreground hover:bg-primary/90"
-                disabled={pending || body.trim().length < 10}
+                disabled={pending || body.trim().length < 1}
                 loading={pending}
                 onClick={sendReply}
               >

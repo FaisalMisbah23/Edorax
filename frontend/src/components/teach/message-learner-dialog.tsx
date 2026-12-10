@@ -67,6 +67,11 @@ export function MessageLearnerDialog({
         setError(result.error);
         return;
       }
+      if (result.sent.length === 0) {
+        const reasons = [...new Set(result.skipped.map((item) => SKIP_REASON[item.reason] ?? item.reason))];
+        setError(`Not sent: ${reasons.join(", ") || "nobody to send to"}. Only the course owner can message its learners.`);
+        return;
+      }
       const skipped = result.skipped.length
         ? ` ${result.skipped.length} skipped (${[...new Set(result.skipped.map((item) => SKIP_REASON[item.reason] ?? item.reason))].join(", ")}).`
         : "";

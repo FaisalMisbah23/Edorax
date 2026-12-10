@@ -140,7 +140,7 @@ export function LearnerQuestionDrawer({
   }
 
   function sendFollowUp() {
-    if (!activeDetail || body.trim().length < 10) return;
+    if (!activeDetail || body.trim().length < 1) return;
     const pending = chat.addPending({
       body: body.trim(),
       role: "MENTEE",
@@ -297,6 +297,7 @@ export function LearnerQuestionDrawer({
             {/* A resolved question can be answered too: writing back opens it again for the mentor. */}
             <HelpNoteComposer
               id="learner-question-follow-up"
+              minLength={1}
               label={isOpenThread ? "Add a follow-up" : copy.resolvedReplyLabel}
               placeholder={isOpenThread ? "Type a message" : copy.resolvedReplyPlaceholder}
               body={body}
