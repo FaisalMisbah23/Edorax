@@ -940,3 +940,43 @@ export type CourseTransferOptions = {
 export type CourseTransferResult = { url: string; emailSent: boolean };
 
 export type CourseTransferAcceptance = { courseSlug: string };
+
+// ---------------------------------------------------------------------------
+// Courses overview: every course the instructor teaches, with learner numbers and the private
+// 1 to 10 scores (GET /api/v1/teach/courses/overview).
+
+export type CourseOverviewWeakChapter = {
+  chapterId: string;
+  title: string;
+  /** Average 1 to 10 score; every pair score counts for both of its chapters. */
+  average: number;
+  count: number;
+};
+
+export type CourseOverviewRow = {
+  id: string;
+  slug: string;
+  title: string;
+  status: CourseStatus;
+  enrolled: number;
+  /** Active in the last 7 days. */
+  active: number;
+  completions: number;
+  certificates: number;
+  /** Average percent complete across enrolled learners. */
+  averagePercent: number;
+  pendingReviews: number;
+  openQuestions: number;
+  courseScore: { average: number | null; count: number };
+  chapterScore: { average: number | null; count: number };
+  readiness: "NOT_RATED" | "EARLY" | "NEEDS_WORK" | "READY";
+  /** Lowest scored chapters first, up to three. */
+  weakestChapters: CourseOverviewWeakChapter[];
+  links: { learners: string; scores: string; reports: string };
+};
+
+export type CoursesOverviewView = {
+  courses: CourseOverviewRow[];
+  totals: { enrolled: number; active: number; completions: number; certificates: number; courseScoreAverage: number | null; courseScoreCount: number };
+  thresholds: { attentionBelow: number; readyMinScores: number; readyMinAverage: number };
+};

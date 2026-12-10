@@ -1,4 +1,5 @@
 import { requireInstructorWithdrawals } from "../../middlewares/instructor-withdrawals.js";
+import { loadCoursesOverview } from "../../services/teach/courses-overview.js";
 import { raw, Router } from "express";
 import { ok } from "../../utils/responses.js";
 import { loadTeachCourseScoreReport } from "../../services/courses/score-reports.js";
@@ -108,6 +109,10 @@ router.patch("/audiobooks/:audiobookId/tracks/:trackId", validate({ params: audi
 router.delete("/audiobooks/:audiobookId/tracks/:trackId", validateParams(audiobookTrackParams), audiobooks.teachRemoveTrack);
 
 router.get("/courses", teach.listCourses);
+// Every course with learner numbers and the private 1 to 10 scores, for the Courses overview page.
+router.get("/courses/overview", async (req, res) => {
+  ok(res, await loadCoursesOverview(req.user!));
+});
 router.post(
   "/courses/import",
   requireZipImport,
