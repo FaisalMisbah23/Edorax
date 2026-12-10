@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import { HelpScreenshot } from "./help-screenshot";
 import {
   AlertCircle,
   Check,
@@ -324,22 +325,7 @@ export function HelpNoteTimeline({
                           )}
                         >
                           {message.attachments.map((attachment, attachmentIndex) => (
-                            <a
-                              key={attachment.id}
-                              href={attachment.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              aria-label={`Open screenshot ${attachmentIndex + 1} full size`}
-                              className="block overflow-hidden rounded-lg outline-none ring-1 ring-black/10 focus-visible:ring-2 focus-visible:ring-brand-yellow"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element -- a private, session-gated image */}
-                              <img
-                                src={attachment.url}
-                                alt={`Screenshot ${attachmentIndex + 1} from ${message.authorName}`}
-                                loading="lazy"
-                                className="max-h-64 w-full bg-background object-cover"
-                              />
-                            </a>
+                            <HelpScreenshot key={attachment.id} url={attachment.url} label={`Screenshot ${attachmentIndex + 1} from ${message.authorName}`} />
                           ))}
                         </div>
                       )}

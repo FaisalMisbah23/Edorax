@@ -3,6 +3,7 @@ import { ArrowLeft, CircleUserRound } from "lucide-react";
 import { LearnerTrackBadges } from "@/components/teach/learner-track-badges";
 import { Badge } from "@/components/ui/badge";
 import type { MenteeEvaluation } from "@/shared/api/teach";
+import { MessageLearnerButton } from "@/components/teach/message-learner-dialog";
 
 export function EvaluationHeader({
   evaluation,
@@ -51,9 +52,14 @@ export function EvaluationHeader({
             </div>
           </div>
         </div>
-        <div className="min-w-0 rounded-xl border bg-card px-4 py-2.5 lg:max-w-xs">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Current work · {enrollment.lastActiveLabel}</p>
-          <p className="mt-1 truncate text-sm font-medium">{enrollment.currentChapter ?? "No chapter started"}</p>
+        <div className="flex min-w-0 flex-col gap-2 lg:max-w-xs lg:items-end">
+          <div className="flex flex-wrap gap-2">
+            <MessageLearnerButton recipients={[{ enrollmentId: enrollment.id, name: mentee.name, courseTitle: course.title }]} label="Message" variant="default" />
+          </div>
+          <div className="w-full min-w-0 rounded-xl border bg-card px-4 py-2.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Current work · {enrollment.lastActiveLabel}</p>
+            <p className="mt-1 truncate text-sm font-medium">{enrollment.currentChapter ?? "No chapter started"}</p>
+          </div>
         </div>
       </div>
     </header>

@@ -369,7 +369,7 @@ export function HelpThreadDetail(props: HelpThreadDetailProps) {
               replyingTo={replyingTo}
               onCancelReply={cancelReply}
               screenshots={screenshots}
-              leading={<MentorQuickReplies onPick={pickQuickReply} />}
+              leading={<MentorQuickReplies onPick={pickQuickReply} learnerName={props.variant === "mentor" ? props.header.menteeName : undefined} courseTitle={props.variant === "mentor" ? props.aside.courseTitle : undefined} />}
               trailing={
                 <AiReplyButton
                   threadId={props.threadId}

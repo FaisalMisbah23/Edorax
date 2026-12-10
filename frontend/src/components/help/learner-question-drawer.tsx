@@ -191,6 +191,7 @@ export function LearnerQuestionDrawer({
             />
           }
           title={
+            (activeDetail?.kind === "MESSAGE" ? "Messages with your instructor" : null) ??
             activeDetail?.chapter?.title ??
             activeDetail?.course.title ??
             "Loading conversation…"

@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, BookOpen, CircleHelp, Mail, MessageSquareText } 
 import type { AllMenteesView, MentorHelpInboxView, ReviewQueueView } from "@/shared/api/teach";
 import { requireTeachSurface } from "@/server/auth/guards";
 import { serverApiFetch } from "@/lib/api-server";
+import { MessageLearnerButton } from "@/components/teach/message-learner-dialog";
 
 // One learner across every course you teach: progress per course, what they are on now,
 // what waits on you, and one tap into any course's full progress.
@@ -46,11 +47,18 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">{person.name}</h1>
             <p className="mt-0.5 text-sm text-muted-foreground">{person.email ?? "No email"}</p>
           </div>
-          {person.email ? (
-            <a href={`mailto:${person.email}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted/50">
-              <Mail className="size-4" aria-hidden /> Email
-            </a>
-          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <MessageLearnerButton
+              recipients={courses.map((item) => ({ enrollmentId: item.id, name: item.name, courseTitle: item.course?.title ?? "Course" }))}
+              label="Message"
+              variant="default"
+            />
+            {person.email ? (
+              <a href={`mailto:${person.email}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted/50">
+                <Mail className="size-4" aria-hidden /> Email
+              </a>
+            ) : null}
+          </div>
         </div>
       </div>
 

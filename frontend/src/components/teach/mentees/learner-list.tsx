@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BellRing, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, MessageSquareText, Users } from "lucide-react";
+import { ArrowRight, BellRing, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, MessageSquare, MessageSquareText, Users } from "lucide-react";
 import type { MenteeListPage, MenteeListPerson, MenteeRosterItem } from "@/shared/api/teach";
 import { nudgeManyAction, nudgeMenteeAction } from "@/server/actions/nudge-mentee";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { LearnerTrackBadges } from "@/components/teach/learner-track-badges";
 import { RepairEnrollmentProgressButton } from "@/components/teach/repair-enrollment-progress-button";
+import { MessageLearnerDialog, type MessageRecipient } from "@/components/teach/message-learner-dialog";
 import { formatStudyAmount } from "@/lib/format-study-duration";
 import { cn } from "@/lib/utils";
 import { listHref, type ListParams } from "./list-href";
@@ -49,6 +50,7 @@ export function LearnerList({
   params,
   now,
   showCourse,
+  fallbackCourse = "your course",
 }: {
   list: MenteeListPage;
   basePath: string;
@@ -56,15 +58,29 @@ export function LearnerList({
   now: number;
   /** Name each row's course (the all-courses list). */
   showCourse: boolean;
+  /** The course title for rows that do not carry one (a single course's page). */
+  fallbackCourse?: string;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmNudge, setConfirmNudge] = useState(false);
+  const [composer, setComposer] = useState<{ recipients: MessageRecipient[]; oneLearner: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const pageIds = useMemo(() => list.people.flatMap((person) => person.enrollments.map((row) => row.id)), [list.people]);
+  // Names and courses for selected rows; rows picked on other pages are only known by id.
+  const known = useMemo(() => {
+    const map = new Map<string, MessageRecipient>();
+    for (const person of list.people) for (const row of person.enrollments) map.set(row.id, recipientOf(row, fallbackCourse));
+    return map;
+  }, [list.people, fallbackCourse]);
+
+  function messageSelected() {
+    const recipients = [...selected].map((id) => known.get(id) ?? { enrollmentId: id, name: "a learner", courseTitle: "your course" });
+    setComposer({ recipients, oneLearner: false });
+  }
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
 
   function toggleIds(ids: string[], on: boolean) {
@@ -179,6 +195,14 @@ export function LearnerList({
                           <CircleHelp className="size-4" aria-hidden /> Answer {person.openHelpRequests} {person.openHelpRequests === 1 ? "question" : "questions"}
                         </Link>
                       ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setComposer({ recipients: person.enrollments.map((row) => recipientOf(row, fallbackCourse)), oneLearner: true })}
+                      >
+                        <MessageSquare aria-hidden /> Message
+                      </Button>
                       <NudgeButton item={person.enrollments.find((row) => row.attention.some((flag) => flag.kind === "inactive")) ?? first} now={now} onDone={setNotice} />
                       {person.enrollments.length > 1 ? (
                         <button
@@ -244,6 +268,9 @@ export function LearnerList({
                 {selected.size > pageIds.filter((id) => selected.has(id)).length ? <span className="font-normal text-muted-foreground"> (some on other pages)</span> : null}
               </p>
               <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" onClick={messageSelected}>
+                  <MessageSquare aria-hidden /> Message
+                </Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => setConfirmNudge(true)}>
                   <BellRing aria-hidden /> Nudge
                 </Button>
@@ -255,8 +282,26 @@ export function LearnerList({
           )}
         </div>
       ) : null}
+      {composer ? (
+        <MessageLearnerDialog
+          open
+          onOpenChange={(value) => {
+            if (!value) setComposer(null);
+          }}
+          recipients={composer.recipients}
+          oneLearner={composer.oneLearner}
+          onSent={(summary) => {
+            setNotice(summary);
+            if (!composer.oneLearner) setSelected(new Set());
+          }}
+        />
+      ) : null}
     </section>
   );
+}
+
+function recipientOf(row: MenteeRosterItem, fallbackCourse: string): MessageRecipient {
+  return { enrollmentId: row.id, name: row.name, courseTitle: row.course?.title ?? fallbackCourse };
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

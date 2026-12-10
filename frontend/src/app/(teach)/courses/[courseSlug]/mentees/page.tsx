@@ -44,7 +44,7 @@ export default async function CourseMenteesPage({ params, searchParams }: { para
             Learner roster
           </h2>
           <LearnerListToolbar basePath={basePath} params={listParams} facets={list.facets} />
-          <LearnerList key={listSearch(listParams)} list={list} basePath={basePath} params={listParams} now={nowMs()} showCourse={false} />
+          <LearnerList key={listSearch(listParams)} list={list} basePath={basePath} params={listParams} now={nowMs()} showCourse={false} fallbackCourse={view.course.title} />
         </section>
       ) : (
         <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">The learner list needs the latest API. Reload in a minute.</p>
