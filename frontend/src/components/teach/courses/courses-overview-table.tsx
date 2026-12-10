@@ -20,6 +20,9 @@ const READINESS: Record<Readiness, { label: string; className: string }> = {
   NOT_RATED: { label: "No scores yet", className: "bg-muted text-muted-foreground" },
 };
 
+// Desktop table columns; certificates show under Completed to keep the table one screen wide.
+const TABLE_COLUMNS: SortKey[] = ["title", "enrolled", "active", "completions", "averagePercent", "courseScore", "chapterScore", "weakest"];
+
 const COLUMNS: Array<{ key: SortKey; label: string; numeric?: boolean }> = [
   { key: "title", label: "Course" },
   { key: "enrolled", label: "Enrolled", numeric: true },
@@ -141,14 +144,14 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
       </p>
 
       <div className="hidden overflow-x-auto rounded-2xl border bg-card lg:block">
-        <table className="w-full min-w-[64rem] text-sm">
+        <table className="w-full min-w-[54rem] text-sm">
           <thead>
             <tr className="border-b bg-muted/25 text-left text-[11px] font-medium text-muted-foreground">
-              {COLUMNS.map((column) => {
+              {COLUMNS.filter((column) => TABLE_COLUMNS.includes(column.key)).map((column) => {
                 const active = sort.key === column.key;
                 const Icon = active ? (sort.dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
                 return (
-                  <th key={column.key} scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("px-3 py-2.5", column.numeric && column.key !== "weakest" && "text-right")}>
+                  <th key={column.key} scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("px-2 py-2.5 first:pl-4", column.numeric && column.key !== "weakest" && "text-right", column.key === "weakest" && "w-[15rem]")}>
                     <button type="button" onClick={() => toggle(column.key)} className={cn("inline-flex items-center gap-1 rounded hover:text-foreground", active && "text-foreground")}>
                       {column.label}
                       <Icon className="size-3" aria-hidden />
@@ -161,13 +164,13 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
           <tbody className="divide-y">
             {visible.map((row) => (
               <tr key={row.id} className="align-top hover:bg-muted/20">
-                <td className="max-w-[16rem] px-3 py-3">
+                <td className="max-w-[15rem] py-3 pl-4 pr-2">
                   <p className="truncate font-semibold text-foreground">{row.title}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", READINESS[row.readiness].className)}>{READINESS[row.readiness].label}</span>
                     {row.status !== "PUBLISHED" ? <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{row.status.toLowerCase()}</span> : null}
                   </div>
-                  <div className="mt-2 flex gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                     <Link href={row.links.learners} className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-xs font-medium hover:bg-muted/50">
                       <Users className="size-3.5" aria-hidden /> Learners
                     </Link>
@@ -179,18 +182,22 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
                     </Link>
                   </div>
                 </td>
-                <td className="px-3 py-3 text-right tabular-nums">{row.enrolled}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{row.active}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{row.completions}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{row.certificates}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{row.averagePercent}%</td>
-                <td className="px-3 py-3 text-right">
+                <td className="px-2 py-3 text-right tabular-nums">{row.enrolled}</td>
+                <td className="px-2 py-3 text-right tabular-nums">{row.active}</td>
+                <td className="px-2 py-3 text-right tabular-nums">
+                  {row.completions}
+                  <span className="block text-[11px] text-muted-foreground">
+                    {row.certificates} {row.certificates === 1 ? "certificate" : "certificates"}
+                  </span>
+                </td>
+                <td className="px-2 py-3 text-right tabular-nums">{row.averagePercent}%</td>
+                <td className="px-2 py-3 text-right">
                   <Score {...row.courseScore} />
                 </td>
-                <td className="px-3 py-3 text-right">
+                <td className="px-2 py-3 text-right">
                   <Score {...row.chapterScore} />
                 </td>
-                <td className="px-3 py-3">
+                <td className="w-[15rem] max-w-[15rem] py-3 pl-2 pr-4">
                   <WeakChapters row={row} attentionBelow={attentionBelow} />
                 </td>
               </tr>
@@ -214,7 +221,7 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
                 ["Completed", row.completions],
                 ["Certificates", row.certificates],
                 ["Progress", `${row.averagePercent}%`],
-                ["Course score", row.courseScore.average === null ? "None" : `${row.courseScore.average.toFixed(1)} (${row.courseScore.count})`],
+                ["Score", row.courseScore.average === null ? "None" : `${row.courseScore.average.toFixed(1)} (${row.courseScore.count})`],
               ].map(([label, metric]) => (
                 <div key={label} className="rounded-lg bg-muted/40 px-2 py-1.5">
                   <dt className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>

@@ -182,12 +182,6 @@ export function MentorWorkspaceSidebar({
   ];
   const insightItems: NavItem[] = [
     {
-      label: "Courses overview",
-      href: "/courses-overview",
-      icon: Gauge,
-      active: pathname.startsWith("/courses-overview"),
-    },
-    {
       label: "Reports",
       href: courseBase ? `${courseBase}/reports` : "/courses",
       icon: BarChart3,
@@ -212,6 +206,12 @@ export function MentorWorkspaceSidebar({
       icon: Users,
       active: pathname.startsWith("/learners") || (Boolean(routeCourseSlug) && pathname.includes("/mentees")),
       count: total((course) => course.learnerCount),
+    },
+    {
+      label: "Courses overview",
+      href: "/courses-overview",
+      icon: Gauge,
+      active: pathname.startsWith("/courses-overview"),
     },
     {
       label: "Classes",
