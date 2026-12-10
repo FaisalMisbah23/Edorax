@@ -7,6 +7,7 @@ import * as courses from "../services/teach/courses.js";
 import * as modules from "../services/teach/modules.js";
 import * as chapters from "../services/teach/chapters.js";
 import * as mentees from "../services/teach/mentees.js";
+import { parseMenteeListQuery, wantsMenteeList } from "../services/teach/mentee-list.js";
 import * as invites from "../services/teach/invites.js";
 import * as enrollments from "../services/teach/enrollments.js";
 import * as reports from "../services/teach/reports.js";
@@ -220,12 +221,14 @@ export async function removeChapter(req: Request, res: Response) {
 export async function listAllMentees(req: Request, res: Response) {
   const courseId = typeof req.query.courseId === "string" && req.query.courseId.trim() ? req.query.courseId.trim().slice(0, 64) : null;
   const learnerId = typeof req.query.learnerId === "string" && req.query.learnerId.trim() ? req.query.learnerId.trim().slice(0, 64) : null;
-  ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId));
+  const list = wantsMenteeList(req.query) ? parseMenteeListQuery(req.query) : undefined;
+  ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId, list));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/mentees
 export async function listMentees(req: Request, res: Response) {
-  ok(res, await mentees.loadCourseMentees(req.user!, param(req, "courseSlug")));
+  const list = wantsMenteeList(req.query) ? parseMenteeListQuery(req.query) : undefined;
+  ok(res, await mentees.loadCourseMentees(req.user!, param(req, "courseSlug"), list));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/mentees/:enrollmentId
