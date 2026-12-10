@@ -500,6 +500,7 @@ export async function appendMessage(
   replyToId: string | undefined,
   participants: string[],
   attachmentIds: string[] = [],
+  flags: { kudos?: boolean; automated?: boolean } = {},
 ): Promise<HelpMessageView> {
   const deliveredAt = new Date();
   const onlineRecipients = participants.filter(
@@ -512,6 +513,8 @@ export async function appendMessage(
       body,
       ...(replyToId ? { replyToId } : {}),
       ...(onlineRecipients.length > 0 ? { deliveredAt } : {}),
+      ...(flags.kudos ? { kudos: true } : {}),
+      ...(flags.automated ? { automated: true } : {}),
       ...(attachmentIds.length > 0
         ? { attachments: { connect: attachmentIds.map((id) => ({ id })) } }
         : {}),

@@ -20,6 +20,8 @@ import {
   firstRunBody,
 } from "../../validations/learner.js";
 import { highlightIdParams, highlightUpdateBody } from "../../validations/chapters.js";
+import { ok } from "../../utils/responses.js";
+import { loadLearnerKudos, markLearnerKudosSeen } from "../../services/kudos/service.js";
 
 // Everything the signed-in learner sees about themselves.
 const router = Router();
@@ -35,6 +37,13 @@ router.put("/first-run", validateBody(firstRunBody), learner.putFirstRun);
 router.delete("/weekly-goal", learner.deleteWeeklyGoal);
 router.post("/streak-milestones/:milestone/acknowledge", validateParams(streakMilestoneParams), learner.acknowledgeStreakMilestone);
 router.get("/streak-popup", learner.streakPopup);
+// Kudos from instructors and for milestones, newest first, with how many are new.
+router.get("/kudos", async (req, res) => {
+  ok(res, await loadLearnerKudos(req.user!.id));
+});
+router.post("/kudos/seen", async (req, res) => {
+  ok(res, await markLearnerKudosSeen(req.user!.id));
+});
 router.post("/streak-popup/dismiss", learner.dismissStreakPopupHandler);
 router.get("/gamification", learner.gamification);
 router.patch("/gamification", validateBody(gamificationPreferencesBody), learner.patchGamification);

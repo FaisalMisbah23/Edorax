@@ -32,6 +32,10 @@ export type HelpMessageView = {
   deliveredAt: string | null;
   /** When the other side opened the conversation and saw it (blue double tick). */
   seenAt: string | null;
+  /** Sent as kudos; the chat marks it. */
+  kudos?: boolean;
+  /** Written by Edorax on the instructor's behalf (milestone kudos). */
+  automated?: boolean;
 };
 
 export type HelpThreadKind = "QUESTION" | "LESSON_REPORT" | "COURSE_RATING" | "MESSAGE";

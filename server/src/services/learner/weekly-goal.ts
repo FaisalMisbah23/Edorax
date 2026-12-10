@@ -1,4 +1,6 @@
 import type { WeeklyGoalInput } from "../../shared/api/learner.js";
+import { queueMilestoneKudos } from "../kudos/service.js";
+import { kudosForStreak } from "../kudos/milestones.js";
 import { STREAK_MILESTONES, type StreakMilestone } from "../../shared/lib/streak.js";
 import { prisma } from "../../db/prisma.js";
 
@@ -38,4 +40,6 @@ export async function acknowledgeStreakMilestone(userId: string, milestone: Stre
     if (reached <= milestone) recorded.add(reached);
   }
   await prisma.user.update({ where: { id: userId }, data: { celebratedStreakMilestones: [...recorded] } });
+  // 7, 30, 100 and 365 days also earn kudos, once each.
+  queueMilestoneKudos(() => kudosForStreak(userId, milestone));
 }

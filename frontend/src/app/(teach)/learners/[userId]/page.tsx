@@ -5,6 +5,7 @@ import type { AllMenteesView, MentorHelpInboxView, ReviewQueueView } from "@/sha
 import { requireTeachSurface } from "@/server/auth/guards";
 import { serverApiFetch } from "@/lib/api-server";
 import { MessageLearnerButton } from "@/components/teach/message-learner-dialog";
+import { KudosButton } from "@/components/teach/kudos-dialog";
 
 // One learner across every course you teach: progress per course, what they are on now,
 // what waits on you, and one tap into any course's full progress.
@@ -53,6 +54,7 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
               label="Message"
               variant="default"
             />
+            <KudosButton recipients={[{ enrollmentId: person.id, name: person.name, courseTitle: person.course?.title ?? "Course" }]} />
             {person.email ? (
               <a href={`mailto:${person.email}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm font-medium text-foreground hover:bg-muted/50">
                 <Mail className="size-4" aria-hidden /> Email

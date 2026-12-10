@@ -347,6 +347,8 @@ model User {
   courseScores          CourseScore[]
   chapterScores         ChapterScore[]
   helpMessagesAuthored  HelpMessage[]  @relation("HelpMessagesAuthored")
+  kudosReceived         Kudos[]        @relation("KudosReceived")
+  kudosSent             Kudos[]        @relation("KudosSent")
   headingNotes          HeadingNote[]
   highlights            ChapterHighlight[]
   moduleVersionFeedback ModuleVersionFeedback[]
@@ -566,6 +568,7 @@ model Course {
   couponUsages   CouponUsage[]
   instructorCoupons InstructorCoupon[]
   invites        Invite[]
+  kudos          Kudos[]
   helpThreads    HelpThread[]
   ratings        CourseRating[]
   scores         CourseScore[]
@@ -1770,6 +1773,10 @@ model HelpMessage {
   // online (grey double tick), seen = they opened the conversation (blue double tick).
   deliveredAt DateTime?
   seenAt      DateTime?
+  /// Sent as kudos (a manual one or a milestone one); the chat shows it as kudos.
+  kudos       Boolean    @default(false)
+  /// Written by Edorax on the instructor's behalf (milestone kudos), not typed by them.
+  automated   Boolean    @default(false)
   attachments HelpAttachment[]
   createdAt DateTime   @default(now())
 
@@ -2477,4 +2484,40 @@ model VoiceSession {
   @@index([userId, mode, status])
   @@index([userId, chapterId])
   @@index([userId, blockId])
+}
+
+enum KudosSource {
+  AUTO
+  MANUAL
+}
+
+/// Praise for a learner: from their instructor (one click, optional note) or automatic on a real
+/// milestone (capstone passed, module or course finished, a streak). Automatic kudos carry a
+/// dedupeKey so each milestone gives kudos at most once per learner. Kudos for a course are also a
+/// message in the learner's conversation with the instructor, so the learner can reply.
+model Kudos {
+  id           String      @id @default(cuid())
+  recipientId  String
+  recipient    User        @relation("KudosReceived", fields: [recipientId], references: [id], onDelete: Cascade)
+  /// The instructor who gave it; null for automatic kudos with no course (a streak).
+  senderId     String?
+  sender       User?       @relation("KudosSent", fields: [senderId], references: [id], onDelete: SetNull)
+  courseId     String?
+  course       Course?     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  enrollmentId String?
+  source       KudosSource
+  /// capstone_passed, module_finished, course_finished, streak or manual.
+  milestone    String      @db.VarChar(40)
+  title        String
+  body         String      @db.Text
+  dedupeKey    String?     @unique
+  threadId     String?
+  messageId    String?
+  /// When the learner saw it on their dashboard (plays the celebration once).
+  seenAt       DateTime?
+  createdAt    DateTime    @default(now())
+
+  @@index([recipientId, createdAt])
+  @@index([courseId, createdAt])
+  @@index([enrollmentId])
 }

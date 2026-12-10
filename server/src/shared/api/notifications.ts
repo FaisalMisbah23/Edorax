@@ -54,6 +54,8 @@ export const NOTIFICATION_TYPES = [
   "course.learner_completed",
   "course.curriculum_updated",
   "course.announcement",
+  "kudos.received",
+  "kudos.milestone",
   "study.reminder",
   "course.suggestion",
   "league.promoted",

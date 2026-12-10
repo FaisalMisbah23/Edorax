@@ -182,6 +182,14 @@ const schema = z.object({
     .string()
     .optional()
     .transform((value) => value !== "false"),
+  /**
+   * Automatic kudos on real milestones (capstone passed, module or course finished, a streak).
+   * Each milestone gives kudos at most once per learner. KUDOS_AUTO=false turns them off.
+   */
+  KUDOS_AUTO: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
   AI_REVIEW_MODEL: z.string().trim().min(1).default("claude-haiku-5-5"),
   /**
    * Suggested replies to learner questions. These are few and need the whole course in view

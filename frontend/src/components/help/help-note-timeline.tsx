@@ -7,6 +7,7 @@ import {
   Check,
   CheckCheck,
   Clock,
+  PartyPopper,
   Reply as ReplyIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -293,6 +294,18 @@ export function HelpNoteTimeline({
                       {!isMine && startsGroup && (
                         <p className="mb-0.5 text-xs font-semibold text-primary">
                           {roleLabel}
+                        </p>
+                      )}
+
+                      {message.kudos && (
+                        <p
+                          className={cn(
+                            "mb-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            isMine ? "bg-brand-yellow text-[#0a0f2c]" : "bg-brand-yellow/30 text-foreground",
+                          )}
+                        >
+                          <PartyPopper className="size-3" aria-hidden />
+                          {message.automated ? "Kudos for a milestone" : "Kudos"}
                         </p>
                       )}
 
