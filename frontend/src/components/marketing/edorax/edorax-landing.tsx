@@ -49,13 +49,15 @@ export function EdoraxLanding({ dashboardHref = null }: { dashboardHref?: string
               <CoursesNavLink />
               <LabsNavLink />
               <AccountLink dashboardHref={dashboardHref} />
-              <span className={s.hideSm}>
-                <StartFreeMenu size="small" />
-              </span>
-            </nav>
-          </div>
-        </header>
-        <section id="top" style={{ width: "100%", position: "relative" }}>
+            <span className={s.hideSm}>
+              <StartFreeMenu size="small" />
+            </span>
+          </nav>
+        </div>
+      </header>
+      </div>
+      <main id="main-content">
+        <section id="top" style={{ width: "100%", background: "#F6F7FB", color: "#0A0F2C", position: "relative" }}>
           <HeroFloaters />
           <div className={s.hero} style={{ maxWidth: "1200px", margin: "0 auto", padding: "60px 24px 88px", boxSizing: "border-box", textAlign: "center" }}>
             <h1 className={s.h1} style={{ margin: "0", fontFamily: "var(--font-unbounded), sans-serif", fontWeight: "700", fontSize: "68px", lineHeight: "1.04", letterSpacing: "-0.04em" }}>
@@ -82,7 +84,6 @@ export function EdoraxLanding({ dashboardHref = null }: { dashboardHref?: string
             </div>
           </div>
         </section>
-      </div>
       <Suspense fallback={<CatalogSectionsFallback />}>
         <CatalogSections />
       </Suspense>
@@ -95,12 +96,14 @@ export function EdoraxLanding({ dashboardHref = null }: { dashboardHref?: string
       <Pricing />
       <Faq />
       <FinalCall />
+      </main>
       <footer style={{ width: "100%", background: "#0A0F2C", color: "#C9CFF0" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto", padding: "44px 24px 36px", boxSizing: "border-box", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "24px" }}>
           <div>
             <Wordmark tone="dark" height={26} />
           </div>
           <nav aria-label="Footer" style={{ display: "flex", flexWrap: "wrap", gap: "4px 28px", fontSize: "15px" }}>
+            <Link href="/about" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>About</Link>
             <a href="#tracks" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Career tracks</a>
             <a href="#courses" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Top courses</a>
             <a href="#ai" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>AI</a>
@@ -114,7 +117,7 @@ export function EdoraxLanding({ dashboardHref = null }: { dashboardHref?: string
             <Link href="/catalog" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Courses</Link>
             <Link href="/labs" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Labs</Link>
             <Link href="/learn" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>All areas</Link>
-            <span style={{ padding: "10px 0" }}>edorax.com</span>
+            <a href="mailto:support@edorax.com" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>support@edorax.com</a>
           </nav>
         </div>
       </footer>

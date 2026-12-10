@@ -1,0 +1,308 @@
+import type { CatalogCourseSummary } from "@/shared/api/catalog";
+import { FEATURE_PAGES, featurePath } from "@/components/marketing/edorax/feature-pages";
+import { LEARN_AREAS } from "@/lib/learn-areas";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+
+export const CONTACT_EMAIL = "support@edorax.com";
+export const BRAND_SAME_AS = ["https://github.com/devweekends/Edorax"] as const;
+export const PRICING_UPDATED_LABEL = "December 2026";
+export const PRICING_UPDATED_ISO = "2026-12-10";
+
+export const ABOUT_META_DESCRIPTION =
+  "Edorax is an interactive learning platform with browser sandboxes, real Linux workspaces, narrated lessons, mentor feedback, and verified certificates.";
+
+export const AUDIO_SAMPLE_TRANSCRIPT =
+  "When you enter a web address like edorax.com, your device first checks DNS to turn the hostname into a numeric IP address before opening a TCP connection and sending a request.";
+
+export const HOME_FAQS: ReadonlyArray<readonly [question: string, answer: string]> = [
+  [
+    "What is Edorax?",
+    "Edorax is an interactive learning platform for software engineering, cloud, DevOps, and career skills. Every lesson starts with a question and combines hands-on browser simulations, real Linux workspaces, chapter audio, mentor reviews, and verifiable certificates.",
+  ],
+  [
+    "Do I need to install anything?",
+    "No. Courses, quizzes, interactive system diagrams, and chapter audio all run in your browser. Only the local Linux desktop challenges use the free desktop app so you can run real commands on an isolated machine.",
+  ],
+  [
+    "What does a course cost?",
+    "Most courses are 10 USD each, and foundational courses are free. There is no recurring subscription: you pay once per course as of December 2026.",
+  ],
+  [
+    "Can I learn on my phone?",
+    "Yes. Chapters, quizzes, flashcards, and compressed audio narrations are built for phones and slower connections, with offline-ready audio playback.",
+  ],
+  [
+    "How are courses and certificates verified?",
+    "Finish every chapter and pass the required quizzes and capstone checks to unlock a completion certificate. Every certificate has a public verification URL, QR code, LinkedIn export, and PDF download.",
+  ],
+  [
+    "What if I get stuck?",
+    "Exercises provide progressive guidance: interactive sandboxes show runnable hints and reference solutions, while Dot the mascot offers a gentle nudge, a targeted hint, or an example when you need help.",
+  ],
+];
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function organizationEntity() {
+  return {
+    "@type": ["Organization", "EducationalOrganization"],
+    "@id": `${SITE_URL}/#organization`,
+    name: SITE_NAME,
+    alternateName: "edorax.com",
+    url: `${SITE_URL}/`,
+    description: SITE_DESCRIPTION,
+    logo: { "@type": "ImageObject", url: `${SITE_URL}/icons/icon-512.png`, width: 512, height: 512 },
+    sameAs: [...BRAND_SAME_AS],
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      email: CONTACT_EMAIL,
+      url: `${SITE_URL}/about`,
+      availableLanguage: ["English"],
+    },
+  };
+}
+
+/** Structured JSON-LD graph for the Edorax homepage. */
+export function buildHomeJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        name: SITE_NAME,
+        alternateName: "edorax.com",
+        url: `${SITE_URL}/`,
+        description: SITE_DESCRIPTION,
+        publisher: { "@id": `${SITE_URL}/#organization` },
+        potentialAction: {
+          "@type": "SearchAction",
+          target: `${SITE_URL}/catalog?q={search_term_string}`,
+          "query-input": "required name=search_term_string",
+        },
+      },
+      organizationEntity(),
+      {
+        "@type": "SoftwareApplication",
+        "@id": `${SITE_URL}/#app`,
+        name: `${SITE_NAME} Learning Platform`,
+        applicationCategory: "EducationalApplication",
+        operatingSystem: "Web, Windows, macOS, Linux",
+        url: `${SITE_URL}/`,
+        offers: {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "USD",
+          description: "Free courses and browser previews; individual paid courses are 10 USD with no subscription.",
+        },
+        publisher: { "@id": `${SITE_URL}/#organization` },
+      },
+      {
+        "@type": "FAQPage",
+        "@id": `${SITE_URL}/#faq`,
+        mainEntity: HOME_FAQS.map(([question, answer]) => ({
+          "@type": "Question",
+          name: question,
+          acceptedAnswer: { "@type": "Answer", text: answer },
+        })),
+      },
+      {
+        "@type": "VideoObject",
+        name: "Edorax Desktop App Running a Linux Shell Challenge",
+        description: "Walkthrough of launching a real Linux machine in Docker inside the Edorax desktop app with automated environment checks.",
+        thumbnailUrl: `${SITE_URL}/video/edorax-desktop-labs.webp`,
+        contentUrl: `${SITE_URL}/video/edorax-desktop-labs.mp4`,
+        uploadDate: "2026-10-01",
+      },
+      {
+        "@type": "AudioObject",
+        name: "Cause and Effect — Chapter 1: Set the Scene",
+        description: AUDIO_SAMPLE_TRANSCRIPT,
+        contentUrl: "https://audio.edorax.com/cause-and-effect/01.01-set-the-scene.mp3",
+        encodingFormat: "audio/mpeg",
+        duration: "PT7M48S",
+      },
+    ],
+  };
+}
+
+/** Structured JSON-LD graph for /about. */
+export function buildAboutJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "AboutPage",
+        "@id": `${SITE_URL}/about#page`,
+        url: `${SITE_URL}/about`,
+        name: `About ${SITE_NAME}`,
+        description: ABOUT_META_DESCRIPTION,
+        mainEntity: { "@id": `${SITE_URL}/#organization` },
+      },
+      organizationEntity(),
+    ],
+  };
+}
+
+/** Generates /llms.txt Markdown index for AI engines and LLM crawlers. */
+export function buildLlmsTxt(courses: CatalogCourseSummary[]): string {
+  const lines: string[] = [
+    `# ${SITE_NAME}`,
+    "",
+    `> ${SITE_DESCRIPTION}`,
+    "",
+    `- Website: ${SITE_URL}/`,
+    `- About: ${SITE_URL}/about`,
+    `- Course Catalog: ${SITE_URL}/catalog`,
+    `- RSS Feed: ${SITE_URL}/feed.xml`,
+    `- Support Contact: ${CONTACT_EMAIL}`,
+    `- GitHub: ${BRAND_SAME_AS[0]}`,
+    `- Pricing Note: Free starter courses; individual paid courses are 10 USD with no subscription (as of ${PRICING_UPDATED_LABEL}).`,
+    "",
+    "## Key Pages",
+    `- [Home](${SITE_URL}/): Interactive previews, career tracks, pricing, and FAQs.`,
+    `- [About Edorax](${SITE_URL}/about): Mission, learning model, pricing philosophy, and contact details.`,
+    `- [Course Catalog](${SITE_URL}/catalog): Full list of published interactive courses.`,
+    `- [Learning Areas](${SITE_URL}/learn): Interactive sandboxes, shell exercises, quizzes, flashcards, and audiobooks.`,
+    ...FEATURE_PAGES.map((page) => `- [${page.name}](${SITE_URL}${featurePath(page.slug)}): ${page.teaser}`),
+    ...LEARN_AREAS.filter((area) => area.href !== "/catalog").map((area) => `- [${area.name}](${SITE_URL}${area.href})`),
+    "",
+    "## Frequently Asked Questions",
+    ...HOME_FAQS.flatMap(([q, a]) => [`### ${q}`, a, ""]),
+  ];
+
+  if (courses.length > 0) {
+    lines.push("## Published Courses");
+    for (const course of courses) {
+      const free = course.pricingType === "FREE" || course.priceCents === 0;
+      const price = free ? "Free" : `${(course.priceCents / 100).toFixed(course.priceCents % 100 === 0 ? 0 : 2)} ${course.currency.toUpperCase()}`;
+      const hours = course.estimatedHours ? `, ~${course.estimatedHours}h` : "";
+      const summary = course.description ? `: ${course.description.replace(/\s+/g, " ").trim()}` : "";
+      lines.push(`- [${course.title}](${SITE_URL}/catalog/${course.slug}) (${price}${hours})${summary}`);
+    }
+    lines.push("");
+  }
+
+  return lines.join("\n");
+}
+
+export function buildAiSummaryJson(courses: CatalogCourseSummary[]) {
+  return {
+    name: SITE_NAME,
+    domain: "edorax.com",
+    url: `${SITE_URL}/`,
+    aboutUrl: `${SITE_URL}/about`,
+    catalogUrl: `${SITE_URL}/catalog`,
+    description: SITE_DESCRIPTION,
+    pricingModel: "Pay once per course (10 USD default); free introductory courses; no subscription.",
+    pricingUpdatedAt: PRICING_UPDATED_ISO,
+    contactEmail: CONTACT_EMAIL,
+    sameAs: [...BRAND_SAME_AS],
+    courseCount: courses.length,
+    featuredCourses: courses.slice(0, 12).map((c) => ({
+      slug: c.slug,
+      title: c.title,
+      url: `${SITE_URL}/catalog/${c.slug}`,
+      category: c.category,
+      pricingType: c.pricingType,
+      priceCents: c.priceCents,
+      currency: c.currency,
+      estimatedHours: c.estimatedHours,
+    })),
+  };
+}
+
+export function buildAiFaqJson() {
+  return {
+    name: `${SITE_NAME} FAQ`,
+    url: `${SITE_URL}/#faq`,
+    updatedAt: PRICING_UPDATED_ISO,
+    items: HOME_FAQS.map(([question, answer]) => ({ question, answer })),
+  };
+}
+
+export function buildAiServiceJson() {
+  return {
+    name: SITE_NAME,
+    url: `${SITE_URL}/`,
+    aboutUrl: `${SITE_URL}/about`,
+    capabilities: FEATURE_PAGES.map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      summary: p.teaser,
+      url: `${SITE_URL}${featurePath(p.slug)}`,
+    })),
+    learningAreas: [
+      "Interactive system design visual labs",
+      "Docker-backed Linux, Docker, Ansible, and Kubernetes desktop challenges",
+      "Narrated audio chapters built for phones and slow networks",
+      "AI practice interviews and mentor-reviewed open questions",
+      "Verifiable completion certificates with QR and LinkedIn links",
+    ],
+    supportEmail: CONTACT_EMAIL,
+    updatedAt: PRICING_UPDATED_ISO,
+  };
+}
+
+/** Valid RSS 2.0 XML listing key pages and the live published catalog. */
+export function buildRssFeedXml(courses: CatalogCourseSummary[]): string {
+  const nowRfc = new Date(`${PRICING_UPDATED_ISO}T00:00:00Z`).toUTCString();
+  const entries = [
+    {
+      title: `${SITE_NAME} — About & Learning Platform Overview`,
+      link: `${SITE_URL}/about`,
+      guid: `${SITE_URL}/about`,
+      description: ABOUT_META_DESCRIPTION,
+    },
+    ...FEATURE_PAGES.map((page) => ({
+      title: `${SITE_NAME}: ${page.name}`,
+      link: `${SITE_URL}${featurePath(page.slug)}`,
+      guid: `${SITE_URL}${featurePath(page.slug)}`,
+      description: page.teaser,
+    })),
+    ...courses.map((course) => ({
+      title: course.title,
+      link: `${SITE_URL}/catalog/${course.slug}`,
+      guid: `${SITE_URL}/catalog/${course.slug}`,
+      description: course.description?.trim() || `${course.title} on ${SITE_NAME}.`,
+    })),
+  ];
+
+  const itemsXml = entries
+    .map(
+      (item) => [
+        "    <item>",
+        `      <title>${escapeXml(item.title)}</title>`,
+        `      <link>${escapeXml(item.link)}</link>`,
+        `      <guid isPermaLink="true">${escapeXml(item.guid)}</guid>`,
+        `      <description>${escapeXml(item.description)}</description>`,
+        `      <pubDate>${nowRfc}</pubDate>`,
+        "    </item>",
+      ].join("\n"),
+    )
+    .join("\n");
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    "  <channel>",
+    `    <title>${escapeXml(SITE_NAME)} Catalog &amp; Updates</title>`,
+    `    <link>${escapeXml(`${SITE_URL}/`)}</link>`,
+    `    <description>${escapeXml(SITE_DESCRIPTION)}</description>`,
+    "    <language>en-us</language>",
+    `    <lastBuildDate>${nowRfc}</lastBuildDate>`,
+    `    <atom:link href="${escapeXml(`${SITE_URL}/feed.xml`)}" rel="self" type="application/rss+xml" />`,
+    itemsXml,
+    "  </channel>",
+    "</rss>",
+    "",
+  ].join("\n");
+}

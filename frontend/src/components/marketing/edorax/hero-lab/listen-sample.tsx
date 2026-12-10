@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { preconnect } from "react-dom";
+import { AUDIO_SAMPLE_TRANSCRIPT } from "@/lib/geo";
 import s from "./hero-lab.module.css";
 
 // A real chapter from a live course. Opening the Listen tab fetches only the file's first
@@ -173,6 +174,10 @@ export function ListenSample({ onSolved }: { onSolved: () => void }) {
         <Link href="/catalog" className={s.btnSolid}>
           Browse courses
         </Link>
+        <details style={{ marginTop: "12px", fontSize: "13px", color: "#46507A" }}>
+          <summary style={{ cursor: "pointer", fontWeight: 700, color: "#0A0F2C" }}>Audio summary transcript</summary>
+          <p style={{ marginTop: "6px", lineHeight: 1.5 }}>{AUDIO_SAMPLE_TRANSCRIPT}</p>
+        </details>
       </div>
     </div>
   );

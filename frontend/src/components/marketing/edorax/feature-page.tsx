@@ -204,6 +204,7 @@ export function FeaturePage({ page }: { page: FeaturePageContent }) {
             {FEATURE_PAGES.map((item) => (
               <Link key={item.slug} href={featurePath(item.slug)}>{item.name}</Link>
             ))}
+            <Link href="/about">About</Link>
             <Link href="/catalog">Courses</Link>
             <Link href="/labs">Labs</Link>
             <Link href="/learn">All areas</Link>
