@@ -24,6 +24,7 @@ import {
   Flag,
   GraduationCap,
   Users,
+  Gauge,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -205,6 +206,12 @@ export function MentorWorkspaceSidebar({
       icon: Users,
       active: pathname.startsWith("/learners") || (Boolean(routeCourseSlug) && pathname.includes("/mentees")),
       count: total((course) => course.learnerCount),
+    },
+    {
+      label: "Courses overview",
+      href: "/courses-overview",
+      icon: Gauge,
+      active: pathname.startsWith("/courses-overview"),
     },
     {
       label: "Classes",

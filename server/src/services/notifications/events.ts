@@ -181,13 +181,16 @@ export async function notifyMenteeHelpThreadResolved(threadId: string): Promise<
   const thread = await prisma.helpThread.findUnique({
     where: { id: threadId },
     select: {
+      kind: true,
+      resolvedAt: true,
       courseId: true,
       menteeId: true,
       course: { select: { title: true, slug: true } },
       chapter: { select: { title: true, slug: true } },
     },
   });
-  if (!thread) return;
+  // Closing a conversation the instructor started is housekeeping, not an answer to a question.
+  if (!thread || thread.kind === "MESSAGE") return;
 
   const lesson = chapterLabel(thread.chapter?.title);
   const path =
@@ -197,7 +200,8 @@ export async function notifyMenteeHelpThreadResolved(threadId: string): Promise<
   await notify({
     type: "help.resolved",
     recipients: [{ userId: thread.menteeId }],
-    dedupeKey: `help-resolved:${threadId}`,
+    // One per resolve: a thread reopened and resolved again tells the learner again.
+    dedupeKey: `help-resolved:${threadId}:${thread.resolvedAt?.getTime() ?? 0}`,
     title: "Your question was resolved",
     body: `${thread.course.title} · ${lesson}. Not fixed? Write back in the thread to reopen it.`,
     url: path,

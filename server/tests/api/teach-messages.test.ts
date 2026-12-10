@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../src/app.js";
 import { prisma } from "../../src/db/prisma.js";
@@ -83,14 +83,14 @@ describe("POST /api/v1/teach/messages", () => {
   it("skips learners in courses you do not own, and refuses learners and bad input", async () => {
     const outsider = await send({ enrollmentIds: [fx.enrollment.id], body: "Hello" }, { Authorization: `Bearer ${outsiderToken}` });
     expect(outsider.status).toBe(200);
-    expect(outsider.body.data).toEqual({ sent: [], skipped: [{ enrollmentId: fx.enrollment.id, reason: "not_your_course" }] });
+    expect(outsider.body.data).toEqual({ sent: [], skipped: [{ enrollmentId: fx.enrollment.id, reason: "not_your_course" }], failed: [] });
 
     expect((await send({ enrollmentIds: [fx.enrollment.id], body: "Hello" }, learner())).status).toBe(403);
     expect((await send({ enrollmentIds: [], body: "Hello" })).status).toBe(400);
     expect((await send({ enrollmentIds: [fx.enrollment.id], body: "   " })).status).toBe(400);
-    expect((await send({ enrollmentIds: Array.from({ length: 301 }, (_, i) => `e${i}`), body: "Hi" })).status).toBe(400);
     const missing = await send({ enrollmentIds: ["nope"], body: "Hi" });
     expect(missing.body.data.skipped).toEqual([{ enrollmentId: "nope", reason: "not_found" }]);
+    expect((await send({ enrollmentIds: Array.from({ length: 101 }, (_, i) => `e${i}`), body: "Hi" })).status).toBe(400);
   });
 
   it("allows a screenshot only when messaging one learner", async () => {
@@ -129,5 +129,66 @@ describe("mentor inbox", () => {
 
     const questions = await request(app).get("/api/v1/teach/help/threads?kind=questions&status=all").set(mentor());
     expect(questions.body.data.threads.some((item: { kind: string }) => item.kind === "MESSAGE")).toBe(false);
+  });
+});
+
+describe("review fixes", () => {
+  it("reports one learner failing as failed and still messages the others", async () => {
+    const spy = vi.spyOn(prisma.helpMessage, "create").mockRejectedValueOnce(new Error("database hiccup"));
+    try {
+      const res = await send({ enrollmentIds: [fx.enrollment.id, second.id], body: "Batch {name}" });
+      expect(res.status).toBe(200);
+      expect(res.body.data.failed).toEqual([{ enrollmentId: fx.enrollment.id }]);
+      expect(res.body.data.sent.map((item: { enrollmentId: string }) => item.enrollmentId)).toEqual([second.id]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("two sends at the same moment share one conversation", async () => {
+    const racer = await prisma.user.create({ data: { email: `racer-msg-${fx.tag}@test.local`, name: "Racer", role: "MENTEE", emailVerified: new Date() } });
+    extraUserIds.push(racer.id);
+    const enrollment = await prisma.enrollment.create({ data: { courseId: fx.course.id, userId: racer.id, lifecycle: "ACTIVE", source: "DIRECT", status: "IN_PROGRESS" } });
+    const results = await Promise.all([send({ enrollmentIds: [enrollment.id], body: "One" }), send({ enrollmentIds: [enrollment.id], body: "Two" })]);
+    expect(results.map((res) => res.status)).toEqual([200, 200]);
+    expect(await prisma.helpThread.count({ where: { courseId: fx.course.id, menteeId: racer.id, kind: "MESSAGE" } })).toBe(1);
+    expect(await prisma.helpMessage.count({ where: { thread: { menteeId: racer.id, kind: "MESSAGE" } } })).toBe(2);
+  });
+
+  it("skips enrollments that are no longer confirmed", async () => {
+    const gone = await prisma.user.create({ data: { email: `gone-msg-${fx.tag}@test.local`, name: "Gone", role: "MENTEE", emailVerified: new Date() } });
+    extraUserIds.push(gone.id);
+    const enrollment = await prisma.enrollment.create({ data: { courseId: fx.course.id, userId: gone.id, lifecycle: "CANCELLED", source: "DIRECT", status: "DROPPED" } });
+    const res = await send({ enrollmentIds: [enrollment.id], body: "Hello" });
+    expect(res.body.data).toMatchObject({ sent: [], skipped: [{ enrollmentId: enrollment.id, reason: "not_found" }] });
+  });
+
+  it("counts a learner's reply to a message on the badge and the course row, like the lists", async () => {
+    const thread = await prisma.helpThread.findFirstOrThrow({ where: { courseId: fx.course.id, menteeId: fx.learner.id, kind: "MESSAGE" } });
+    const badge = async () => (await request(app).get("/api/v1/teach/help/threads?status=all").set(mentor())).body.data.openCount as number;
+    const courseRow = async () =>
+      ((await request(app).get("/api/v1/teach/workspace").set(mentor())).body.data.courses as Array<{ id: string; openHelpRequests: number }>).find((row) => row.id === fx.course.id)!.openHelpRequests;
+    await send({ enrollmentIds: [fx.enrollment.id], body: "Ping" });
+    const before = { badge: await badge(), row: await courseRow() };
+    const reply = await request(app).post(`/api/v1/help/threads/${thread.id}/messages`).set(learner()).send({ body: "Pong" });
+    expect(reply.status).toBe(201);
+    expect(await badge()).toBe(before.badge + 1);
+    expect(await courseRow()).toBe(before.row + 1);
+  });
+
+  it("closing a message thread sends no 'question resolved' notice, and a question resolved twice notifies twice", async () => {
+    const thread = await prisma.helpThread.findFirstOrThrow({ where: { courseId: fx.course.id, menteeId: fx.learner.id, kind: "MESSAGE" } });
+    const resolvedNotes = () => prisma.notification.count({ where: { userId: fx.learner.id, type: "help.resolved" } });
+    const start = await resolvedNotes();
+    expect((await request(app).post(`/api/v1/help/threads/${thread.id}/resolve`).set(mentor())).status).toBeLessThan(300);
+    expect(await resolvedNotes()).toBe(start);
+
+    const question = await prisma.helpThread.create({ data: { courseId: fx.course.id, menteeId: fx.learner.id, kind: "QUESTION", status: "OPEN" } });
+    await prisma.helpMessage.create({ data: { threadId: question.id, authorId: fx.learner.id, body: "How do I do this?" } });
+    await request(app).post(`/api/v1/help/threads/${question.id}/resolve`).set(mentor());
+    await request(app).post(`/api/v1/help/threads/${question.id}/reopen`).set(mentor());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await request(app).post(`/api/v1/help/threads/${question.id}/resolve`).set(mentor());
+    expect(await resolvedNotes()).toBe(start + 2);
   });
 });
