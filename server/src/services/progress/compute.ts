@@ -244,7 +244,7 @@ export async function recomputeEnrollmentRollup(
   if (percentComplete >= 100 && enrollment.status !== "COMPLETED") {
     await notifyCourseCompleted(tx, enrollmentId);
     // Kudos after this transaction commits (the delay), once per enrollment.
-    if (enrollment.userId) queueMilestoneKudos(() => kudosForCourseFinished(enrollmentId), 300);
+    if (enrollment.userId) queueMilestoneKudos(() => kudosForCourseFinished(enrollmentId, { waitForCommitMs: 5000 }), 300);
     if (enrollment.userId) {
       await awardXp(tx, {
         userId: enrollment.userId,

@@ -88,6 +88,8 @@ describe("automatic kudos", () => {
   });
 
   it("gives course kudos once whether it comes from finishing or from the certificate", async () => {
+    // Not finished yet (or a rolled back completion): no kudos.
+    expect(await kudosForCourseFinished(fx.enrollment.id)).toBe(false);
     // Finishing the course through the progress rollup queues the kudos.
     await prisma.$transaction((tx) => recomputeEnrollmentRollup(tx, fx.enrollment.id));
     expect(await waitFor(async () => (await kudosCount("course_finished")) === 1)).toBe(true);

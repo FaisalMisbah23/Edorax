@@ -15,6 +15,7 @@ async function learnerEnrollment(enrollmentId: string) {
     select: {
       id: true,
       userId: true,
+      status: true,
       courseId: true,
       releaseId: true,
       variantSlug: true,
@@ -25,10 +26,22 @@ async function learnerEnrollment(enrollmentId: string) {
   });
 }
 
-/** Every chapter done. Also called when the certificate is issued; one kudos either way. */
-export async function kudosForCourseFinished(enrollmentId: string): Promise<boolean> {
-  const enrollment = await learnerEnrollment(enrollmentId);
-  if (!enrollment?.userId) return false;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Every chapter done. Also called when the certificate is issued; one kudos either way. Only for an
+ * enrollment that is saved as COMPLETED: the progress hook runs just after its transaction, so it
+ * may wait up to `waitForCommitMs` for the completion to be committed, and gives nothing if it
+ * never is (the transaction rolled back).
+ */
+export async function kudosForCourseFinished(enrollmentId: string, options: { waitForCommitMs?: number } = {}): Promise<boolean> {
+  const deadline = Date.now() + (options.waitForCommitMs ?? 0);
+  let enrollment = await learnerEnrollment(enrollmentId);
+  while (enrollment && enrollment.status !== "COMPLETED" && Date.now() < deadline) {
+    await sleep(500);
+    enrollment = await learnerEnrollment(enrollmentId);
+  }
+  if (!enrollment?.userId || enrollment.status !== "COMPLETED") return false;
   const name = firstName(enrollment.user?.name);
   return awardMilestoneKudos({
     userId: enrollment.userId,
@@ -102,7 +115,7 @@ export async function kudosForCapstonePassed(checkId: string): Promise<boolean> 
     courseId: enrollment.courseId,
     enrollmentId: enrollment.id,
     title: `Kudos! Your capstone passed`,
-    body: `Kudos, ${name}! Your capstone for ${project} in ${enrollment.course.title} passed every check. That is real, working software. Great job.`,
+    body: `Kudos, ${name}! Your capstone for ${project} in ${enrollment.course.title} passed its checks. That is real, working software. Great job.`,
   });
 }
 
