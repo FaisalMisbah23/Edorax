@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, BellRing, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, MessageSquare, MessageSquareText, Users } from "lucide-react";
+import { ArrowRight, BellRing, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, MessageSquare, MessageSquareText, PartyPopper, Users } from "lucide-react";
 import type { MenteeListPage, MenteeListPerson, MenteeRosterItem } from "@/shared/api/teach";
 import { nudgeManyAction, nudgeMenteeAction } from "@/server/actions/nudge-mentee";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { LearnerTrackBadges } from "@/components/teach/learner-track-badges";
 import { RepairEnrollmentProgressButton } from "@/components/teach/repair-enrollment-progress-button";
 import { MessageLearnerDialog, type MessageRecipient } from "@/components/teach/message-learner-dialog";
+import { KudosDialog } from "@/components/teach/kudos-dialog";
 import { formatStudyAmount } from "@/lib/format-study-duration";
 import { cn } from "@/lib/utils";
 import { listHref, type ListParams } from "./list-href";
@@ -67,6 +68,7 @@ export function LearnerList({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmNudge, setConfirmNudge] = useState(false);
   const [composer, setComposer] = useState<{ recipients: MessageRecipient[]; oneLearner: boolean } | null>(null);
+  const [kudos, setKudos] = useState<{ recipients: MessageRecipient[]; bulk: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const pageIds = useMemo(() => list.people.flatMap((person) => person.enrollments.map((row) => row.id)), [list.people]);
@@ -80,6 +82,11 @@ export function LearnerList({
   function messageSelected() {
     const recipients = [...selected].map((id) => known.get(id) ?? { enrollmentId: id, name: "a learner", courseTitle: "your course" });
     setComposer({ recipients, oneLearner: false });
+  }
+
+  function kudosSelected() {
+    const recipients = [...selected].map((id) => known.get(id) ?? { enrollmentId: id, name: "a learner", courseTitle: "your course" });
+    setKudos({ recipients, bulk: true });
   }
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
 
@@ -203,6 +210,17 @@ export function LearnerList({
                       >
                         <MessageSquare aria-hidden /> Message
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const latest = [...person.enrollments].sort((a, b) => (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""))[0]!;
+                          setKudos({ recipients: [recipientOf(latest, fallbackCourse)], bulk: false });
+                        }}
+                      >
+                        <PartyPopper aria-hidden /> Kudos
+                      </Button>
                       <NudgeButton item={person.enrollments.find((row) => row.attention.some((flag) => flag.kind === "inactive")) ?? first} now={now} onDone={setNotice} />
                       {person.enrollments.length > 1 ? (
                         <button
@@ -271,6 +289,9 @@ export function LearnerList({
                 <Button type="button" size="sm" onClick={messageSelected}>
                   <MessageSquare aria-hidden /> Message
                 </Button>
+                <Button type="button" size="sm" variant="outline" onClick={kudosSelected}>
+                  <PartyPopper aria-hidden /> Kudos
+                </Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => setConfirmNudge(true)}>
                   <BellRing aria-hidden /> Nudge
                 </Button>
@@ -281,6 +302,19 @@ export function LearnerList({
             </div>
           )}
         </div>
+      ) : null}
+      {kudos ? (
+        <KudosDialog
+          open
+          onOpenChange={(value) => {
+            if (!value) setKudos(null);
+          }}
+          recipients={kudos.recipients}
+          onSent={(summary) => {
+            setNotice(summary);
+            if (kudos.bulk) setSelected(new Set());
+          }}
+        />
       ) : null}
       {composer ? (
         <MessageLearnerDialog
