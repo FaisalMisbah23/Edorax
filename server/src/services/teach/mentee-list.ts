@@ -6,6 +6,7 @@ import {
   MENTEE_LIST_PAGE_SIZES,
   MENTEE_LIST_SORTS,
   MENTEE_LIST_STATUS,
+  defaultMenteeListDir,
   type MenteeListActivity,
   type MenteeListAttention,
   type MenteeListPage,
@@ -40,7 +41,7 @@ export function parseMenteeListQuery(raw: Raw): MenteeListPage["query"] {
   const pageSize = (MENTEE_LIST_PAGE_SIZES as readonly number[]).includes(pageSizeNumber) ? pageSizeNumber : MENTEE_LIST_DEFAULT_PAGE_SIZE;
   const pageNumber = Math.floor(Number(raw.page));
   const sort = pick(MENTEE_LIST_SORTS, raw.sort) ?? "attention";
-  const dir = pick(["asc", "desc"] as const, raw.dir) ?? defaultDir(sort);
+  const dir = pick(["asc", "desc"] as const, raw.dir) ?? defaultMenteeListDir(sort);
   return {
     ...(q ? { q } : {}),
     ...(pick(MENTEE_LIST_STATUS, raw.status) ? { status: raw.status as MenteeListStatus } : {}),
@@ -51,11 +52,6 @@ export function parseMenteeListQuery(raw: Raw): MenteeListPage["query"] {
     page: Number.isFinite(pageNumber) && pageNumber >= 1 ? Math.min(pageNumber, 100_000) : 1,
     pageSize,
   };
-}
-
-/** Most useful first: newest, most done, most waiting; names A to Z; attention most urgent first. */
-export function defaultDir(sort: MenteeListSort): "asc" | "desc" {
-  return sort === "name" || sort === "attention" ? "asc" : "desc";
 }
 
 export function matchesActivity(row: MenteeRosterItem, activity: MenteeListActivity, now: number): boolean {

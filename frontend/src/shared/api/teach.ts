@@ -367,6 +367,11 @@ export type MenteeListStatus = (typeof MENTEE_LIST_STATUS)[number];
 export const MENTEE_LIST_SORTS = ["attention", "lastActive", "percent", "chapters", "study", "pendingReviews", "name"] as const;
 export type MenteeListSort = (typeof MENTEE_LIST_SORTS)[number];
 
+/** Most useful first: newest, most done, most waiting; names A to Z; attention most urgent first. */
+export function defaultMenteeListDir(sort: MenteeListSort): "asc" | "desc" {
+  return sort === "name" || sort === "attention" ? "asc" : "desc";
+}
+
 export const MENTEE_LIST_PAGE_SIZES = [25, 50, 100] as const;
 export const MENTEE_LIST_DEFAULT_PAGE_SIZE = 25;
 /** The most enrollment ids a list returns for "select every match" bulk actions. */
