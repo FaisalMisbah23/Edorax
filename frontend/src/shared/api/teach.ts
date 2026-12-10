@@ -330,6 +330,8 @@ export type CourseMenteesView = {
     openHelpRequests: number;
     inactive: number;
   };
+  /** Set when the request asked for a list (any filter, sort or page): one page of people. */
+  list?: MenteeListPage;
 };
 
 /** GET /api/v1/teach/mentees: every learner across the courses this instructor runs. */
@@ -342,6 +344,113 @@ export type AllMenteesView = {
   mentees: MenteeRosterItem[];
   attentionMentees: MenteeRosterItem[];
   summary: CourseMenteesView["summary"];
+  /** Set when the request asked for a list (any filter, sort or page): one page of people. */
+  list?: MenteeListPage;
+};
+
+// ---------------------------------------------------------------------------
+// Learner list query (filters, sort and pages done on the server)
+//
+// GET /api/v1/teach/mentees and /teach/courses/:slug/mentees take these as query parameters.
+// Without any of them the endpoints answer as before (every row, no `list`), so an older web
+// app keeps working while the API is ahead of it.
+
+export const MENTEE_LIST_ACTIVITY = ["today", "week", "inactive7", "inactive30", "never"] as const;
+export type MenteeListActivity = (typeof MENTEE_LIST_ACTIVITY)[number];
+
+export const MENTEE_LIST_ATTENTION = ["any", "none", "review", "help", "revision", "inactive", "stalled"] as const;
+export type MenteeListAttention = (typeof MENTEE_LIST_ATTENTION)[number];
+
+export const MENTEE_LIST_STATUS = ["ASSIGNED", "IN_PROGRESS", "COMPLETED", "DROPPED"] as const;
+export type MenteeListStatus = (typeof MENTEE_LIST_STATUS)[number];
+
+export const MENTEE_LIST_SORTS = ["attention", "lastActive", "percent", "chapters", "study", "pendingReviews", "name"] as const;
+export type MenteeListSort = (typeof MENTEE_LIST_SORTS)[number];
+
+export const MENTEE_LIST_PAGE_SIZES = [25, 50, 100] as const;
+export const MENTEE_LIST_DEFAULT_PAGE_SIZE = 25;
+/** The most enrollment ids a list returns for "select every match" bulk actions. */
+export const MENTEE_LIST_MAX_SELECTION = 2000;
+
+export const MENTEE_LIST_ACTIVITY_LABELS: Record<MenteeListActivity, string> = {
+  today: "Active today",
+  week: "Active this week",
+  inactive7: "Inactive 7+ days",
+  inactive30: "Inactive 30+ days",
+  never: "Not started",
+};
+
+export const MENTEE_LIST_ATTENTION_LABELS: Record<MenteeListAttention, string> = {
+  any: "Needs attention",
+  none: "Nothing waiting",
+  review: "Answers to check",
+  help: "Open questions",
+  revision: "Revision due",
+  inactive: "Gone quiet",
+  stalled: "Long-running chapter",
+};
+
+export const MENTEE_LIST_STATUS_LABELS: Record<MenteeListStatus, string> = {
+  ASSIGNED: "Assigned",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  DROPPED: "Dropped",
+};
+
+export const MENTEE_LIST_SORT_LABELS: Record<MenteeListSort, string> = {
+  attention: "Needs you first",
+  lastActive: "Last activity",
+  percent: "Percent complete",
+  chapters: "Chapters completed",
+  study: "Study time",
+  pendingReviews: "Answers to check",
+  name: "Name",
+};
+
+export type MenteeListQuery = {
+  q?: string;
+  status?: MenteeListStatus;
+  activity?: MenteeListActivity;
+  attention?: MenteeListAttention;
+  sort?: MenteeListSort;
+  dir?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+};
+
+/** One person on the list, with their enrollments that match the filters. */
+export type MenteeListPerson = {
+  userId: string;
+  name: string;
+  email: string | null;
+  image: string | null;
+  enrollments: MenteeRosterItem[];
+  /** Enrollments in the instructor's other courses that the filters left out. */
+  otherCourses: number;
+  averagePercent: number;
+  chaptersCompleted: number;
+  studySeconds: number;
+  pendingReviews: number;
+  openHelpRequests: number;
+  lastActiveAt: string | null;
+  lastActiveLabel: string;
+};
+
+export type MenteeListPage = {
+  query: Required<Pick<MenteeListQuery, "sort" | "dir" | "page" | "pageSize">> & Omit<MenteeListQuery, "sort" | "dir" | "page" | "pageSize">;
+  people: MenteeListPerson[];
+  /** People matching the filters, across every page. */
+  total: number;
+  totalPages: number;
+  /** Every matching enrollment id (up to MENTEE_LIST_MAX_SELECTION), for "select all" bulk actions. */
+  matchingEnrollmentIds: string[];
+  matchingTruncated: boolean;
+  /** People per filter value, counted after the course and search filters only. */
+  facets: {
+    activity: Record<MenteeListActivity, number>;
+    attention: Record<MenteeListAttention, number>;
+    status: Record<MenteeListStatus, number>;
+  };
 };
 
 export type AssignByEmailsResult = {
