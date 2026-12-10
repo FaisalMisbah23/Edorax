@@ -230,8 +230,9 @@ export async function issueCertificateAutomatically(enrollmentId: string): Promi
       const finishedRecently = !enrollment.completedAt || Date.now() - enrollment.completedAt.getTime() < 24 * 60 * 60 * 1000;
       if (finishedRecently) {
         await notifyCertificateIssued(created).catch((error) => logger.warn({ err: error, certificateId: created.id }, "certificate email failed"));
-        // The same kudos as finishing the course: whichever comes first, the learner gets one.
-        queueMilestoneKudos(() => kudosForCourseFinished(enrollment.id));
+        // The same kudos as finishing the course: whichever comes first, the learner gets one. Never for
+        // a completion with no date (legacy rows); kudosForCourseFinished also checks it is fresh.
+        if (enrollment.completedAt) queueMilestoneKudos(() => kudosForCourseFinished(enrollment.id));
       }
       return;
     } catch (error) {

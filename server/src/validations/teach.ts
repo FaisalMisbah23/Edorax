@@ -131,7 +131,7 @@ export const reportsQuery = z.object({ chapterId: z.string().optional() });
 export const reviewQueueQuery = z.object({ courseId: z.string().optional(), learnerId: z.string().max(64).optional() });
 
 export const giveKudosBody = z.object({
-  enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(300),
+  enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(100),
   note: z.string().trim().max(500).optional(),
 });
 export const sendLearnerMessagesBody = z.object({

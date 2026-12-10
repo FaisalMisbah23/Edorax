@@ -3,7 +3,11 @@ import { KUDOS_STREAK_DAYS } from "../../shared/api/kudos.js";
 import { firstName } from "../../shared/lib/message-templates.js";
 import { readModuleVersionChoices, readReleaseContent, applyModuleVersions, variantForRelease } from "../courses/releases.js";
 import { resolveCourseFamily } from "../../shared/lib/course-tracks.js";
+import { loadLearnerHabit } from "../progress/learner-habit.js";
 import { awardMilestoneKudos } from "./service.js";
+
+/** A completion older than this is history (a repair, a release upgrade, a backfill), not a moment to celebrate. */
+const FRESH_MS = 24 * 60 * 60 * 1000;
 
 // The real milestones that earn automatic kudos, each called right after the learner's own action
 // has been saved. Each one names its milestone with a key, so a repeat (a recompute, a second
@@ -42,6 +46,15 @@ export async function kudosForCourseFinished(enrollmentId: string, options: { wa
     enrollment = await learnerEnrollment(enrollmentId);
   }
   if (!enrollment?.userId || enrollment.status !== "COMPLETED") return false;
+  // Only a course finished just now: the last chapter must have been completed in the last day.
+  // A mentor's progress repair or a release upgrade that flips an old enrollment to COMPLETED
+  // finds old chapter completions and gives nothing.
+  const latest = await prisma.chapterProgress.findFirst({
+    where: { enrollmentId, status: "COMPLETED", completedAt: { not: null } },
+    orderBy: { completedAt: "desc" },
+    select: { completedAt: true },
+  });
+  if (!latest?.completedAt || Date.now() - latest.completedAt.getTime() > FRESH_MS) return false;
   const name = firstName(enrollment.user?.name);
   return awardMilestoneKudos({
     userId: enrollment.userId,
@@ -119,9 +132,14 @@ export async function kudosForCapstonePassed(checkId: string): Promise<boolean> 
   });
 }
 
-/** A study streak reached one of KUDOS_STREAK_DAYS. Platform kudos: no course, no conversation. */
+/**
+ * A study streak reached one of KUDOS_STREAK_DAYS. Platform kudos: no course, no conversation. The
+ * streak is counted here on the server; the number the browser sends is never trusted.
+ */
 export async function kudosForStreak(userId: string, days: number): Promise<boolean> {
   if (!(KUDOS_STREAK_DAYS as readonly number[]).includes(days)) return false;
+  const habit = await loadLearnerHabit(userId, { applyFreezes: false });
+  if (habit.streakCount < days) return false;
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
   if (!user) return false;
   return awardMilestoneKudos({

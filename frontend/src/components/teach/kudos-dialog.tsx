@@ -58,12 +58,13 @@ export function KudosDialog({
         return;
       }
       const reasons = [...new Set(result.skipped.map((item) => SKIP_REASON[item.reason] ?? item.reason))];
+      if (result.failed.length) reasons.push(`${result.failed.length} could not be sent, try again`);
       if (result.given.length === 0) {
         setError(`No kudos sent: ${reasons.join(", ")}.`);
         return;
       }
       const who = result.given.length === 1 && recipients.length === 1 && sample ? sample.name : `${result.given.length} learners`;
-      onSent?.(`Kudos sent to ${who}.${result.skipped.length ? ` ${result.skipped.length} skipped (${reasons.join(", ")}).` : ""}`);
+      onSent?.(`Kudos sent to ${who}.${result.skipped.length + result.failed.length ? ` ${result.skipped.length + result.failed.length} not sent (${reasons.join(", ")}).` : ""}`);
       onOpenChange(false);
       router.refresh();
     });

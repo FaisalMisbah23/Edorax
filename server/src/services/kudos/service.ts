@@ -7,6 +7,7 @@ import { BadRequestError } from "../../utils/errors.js";
 import { logger } from "../../utils/logger.js";
 import type { SessionUser } from "../../types/auth.js";
 import { isMentorOfCourse } from "../auth/access-rules.js";
+import { CONFIRMED_ENROLLMENT_WHERE } from "../enrollment/lifecycle.js";
 import { appBaseUrl } from "../email/send.js";
 import { escapeHtml, formatMessagePreview } from "../email/format.js";
 import { openMessageThread } from "../help/messages.js";
@@ -20,11 +21,14 @@ import { dispatchNotification, notify } from "../notifications/service.js";
 // it through the notification service. A Kudos row records it for the dashboard, and its unique
 // dedupeKey keeps automatic kudos to once per milestone per learner.
 
-export const MAX_KUDOS_RECIPIENTS = 300;
+/** Per request; the web app sends larger selections in batches of this size. */
+export const MAX_KUDOS_RECIPIENTS = 100;
+const MANUAL_GAP_MS = KUDOS_MANUAL_GAP_MINUTES * 60 * 1000;
 
 /** Put the kudos in the learner's conversation with the course owner. Returns the thread and message. */
 async function postKudosMessage(input: { courseId: string; menteeId: string; authorId: string; ownerId: string; body: string; automated: boolean }) {
-  const { threadId, reopened } = await openMessageThread(input.courseId, input.menteeId);
+  // Automatic kudos post quietly: a closed conversation stays closed and out of the open queue.
+  const { threadId, reopened } = await openMessageThread(input.courseId, input.menteeId, { reopen: !input.automated });
   const participants = [...new Set([input.menteeId, input.ownerId, input.authorId])];
   const message = await appendMessage(threadId, input.authorId, input.body, undefined, participants, [], { kudos: true, automated: input.automated });
   if (reopened) for (const participant of participants) publish(participant, "help-thread", { threadId, status: "OPEN" });
@@ -40,11 +44,11 @@ export async function giveKudos(user: SessionUser, input: { enrollmentIds: strin
   const note = input.note?.trim() || null;
 
   const enrollments = await prisma.enrollment.findMany({
-    where: { id: { in: ids } },
+    where: { AND: [{ id: { in: ids } }, CONFIRMED_ENROLLMENT_WHERE] },
     select: { id: true, userId: true, courseId: true, user: { select: { name: true } }, course: { select: { title: true, slug: true, mentorId: true } } },
   });
   const byId = new Map(enrollments.map((row) => [row.id, row]));
-  const since = new Date(Date.now() - KUDOS_MANUAL_GAP_MINUTES * 60 * 1000);
+  const since = new Date(Date.now() - MANUAL_GAP_MS);
   const recent = new Set(
     (
       await prisma.kudos.findMany({
@@ -54,7 +58,7 @@ export async function giveKudos(user: SessionUser, input: { enrollmentIds: strin
     ).map((row) => row.enrollmentId),
   );
 
-  const result: GiveKudosResult = { given: [], skipped: [] };
+  const result: GiveKudosResult = { given: [], skipped: [], failed: [] };
   const sender = user.name?.trim() || "Your instructor";
   for (const id of ids) {
     const enrollment = byId.get(id);
@@ -75,36 +79,57 @@ export async function giveKudos(user: SessionUser, input: { enrollmentIds: strin
       continue;
     }
 
+    // Claim this kudos first: the unique key per instructor, learner and ten-minute window means a
+    // double click or two tabs at once give one kudos, not two.
+    const claimKey = `manual:${user.id}:${id}:${Math.floor(Date.now() / MANUAL_GAP_MS)}`;
     const context = { learnerName: enrollment.user?.name ?? null, courseTitle: enrollment.course.title };
     const body = fillMessageTemplate(note ?? messageTemplate("kudos").text, context).slice(0, 4000);
-    const { threadId, messageId } = await postKudosMessage({
-      courseId: enrollment.courseId,
-      menteeId: enrollment.userId,
-      authorId: user.id,
-      ownerId: enrollment.course.mentorId,
-      body,
-      automated: false,
+    const claimed = await prisma.kudos.createMany({
+      data: [
+        {
+          recipientId: enrollment.userId,
+          senderId: user.id,
+          courseId: enrollment.courseId,
+          enrollmentId: enrollment.id,
+          source: "MANUAL",
+          milestone: "manual",
+          title: `Kudos from ${sender}`,
+          body,
+          dedupeKey: claimKey,
+        },
+      ],
+      skipDuplicates: true,
     });
-    const kudos = await prisma.kudos.create({
-      data: {
-        recipientId: enrollment.userId,
-        senderId: user.id,
+    if (claimed.count === 0) {
+      result.skipped.push({ enrollmentId: id, reason: "too_soon" });
+      continue;
+    }
+    const kudos = await prisma.kudos.findUniqueOrThrow({ where: { dedupeKey: claimKey }, select: { id: true } });
+    let threadId: string;
+    try {
+      const posted = await postKudosMessage({
         courseId: enrollment.courseId,
-        enrollmentId: enrollment.id,
-        source: "MANUAL",
-        milestone: "manual",
-        title: `Kudos from ${sender}`,
+        menteeId: enrollment.userId,
+        authorId: user.id,
+        ownerId: enrollment.course.mentorId,
         body,
-        threadId,
-        messageId,
-      },
-      select: { id: true },
-    });
+        automated: false,
+      });
+      threadId = posted.threadId;
+      await prisma.kudos.update({ where: { id: kudos.id }, data: { threadId: posted.threadId, messageId: posted.messageId } });
+    } catch (error) {
+      // Nothing reached the learner: release the claim so it can be sent again.
+      await prisma.kudos.delete({ where: { id: kudos.id } }).catch(() => undefined);
+      logger.error({ err: error, enrollmentId: id }, "[kudos] could not give kudos");
+      result.failed.push({ enrollmentId: id });
+      continue;
+    }
     const path = `/my-questions/${threadId}`;
+    const learnerId = enrollment.userId;
     await dispatchNotification(() =>
       notify({
         type: "kudos.received",
-        recipients: [{ userId: enrollment.userId! }],
+        recipients: [{ userId: learnerId }],
         dedupeKey: `kudos:${kudos.id}`,
         title: `${sender} sent you kudos`,
         body: `${enrollment.course.title}: ${formatMessagePreview(body, 140)}`,
@@ -175,13 +200,17 @@ export async function awardMilestoneKudos(input: MilestoneKudosInput): Promise<b
         ownerId: course.mentorId,
         body: input.body,
         automated: true,
+      }).catch(async (error: unknown) => {
+        // Nothing reached the learner: release the key so the milestone can still give kudos later.
+        await prisma.kudos.delete({ where: { id: kudos.id } }).catch(() => undefined);
+        throw error;
       });
       threadId = posted.threadId;
       await prisma.kudos.update({ where: { id: kudos.id }, data: { threadId: posted.threadId, messageId: posted.messageId, senderId: course.mentorId } });
     }
   }
 
-  await notify({
+  await dispatchNotification(() => notify({
     type: "kudos.milestone",
     recipients: [{ userId: input.userId }],
     dedupeKey: `kudos:${kudos.id}`,
@@ -189,7 +218,7 @@ export async function awardMilestoneKudos(input: MilestoneKudosInput): Promise<b
     body: formatMessagePreview(input.body, 160),
     url: threadId ? `/my-questions/${threadId}` : "/dashboard",
     courseId: input.courseId ?? null,
-  });
+  }));
   return true;
 }
 

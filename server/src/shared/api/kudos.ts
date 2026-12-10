@@ -36,4 +36,8 @@ export type GiveKudosInput = { enrollmentIds: string[]; note?: string };
 export type GiveKudosResult = {
   given: Array<{ enrollmentId: string; kudosId: string; threadId: string }>;
   skipped: Array<{ enrollmentId: string; reason: "not_found" | "not_your_course" | "yourself" | "too_soon" }>;
+  /** Could not be given (an error for that learner only); safe to send again to just these. */
+  failed: Array<{ enrollmentId: string }>;
 };
+
+export const KUDOS_RECIPIENTS_PER_REQUEST = 100;

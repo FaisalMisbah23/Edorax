@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../src/app.js";
 import { prisma } from "../../src/db/prisma.js";
@@ -27,10 +27,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.kudos.deleteMany({ where: { recipientId: fx.learner.id } });
+  await prisma.kudos.deleteMany({ where: { recipientId: { in: [fx.learner.id, ...extraUserIds] } } });
   await prisma.helpThread.deleteMany({ where: { courseId: fx.course.id } });
   await prisma.notification.deleteMany({ where: { userId: { in: [fx.learner.id, fx.mentor.id] } } });
   await prisma.emailOutbox.deleteMany({ where: { userId: { in: [fx.learner.id, fx.mentor.id] } } });
+  await prisma.enrollment.deleteMany({ where: { userId: { in: extraUserIds } } });
   await prisma.session.deleteMany({ where: { userId: { in: extraUserIds } } });
   await prisma.user.deleteMany({ where: { id: { in: extraUserIds } } });
   await fx.cleanup();
@@ -87,6 +88,16 @@ describe("automatic kudos", () => {
     expect(await kudosCount("module_finished")).toBe(1);
   });
 
+  it("gives no course kudos for an old completion (a repair or release upgrade flipping it to completed)", async () => {
+    const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    await prisma.chapterProgress.updateMany({ where: { enrollmentId: fx.enrollment.id }, data: { completedAt: old } });
+    await prisma.enrollment.update({ where: { id: fx.enrollment.id }, data: { status: "COMPLETED", completedAt: old } });
+    expect(await kudosForCourseFinished(fx.enrollment.id)).toBe(false);
+    expect(await kudosCount("course_finished")).toBe(0);
+    await prisma.chapterProgress.updateMany({ where: { enrollmentId: fx.enrollment.id }, data: { completedAt: new Date() } });
+    await prisma.enrollment.update({ where: { id: fx.enrollment.id }, data: { status: "IN_PROGRESS", completedAt: null } });
+  });
+
   it("gives course kudos once whether it comes from finishing or from the certificate", async () => {
     // Not finished yet (or a rolled back completion): no kudos.
     expect(await kudosForCourseFinished(fx.enrollment.id)).toBe(false);
@@ -109,25 +120,33 @@ describe("automatic kudos", () => {
     expect(await kudosCount("capstone_passed")).toBe(1);
   });
 
-  it("gives streak kudos for 7, 30, 100 and 365 days only, once each, with no conversation", async () => {
+  it("gives streak kudos for 7, 30, 100 and 365 days only, once each, with no conversation, and only for a real streak", async () => {
+    expect(await kudosForStreak(fx.learner.id, 7)).toBe(false); // no study days yet
+    const today = new Date();
+    for (let back = 0; back < 8; back++) {
+      const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - back));
+      await prisma.dailyActivity.create({ data: { enrollmentId: fx.enrollment.id, date, activeSeconds: 600 } });
+    }
     expect(await kudosForStreak(fx.learner.id, 3)).toBe(false);
+    expect(await kudosForStreak(fx.learner.id, 30)).toBe(false); // only 8 days so far
     expect(await kudosForStreak(fx.learner.id, 7)).toBe(true);
     expect(await kudosForStreak(fx.learner.id, 7)).toBe(false);
     const streak = await prisma.kudos.findFirstOrThrow({ where: { recipientId: fx.learner.id, milestone: "streak" } });
     expect(streak).toMatchObject({ courseId: null, threadId: null, title: "Kudos! 7 days in a row" });
   });
 
-  it("acknowledging a streak milestone queues its kudos", async () => {
-    const res = await request(app).post("/api/v1/learner/streak-milestones/30/acknowledge").set(learner());
+  it("acknowledging a streak the learner never reached gives no kudos", async () => {
+    const res = await request(app).post("/api/v1/learner/streak-milestones/365/acknowledge").set(learner());
     expect(res.status).toBeLessThan(300);
-    expect(await waitFor(async () => (await prisma.kudos.count({ where: { recipientId: fx.learner.id, milestone: "streak", title: "Kudos! 30 days in a row" } })) === 1)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(await prisma.kudos.count({ where: { recipientId: fx.learner.id, milestone: "streak", title: "Kudos! 365 days in a row" } })).toBe(0);
   });
 
   it("can be switched off", async () => {
     const before = env.KUDOS_AUTO;
     (env as { KUDOS_AUTO: boolean }).KUDOS_AUTO = false;
     try {
-      expect(await kudosForStreak(fx.learner.id, 100)).toBe(false);
+      expect(await awardMilestoneKudos({ userId: fx.learner.id, milestone: "streak", key: "off-test", title: "x", body: "y" })).toBe(false);
     } finally {
       (env as { KUDOS_AUTO: boolean }).KUDOS_AUTO = before;
     }
@@ -147,7 +166,7 @@ describe("POST /api/v1/teach/kudos", () => {
     expect(await prisma.emailOutbox.count({ where: { userId: fx.learner.id, type: "kudos.received" } })).toBe(1);
 
     const repeat = await request(app).post("/api/v1/teach/kudos").set(mentor()).send({ enrollmentIds: [fx.enrollment.id] });
-    expect(repeat.body.data).toEqual({ given: [], skipped: [{ enrollmentId: fx.enrollment.id, reason: "too_soon" }] });
+    expect(repeat.body.data).toEqual({ given: [], skipped: [{ enrollmentId: fx.enrollment.id, reason: "too_soon" }], failed: [] });
   });
 
   it("guards who can give kudos and what they send", async () => {
@@ -179,5 +198,58 @@ describe("learner kudos", () => {
 
     expect((await request(app).post("/api/v1/learner/kudos/seen").set(learner())).body.data.unseen).toBe(0);
     expect((await request(app).get("/api/v1/learner/kudos").set(learner())).body.data.unseen).toBe(0);
+  });
+});
+
+describe("review fixes", () => {
+  it("automatic kudos post into a closed conversation without opening it again", async () => {
+    const thread = await prisma.helpThread.findFirstOrThrow({ where: { courseId: fx.course.id, menteeId: fx.learner.id, kind: "MESSAGE" } });
+    await prisma.helpThread.update({ where: { id: thread.id }, data: { status: "RESOLVED", resolvedAt: new Date() } });
+    expect(await awardMilestoneKudos({ userId: fx.learner.id, milestone: "module_finished", key: "quiet-test", courseId: fx.course.id, enrollmentId: fx.enrollment.id, title: "Quiet", body: "Quiet kudos" })).toBe(true);
+    const after = await prisma.helpThread.findUniqueOrThrow({ where: { id: thread.id }, include: { messages: { orderBy: { createdAt: "desc" }, take: 1 } } });
+    expect(after.status).toBe("RESOLVED");
+    expect(after.messages[0]).toMatchObject({ body: "Quiet kudos", automated: true });
+  });
+
+  it("a failed milestone post releases the key so it can still be given later", async () => {
+    const input = { userId: fx.learner.id, milestone: "module_finished" as const, key: "retry-test", courseId: fx.course.id, enrollmentId: fx.enrollment.id, title: "Retry", body: "Retry kudos" };
+    const spy = vi.spyOn(prisma.helpMessage, "create").mockRejectedValueOnce(new Error("database hiccup"));
+    try {
+      await expect(awardMilestoneKudos(input)).rejects.toThrow("database hiccup");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await prisma.kudos.count({ where: { dedupeKey: `auto:module_finished:${fx.learner.id}:retry-test` } })).toBe(0);
+    expect(await awardMilestoneKudos(input)).toBe(true);
+  });
+
+  it("a double click gives one kudos, and one learner failing does not stop the rest", async () => {
+    const make = async (name: string) => {
+      const user = await prisma.user.create({ data: { email: `${name}-kudos-${fx.tag}@test.local`, name, role: "MENTEE", emailVerified: new Date() } });
+      extraUserIds.push(user.id);
+      return prisma.enrollment.create({ data: { courseId: fx.course.id, userId: user.id, lifecycle: "ACTIVE", source: "DIRECT", status: "IN_PROGRESS" } });
+    };
+    const first = await make("Zara");
+    const both = await Promise.all([
+      request(app).post("/api/v1/teach/kudos").set(mentor()).send({ enrollmentIds: [first.id] }),
+      request(app).post("/api/v1/teach/kudos").set(mentor()).send({ enrollmentIds: [first.id] }),
+    ]);
+    expect(both.flatMap((res) => res.body.data.given)).toHaveLength(1);
+    expect(both.flatMap((res) => res.body.data.skipped)).toEqual([{ enrollmentId: first.id, reason: "too_soon" }]);
+    expect(await prisma.kudos.count({ where: { enrollmentId: first.id } })).toBe(1);
+
+    const [failing, fine] = [await make("Yusuf"), await make("Xena")];
+    const spy = vi.spyOn(prisma.helpMessage, "create").mockRejectedValueOnce(new Error("database hiccup"));
+    try {
+      const res = await request(app).post("/api/v1/teach/kudos").set(mentor()).send({ enrollmentIds: [failing.id, fine.id] });
+      expect(res.status).toBe(200);
+      expect(res.body.data.failed).toEqual([{ enrollmentId: failing.id }]);
+      expect(res.body.data.given.map((item: { enrollmentId: string }) => item.enrollmentId)).toEqual([fine.id]);
+    } finally {
+      spy.mockRestore();
+    }
+    // Nothing reached Yusuf, so no kudos row blocks a retry.
+    expect(await prisma.kudos.count({ where: { enrollmentId: failing.id } })).toBe(0);
+    expect((await request(app).post("/api/v1/teach/kudos").set(mentor()).send({ enrollmentIds: [failing.id] })).body.data.given).toHaveLength(1);
   });
 });
