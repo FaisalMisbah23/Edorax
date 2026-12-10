@@ -14,6 +14,7 @@ import type { SessionUser } from "../../types/auth.js";
 import { ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import { modelPriceUsdPerMillion } from "../capstone/grade.js";
 import { mentoredCoursesWhere } from "./access.js";
+import { hasOrganizationMentoringRole } from "../organizations/members.js";
 
 // AI grading settings for an instructor's courses, set in one place instead of one
 // course at a time. Each course follows a default unless it has its own value. The default
@@ -114,7 +115,7 @@ export async function loadAiGrading(user: SessionUser): Promise<AiGradingView> {
  * other teach endpoints use: 404 for an unknown course, 403 for one outside the scope.
  */
 export async function assertCoursesInScope(user: SessionUser, courseIds: string[]): Promise<void> {
-  if (user.role !== "MENTOR" && user.role !== "ADMIN") throw new ForbiddenError("You do not have access to this course.", "NOT_COURSE_MENTOR");
+  if (user.role !== "MENTOR" && user.role !== "ADMIN" && !(await hasOrganizationMentoringRole(user.id))) throw new ForbiddenError("You do not have access to this course.", "NOT_COURSE_MENTOR");
   const ids = [...new Set(courseIds)];
   if (ids.length === 0) return;
   const [existing, allowed] = await Promise.all([

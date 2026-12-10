@@ -38,6 +38,9 @@ export async function reserveOrganizationCredits(
   }
   return tx.organizationCreditTransaction.create({
     data: { organizationId: input.organizationId, enrollmentId: input.enrollmentId, amountCredits: amount, status: "RESERVED" },
+  }).then(async (transaction) => {
+    await tx.organizationAuditEvent.create({ data: { organizationId: input.organizationId, action: "spend.reserved", summary: `Reserved ${(amount / 100).toFixed(2)} dollars in organization credits.`, metadata: { enrollmentId: input.enrollmentId, amountCredits: amount } } });
+    return transaction;
   });
 }
 

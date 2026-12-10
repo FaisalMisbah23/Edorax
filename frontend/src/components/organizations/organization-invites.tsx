@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch } from "@/lib/api-client";
 import { copyToClipboard } from "@/lib/clipboard";
-import { organizationErrorText, ROLE_LABEL } from "@/lib/organizations";
+import { organizationErrorText, organizationRoleLabel } from "@/lib/organizations";
 import { LocalDate } from "@/components/classes/local-date";
 import type { OrganizationDetail, OrganizationInviteRow, OrganizationRole } from "@/shared/api/organizations";
 
@@ -28,13 +28,15 @@ function CopyLinkButton({ url, label = "Copy link" }: { url: string; label?: str
 
 export function OrganizationInvites({ detail }: { detail: OrganizationDetail }) {
   const router = useRouter();
-  const [role, setRole] = useState<OrganizationRole>("TEACHER");
+  const [role, setRole] = useState<OrganizationRole>("MENTOR");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [created, setCreated] = useState<OrganizationInviteRow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [csvEmails, setCsvEmails] = useState("");
+  const [bulkCreated, setBulkCreated] = useState<OrganizationInviteRow[]>([]);
   const base = `/api/v1/organizations/${encodeURIComponent(detail.id)}/invites`;
 
   const create = async (event: React.FormEvent) => {
@@ -68,21 +70,31 @@ export function OrganizationInvites({ detail }: { detail: OrganizationDetail }) 
     }
   };
 
+  const createBulk = async () => {
+    setBusy(true); setError(null);
+    try {
+      const emails = [...new Set(csvEmails.split(/[\n,;\t]+/).map((value) => value.trim().replace(/^"|"$/g, "")).filter(Boolean))];
+      const rows = await apiFetch<OrganizationInviteRow[]>(`${base}/bulk`, { method: "POST", json: { role: "LEARNER", emails } });
+      setBulkCreated(rows); setCsvEmails(""); router.refresh();
+    } catch (e) { setError(organizationErrorText(e)); }
+    finally { setBusy(false); }
+  };
+
   return (
     <section aria-label="Invites" className="space-y-7">
-      <form onSubmit={(event) => void create(event)} className="space-y-5 rounded-lg border border-border bg-card p-5">
-        <h2 className="text-lg font-semibold">Invite someone</h2>
+      <form onSubmit={(event) => void create(event)} className="space-y-5 rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgb(10_15_44/4%)] p-5">
+        <h2 className="text-2xl font-semibold tracking-tight text-foreground">Invite someone</h2>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Role</legend>
           <div className="flex flex-wrap gap-4 text-sm">
-            {(["TEACHER", "ADMIN"] as const).map((value) => (
+            {(["MENTOR", "LEARNER", "ADMIN"] as const).map((value) => (
               <label key={value} className="inline-flex min-h-11 items-center gap-2">
                 <input type="radio" name="invite-role" value={value} checked={role === value} onChange={() => setRole(value)} className="size-4" />
-                {ROLE_LABEL[value]}
+                {organizationRoleLabel(value, detail.type)}
               </label>
             ))}
           </div>
-          <p className="text-sm text-muted-foreground">{role === "TEACHER" ? "Teachers run their own classes." : "Admins can also see every class and manage people."}</p>
+          <p className="text-sm text-muted-foreground">{role === "MENTOR" ? "Mentors create and manage the organization’s courses and classes." : role === "LEARNER" ? (detail.type === "COMPANY" ? "Employees join training groups and use organization access." : "Learners join classes and use organization access.") : "Admins can see every group and manage people."}</p>
         </fieldset>
         <div className="space-y-2">
           <Label htmlFor="invite-email">Email (optional)</Label>
@@ -101,16 +113,23 @@ export function OrganizationInvites({ detail }: { detail: OrganizationDetail }) 
           </div>
         ) : null}
       </form>
+      <section className="space-y-3 rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgb(10_15_44/4%)] p-5">
+        <h2 className="text-base font-semibold tracking-tight text-foreground">Invite {detail.type === "COMPANY" ? "employees" : "learners"} from CSV</h2>
+        <p className="text-sm text-muted-foreground">Paste an email column or a comma separated list, up to 500 people.</p>
+        <textarea className="min-h-28 w-full rounded-md border border-input bg-background shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 p-3 text-sm" aria-label="Invitee email CSV" value={csvEmails} onChange={(event) => setCsvEmails(event.target.value)} placeholder="person@example.com\nperson2@example.com" />
+        <Button type="button" loading={busy} disabled={busy || !csvEmails.trim()} onClick={() => void createBulk()}>Create {detail.type === "COMPANY" ? "employee" : "learner"} invites</Button>
+        {bulkCreated.length ? <ul className="space-y-1 text-sm text-muted-foreground">{bulkCreated.map((invite) => <li key={invite.id}>{invite.email}: <a className="underline" href={invite.url}>invite link</a></li>)}</ul> : null}
+      </section>
 
       <div className="space-y-3">
-        <h2 className="text-lg font-semibold">Open invites</h2>
+        <h2 className="text-base font-semibold tracking-tight text-foreground">Open invites</h2>
         {detail.invites.length ? (
           <ul className="space-y-3">
             {detail.invites.map((invite) => (
-              <li key={invite.id} className="rounded-lg border border-border bg-card p-4">
+              <li key={invite.id} className="rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgb(10_15_44/4%)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold">{ROLE_LABEL[invite.role]}</p>
+                    <p className="font-semibold">{organizationRoleLabel(invite.role, detail.type)}</p>
                     <p className="truncate text-sm text-muted-foreground">{invite.email ?? "Anyone with the link"}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       Expires <LocalDate iso={invite.expiresAt} />
@@ -142,7 +161,7 @@ export function OrganizationInvites({ detail }: { detail: OrganizationDetail }) 
             ))}
           </ul>
         ) : (
-          <p className="rounded-lg border border-dashed bg-card/50 px-4 py-6 text-center text-sm text-muted-foreground">No open invites.</p>
+          <p className="rounded-2xl border border-dashed border-border bg-card bg-card/50 px-4 py-6 text-center text-sm text-muted-foreground">No open invites.</p>
         )}
       </div>
     </section>

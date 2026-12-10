@@ -21,7 +21,7 @@ export async function createOrganizationAction(
   try {
     created = await adminCall<CreatedOrganization>("/api/v1/admin/organizations", {
       method: "POST",
-      json: { name: String(formData.get("name") ?? ""), slug: String(formData.get("slug") ?? "") || undefined },
+      json: { name: String(formData.get("name") ?? ""), slug: String(formData.get("slug") ?? "") || undefined, mentorEmail: String(formData.get("mentorEmail") ?? "") },
     });
   } catch (error) {
     return toAdminActionState(error);
@@ -29,6 +29,52 @@ export async function createOrganizationAction(
   revalidatePath("/admin/organizations");
   // redirect() throws Next.js control-flow; keep it outside the try/catch above.
   redirect(credentialRevealUrl(created.organization.id, created.credential));
+}
+
+export async function addOrganizationAdminAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
+  const organizationId = String(formData.get("organizationId") ?? "");
+  const email = String(formData.get("email") ?? "").trim();
+  if (!organizationId || !email) return { ok: false, message: "Enter an account email." };
+  return runAdminAction(async () => {
+    await adminCall(`/api/v1/admin/organizations/${encodeURIComponent(organizationId)}/admins`, { method: "POST", json: { email } });
+    revalidatePath(`/admin/organizations/${organizationId}`);
+    return `Assigned ${email} as an organization admin.`;
+  });
+}
+
+export async function setOrganizationTypeAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
+  const organizationId = String(formData.get("organizationId") ?? "");
+  const type = String(formData.get("type") ?? "");
+  if (!organizationId || !["COMPANY", "EDUCATION"].includes(type)) return { ok: false, message: "Choose a valid organization type." };
+  return runAdminAction(async () => {
+    const result = await adminCall<{ closedPublicCourses: number }>(`/api/v1/admin/organizations/${encodeURIComponent(organizationId)}/type`, { method: "PATCH", json: { type } });
+    revalidatePath(`/admin/organizations/${organizationId}`);
+    revalidatePath("/admin/organizations");
+    return result?.closedPublicCourses ? `Organization type updated. ${result.closedPublicCourses} public course(s) are now internal only.` : "Organization type updated.";
+  });
+}
+
+export async function updateOrganizationMemberRoleAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
+  const organizationId = String(formData.get("organizationId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  const role = String(formData.get("role") ?? "");
+  if (!organizationId || !userId || !["ADMIN", "LEARNER", "MENTOR"].includes(role)) return { ok: false, message: "Choose a valid organization role." };
+  return runAdminAction(async () => {
+    await adminCall(`/api/v1/admin/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(userId)}/role`, { method: "PATCH", json: { role } });
+    revalidatePath(`/admin/organizations/${organizationId}`);
+    return "Organization role updated.";
+  });
+}
+
+export async function removeOrganizationMemberAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
+  const organizationId = String(formData.get("organizationId") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  if (!organizationId || !userId) return { ok: false, message: "Missing organization member." };
+  return runAdminAction(async () => {
+    await adminCall(`/api/v1/admin/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+    revalidatePath(`/admin/organizations/${organizationId}`);
+    return "Member removed from organization.";
+  });
 }
 
 export async function rotateOrganizationCredentialFormAction(

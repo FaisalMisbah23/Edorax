@@ -1,0 +1,8 @@
+{
+  "name": "edorax-container-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "dependencies": { "@cloudflare/containers": "^0.3.7" },
+  "devDependencies": { "wrangler": "^4.172.0", "typescript": "^5.9.3", "@cloudflare/workers-types": "latest" }
+}

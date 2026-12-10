@@ -55,6 +55,8 @@ export type MentorSidebarCourse = {
   slug: string;
   title: string;
   status: CourseStatus;
+  /** True when the course belongs to an organization; its admins manage pricing, discounts and earnings. */
+  organizationOwned?: boolean;
   chapterCount: number;
   learnerCount: number;
   pendingReviews: number;
@@ -140,6 +142,7 @@ export type CourseBuilderModule = {
 
 export type CourseBuilderCourse = {
   id: string;
+  organizationId: string | null;
   slug: string;
   title: string;
   description: string | null;
@@ -173,6 +176,10 @@ export type CourseSettingsView = Pick<CourseBuilderCourse,
   "estimatedHours" | "category" | "subcategory" | "tags" | "sequential" | "lockScope" | "coverUrl" | "status" | "pricingType" |
   "priceCents" | "currency" | "integrityMode"
 > & {
+  /** Set for an organization course. Its pricing and discounts belong to the organization's admins. */
+  organizationId: string | null;
+  /** True when the viewer may not change the price: an organization course and they are not an organization admin. */
+  pricingManagedByOrganization: boolean;
   /** What applies to this course today (its own value or the owner's default). */
   autoGradeOpenQuestions: boolean;
   /** AI grading as set on the AI grading page. Missing from an older API. */
@@ -919,3 +926,17 @@ export type InstructorCampaignsView = {
   campaigns: InstructorCampaignItem[];
   courses: InstructorCampaignCourse[];
 };
+
+export type CourseTransferOptions = {
+  /** Only the course owner may hand it over, and only while it is an individual course. */
+  canTransfer: boolean;
+  /** Why it cannot be handed over right now, in plain words. */
+  blockedReason: string | null;
+  /** Organizations the owner can move the course into (they are an admin or mentor there). */
+  organizations: Array<{ id: string; name: string }>;
+  pending: Array<{ id: string; email: string; expiresAt: string; url: string }>;
+};
+
+export type CourseTransferResult = { url: string; emailSent: boolean };
+
+export type CourseTransferAcceptance = { courseSlug: string };

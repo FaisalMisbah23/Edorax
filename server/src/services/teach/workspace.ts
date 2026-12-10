@@ -19,6 +19,7 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
         slug: true,
         title: true,
         status: true,
+        organizationId: true,
         _count: {
           select: {
             chapters: { where: { archivedAt: null } },
@@ -39,6 +40,8 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
       slug: course.slug,
       title: course.title,
       status: course.status,
+      /** Organization courses: pricing, discounts and earnings belong to the organization. */
+      organizationOwned: course.organizationId !== null,
       chapterCount: course._count.chapters,
       learnerCount: course._count.enrollments,
       pendingReviews: course.enrollments.reduce((sum, item) => sum + item.pendingReviews, 0),

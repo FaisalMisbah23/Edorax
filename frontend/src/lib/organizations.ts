@@ -1,11 +1,20 @@
 import { ApiError } from "@/lib/api-client";
 import { errorText } from "@/lib/classes";
-import { ORGANIZATION_ERROR_CODES, type OrganizationRole } from "@/shared/api/organizations";
+import { ORGANIZATION_ERROR_CODES, type OrganizationRole, type OrganizationType } from "@/shared/api/organizations";
 
 export const ROLE_LABEL: Record<OrganizationRole, string> = {
   ADMIN: "Admin",
-  TEACHER: "Teacher",
+  LEARNER: "Learner",
+  MENTOR: "Mentor",
 };
+
+export function organizationRoleLabel(role: OrganizationRole, type: OrganizationType): string {
+  if (type === "COMPANY") {
+    if (role === "LEARNER") return "Employee";
+    if (role === "MENTOR") return "Team instructor";
+  }
+  return ROLE_LABEL[role];
+}
 
 const PLAIN_ERRORS: Record<string, string> = {
   [ORGANIZATION_ERROR_CODES.ORGANIZATION_LIMIT]: "You have reached the number of organisations you can create. Ask Edorax support if you need another one.",

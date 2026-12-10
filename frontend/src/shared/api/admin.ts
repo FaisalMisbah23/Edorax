@@ -60,12 +60,17 @@ export type AdminCourseRow = {
   instructorLabel: string;
   enrollmentCount: number;
   allocationCount: number;
+  /** True for platform/instructor courses; false for an organization's own (internal) courses. */
+  external: boolean;
+  /** External courses only: whether organizations may buy and assign seats. */
+  orgAssignable: boolean;
 };
 
 export type AdminOrganizationRow = {
   id: string;
   slug: string;
   name: string;
+  type: "COMPANY" | "EDUCATION";
   /** Access key of the active credential, when one exists. */
   accessKey: string | null;
   allocationCount: number;
@@ -87,7 +92,7 @@ export type AdminCredentialRow = {
 
 export type AdminAllocationRow = {
   id: string;
-  course: { id: string; slug: string; title: string; status: CourseStatus };
+  course: { id: string; slug: string; title: string; status: CourseStatus; sourceLabel: string };
   /** Platform-admin grant: this course is free for the organization's Pathment assignments. */
   freeForOrganization: boolean;
   isAllowed: boolean;
@@ -116,7 +121,8 @@ export type AdminCouponPoolRow = {
 };
 
 export type AdminOrganizationDetail = {
-  organization: { id: string; slug: string; name: string; enrollmentCount: number; creditBalance: number };
+  organization: { id: string; slug: string; name: string; type: "COMPANY" | "EDUCATION"; enrollmentCount: number; creditBalance: number };
+  members: Array<{ userId: string; email: string; name: string | null; role: "ADMIN" | "LEARNER" | "MENTOR" }>;
   creditTransactions: Array<{
     id: string;
     amountCredits: number;
@@ -132,7 +138,7 @@ export type AdminOrganizationDetail = {
   couponPools: AdminCouponPoolRow[];
   pendingRequests: Array<{ id: string; courseId: string; courseTitle: string; courseSlug: string }>;
   /** Every published course, so the admin can allocate new ones. Capped for very large catalogs. */
-  publishedCourses: Array<{ id: string; slug: string; title: string }>;
+  publishedCourses: Array<{ id: string; slug: string; title: string; sourceLabel: string }>;
   /** True when the catalog exceeded the cap, so the picker can say so. */
   publishedCoursesTruncated: boolean;
 };
@@ -332,6 +338,8 @@ export type AdminWithdrawalRow = {
   instructorId: string;
   instructorName: string | null;
   instructorEmail: string;
+  /** Set when the money is an organization's earnings. */
+  organizationName?: string | null;
   amountCents: number;
   currency: string;
   status: "REQUESTED" | "PAID" | "REJECTED";
@@ -408,7 +416,7 @@ export type AdminEnrollmentRow = {
   id: string;
   createdAt: string;
   lifecycle: EnrollmentLifecycle;
-  source: "DIRECT" | "INVITE" | "SELF" | "PATHMENT";
+  source: "DIRECT" | "INVITE" | "SELF" | "PATHMENT" | "ORGANIZATION";
   /** userId is null for an organization learner who has not created an account yet. */
   learner: { userId: string | null; name: string | null; email: string | null };
   course: { id: string; title: string; slug: string };

@@ -1,4 +1,5 @@
 import type { CoursePricingType } from "../../generated/prisma/index.js";
+import { env } from "../../config/env.js";
 
 export type FinancialFundingSource =
   | "free"
@@ -72,7 +73,8 @@ export function calculateFinancialBreakdown(input: FinancialInput): FinancialBre
   // Keep this rule here so every enrollment path settles campaigns identically.
   const payoutPercent = fundingSource === "admin_coupon"
     ? 50
-    : clampPercent(input.instructorPayoutPercent);
+    // A caller that passes 0 means "no seller payout on this seat"; any other course value gives way to the platform setting.
+    : clampPercent(input.instructorPayoutPercent) > 0 ? 100 - env.PLATFORM_FEE_PERCENT : 0;
   const instructorBase = fundingSource === "instructor_coupon" || fundingSource === "admin_coupon"
     ? afterDiscount
     : original;

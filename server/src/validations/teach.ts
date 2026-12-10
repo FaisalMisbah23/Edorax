@@ -44,6 +44,11 @@ export const courseInstructorMemberParams = z.object({ courseId: id, userId: id 
 export const courseInstructorPendingInviteParams = z.object({ courseId: id, inviteId: id });
 export const courseInstructorInviteBody = z.object({ email: z.string().trim().email().max(254), role: z.enum(["COURSE_CREATOR", "SUBMISSION_EVALUATOR"]) });
 
+export const courseTransferOrganizationBody = z.object({ organizationId: z.string().trim().min(1).max(64) });
+export const courseTransferEmailBody = z.object({ email: z.string().trim().email().max(254) });
+export const courseTransferParams = z.object({ courseId: id, transferId: id });
+export const courseTransferTokenParams = params("token");
+
 export const createCourseBody = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().max(500).optional(),

@@ -29,6 +29,7 @@ export const createDiscountCampaignBody = z.object({
 export type CreateDiscountCampaignBody = z.infer<typeof createDiscountCampaignBody>;
 export const discountCampaignParams = params("campaignId");
 export const discountCampaignActiveBody = z.object({ active: z.boolean() });
+export const discountCampaignSlotsBody = z.object({ maxRedemptions: z.coerce.number().int().min(1).max(100000) });
 
 /** Platform-admin free-for-organization grants (CourseOrganizationAccess). */
 export const courseOrgAccessParams = z.object({ courseId: id, organizationId: id });
@@ -45,6 +46,9 @@ export const courseStatusBody = z.object({
   status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]),
 });
 export type CourseStatusBody = z.infer<typeof courseStatusBody>;
+
+export const courseOrgAssignableBody = z.object({ assignable: z.boolean() });
+export type CourseOrgAssignableBody = z.infer<typeof courseOrgAssignableBody>;
 
 /** Bulk selection: ids only (per-item failures are reported, never all-or-nothing). */
 const bulkIdsBody = z.object({
@@ -71,8 +75,14 @@ export type AdminPasswordBody = z.infer<typeof adminPasswordBody>;
 export const createOrganizationBody = z.object({
   name: z.string().trim().min(2).max(120),
   slug: z.string().trim().max(64).optional(),
+  type: z.enum(["COMPANY", "EDUCATION"]).default("COMPANY"),
+  mentorEmail: email,
 });
 export type CreateOrganizationBody = z.infer<typeof createOrganizationBody>;
+export const addOrganizationAdminBody = z.object({ email });
+export const organizationMemberRoleBody = z.object({ role: z.enum(["ADMIN", "LEARNER", "MENTOR"]) });
+export const organizationTypeBody = z.object({ type: z.enum(["COMPANY", "EDUCATION"]) });
+export const organizationMemberParams = z.object({ orgId: id, userId: id });
 
 const maxEnrollments = z.coerce.number().int().min(1).max(1_000_000);
 /** Dates arrive as the `<input type="date">` value; empty means no expiry. */

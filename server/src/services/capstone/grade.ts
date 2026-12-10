@@ -92,7 +92,11 @@ Rules:
 - Short sentences. One idea each. No em dashes.`;
 
 function renderRubric(pack: RubricPack): string {
+  // A criterion scored by the automated checks is not the model's to grade. Leaving it in the
+  // rubric let the model mark it 0 when the checks had passed, because it "could not see" the run.
+  const platform = pack.criteria.filter((criterion) => criterion.scoredBy === "checks");
   const criteria = pack.criteria
+    .filter((criterion) => criterion.scoredBy !== "checks")
     .map((criterion) => {
       const levels = Object.entries(criterion.levels)
         .sort(([a], [b]) => Number(a) - Number(b))
@@ -101,7 +105,10 @@ function renderRubric(pack: RubricPack): string {
       return `- id: ${criterion.id}\n  title: ${criterion.title}\n  required: ${criterion.required}\n  look for: ${criterion.lookFor}\n  levels:\n${levels}`;
     })
     .join("\n");
-  return `<rubric pack="${pack.pack}" version="${pack.version}">\nTitle: ${pack.title}\n${pack.guidance ? `Guidance: ${pack.guidance}\n` : ""}Criteria:\n${criteria}\n</rubric>`;
+  const scoredByChecks = platform.length
+    ? `Already scored by the platform from the automated checks, so do not grade them, list them in whatIsLeft, or call them open or unproven in the summary: ${platform.map((criterion) => criterion.title).join("; ")}.\n`
+    : "";
+  return `<rubric pack="${pack.pack}" version="${pack.version}">\nTitle: ${pack.title}\n${pack.guidance ? `Guidance: ${pack.guidance}\n` : ""}${scoredByChecks}Criteria:\n${criteria}\n</rubric>`;
 }
 
 const escapeAttr = (value: string) => value.replace(/["<>&]/g, "_");
@@ -225,7 +232,11 @@ function stepsForCheck(result: AutomatedCheckResult): string[] {
       }
       return ["Open the Actions tab on GitHub and read the failing step.", "Fix it on your machine and run the tests.", "Commit and push, then wait for the run to go green.", "Press Check again."];
     case "tag":
-      return ["Run git tag with the version name on the commit you want to submit.", "Run git push --tags.", "Press Check again."];
+      return [
+        "Make an annotated tag on the commit you want to submit: git tag -a <tag name> -m \"<tag name>\".",
+        "Push it: git push origin <tag name>.",
+        "Wait for the GitHub Actions run the tag starts to go green, then press Check again.",
+      ];
     case "files":
       return ["Add the missing files listed above.", "Commit and push.", "Press Check again."];
     case "live_ok":
@@ -256,13 +267,31 @@ const CHECK_TITLES: Record<AutomatedCheckResult["check"], string> = {
 
 export function recomputeReport(pack: RubricPack, automated: AutomatedCheckResult[], grade: ModelGrade | null): CapstoneReport {
   const status = new Map(automated.map((result) => [result.id, result.status]));
+  const byId = new Map(automated.map((result) => [result.id, result]));
   const stopped = automated.some(blocksGrade);
 
   const criteria: CriterionResult[] = pack.criteria.map((criterion) => {
-    const proposed = grade?.criteria.find((item) => item.id === criterion.id);
     const max = maxLevel(criterion);
-    const raw = Math.max(0, Math.min(max, Math.round(proposed?.score ?? 0)));
     const gatedBy = criterion.gate.filter((id) => status.get(id) !== "pass");
+    if (criterion.scoredBy === "checks") {
+      // Decided by the automated checks alone: whatever the model said is ignored.
+      const score = gatedBy.length ? 0 : max;
+      const messages = (ids: string[]) => ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!.message] : []));
+      return {
+        id: criterion.id,
+        title: criterion.title,
+        required: criterion.required,
+        weight: criterion.weight,
+        score,
+        max,
+        met: score >= passLevel(criterion),
+        gatedBy,
+        evidence: messages(criterion.gate.filter((id) => status.get(id) === "pass")),
+        missing: messages(gatedBy),
+      };
+    }
+    const proposed = grade?.criteria.find((item) => item.id === criterion.id);
+    const raw = Math.max(0, Math.min(max, Math.round(proposed?.score ?? 0)));
     const score = gatedBy.length ? 0 : raw;
     return {
       id: criterion.id,
@@ -288,8 +317,10 @@ export function recomputeReport(pack: RubricPack, automated: AutomatedCheckResul
 
   if (!stopped) {
     for (const item of criteria.filter((criterion) => !criterion.met)) {
-      const proposed = grade?.whatIsLeft.find((entry) => entry.criterionId === item.id);
       const criterion = pack.criteria.find((entry) => entry.id === item.id)!;
+      // The failed automated checks above already say what to fix for a check-scored criterion.
+      if (criterion.scoredBy === "checks") continue;
+      const proposed = grade?.whatIsLeft.find((entry) => entry.criterionId === item.id);
       const target = criterion.levels[String(passLevel(criterion))];
       const steps = clip(proposed?.steps ?? [], 6);
       whatIsLeft.push({
@@ -317,4 +348,24 @@ export function recomputeReport(pack: RubricPack, automated: AutomatedCheckResul
     integrityFlags: clip(grade?.integrityFlags ?? [], 5),
     graded: !stopped && grade !== null,
   };
+}
+
+/**
+ * The model's proposal as a stored report kept it, so a saved grade can be recomputed under the
+ * current rules (gates, check-scored criteria) without calling the model again.
+ */
+export function gradeFromReport(report: CapstoneReport): ModelGrade {
+  return {
+    summary: report.summary,
+    criteria: report.criteria.map((item) => ({ id: item.id, score: item.score, evidence: item.evidence, missing: item.missing })),
+    whatIsLeft: report.whatIsLeft.flatMap((item) => (item.criterionId ? [{ criterionId: item.criterionId, title: item.title, steps: item.steps }] : [])),
+    qualityNotes: report.qualityNotes,
+    confidence: report.confidence,
+    integrityFlags: report.integrityFlags ?? [],
+  };
+}
+
+/** True when two reports give every criterion the same score. */
+export function sameCriterionScores(a: CapstoneReport, b: CapstoneReport): boolean {
+  return a.criteria.length === b.criteria.length && a.criteria.every((item, index) => item.id === b.criteria[index]!.id && item.score === b.criteria[index]!.score);
 }

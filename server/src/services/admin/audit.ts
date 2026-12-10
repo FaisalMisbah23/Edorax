@@ -14,12 +14,15 @@ export type AdminActor = { id: string; email: string };
 /** Stable machine keys. Add one per audited action; never reuse a key. */
 export const ADMIN_AUDIT_ACTIONS = {
   ORGANIZATION_CREATE: "organization.create",
+  ORGANIZATION_TYPE_CHANGE: "organization.type-change",
+  ORGANIZATION_ADMIN_ASSIGN: "organization.admin-assign",
   ORGANIZATION_ROTATE_CREDENTIAL: "organization.rotate-credential",
   ORGANIZATION_ALLOCATE: "organization.allocate",
   COURSE_REQUEST_APPROVE: "course-request.approve",
   COURSE_REQUEST_REJECT: "course-request.reject",
   COURSE_ORG_ACCESS_GRANT: "course-org-access.grant",
   COURSE_ORG_ACCESS_REVOKE: "course-org-access.revoke",
+  COURSE_SET_ORG_ASSIGNABLE: "course.set-org-assignable",
   MANUAL_ACCESS_APPROVE: "manual-access.approve",
   MANUAL_ACCESS_REJECT: "manual-access.reject",
   MANUAL_INSTRUCTOR_PAYOUT_PAID: "manual-instructor-payout.paid",
@@ -30,6 +33,7 @@ export const ADMIN_AUDIT_ACTIONS = {
   COURSE_SET_STATUS: "course.set-status",
   DISCOUNT_CAMPAIGN_CREATE: "discount-campaign.create",
   DISCOUNT_CAMPAIGN_SET_ACTIVE: "discount-campaign.set-active",
+  DISCOUNT_CAMPAIGN_SET_SLOTS: "discount-campaign.set-slots",
   INSTRUCTOR_REQUEST_APPROVE: "instructor-request.approve",
   INSTRUCTOR_REQUEST_REJECT: "instructor-request.reject",
   USER_GRANT_INSTRUCTOR: "user.grant-instructor",

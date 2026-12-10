@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { BadgePercent, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createDiscountCampaign, setDiscountCampaignActive } from "@/server/actions/admin/discount-campaigns";
+import { createDiscountCampaign, setDiscountCampaignActive, setDiscountCampaignSlots } from "@/server/actions/admin/discount-campaigns";
 
 type Scope = "ALL" | "CATEGORY" | "SUBCATEGORY" | "TAG" | "SELECTED_COURSES";
 type Campaign = { id: string; label: string; code: string | null; scope: Scope; category: "TECH" | "SOFT_SKILLS" | null; subcategory: string | null; tag: string | null; courseIds: string[]; percentOff: number; maxRedemptions: number; redemptionCount: number; autoApply: boolean; active: boolean; expiresAt: string | null; courseCount: number; createdAt: string };
@@ -78,6 +78,18 @@ export function DiscountCampaignsPanel({
         {campaigns.length ? campaigns.map((campaign) => <article key={campaign.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0"><p className="font-semibold">{campaign.label} <span className="font-normal text-muted-foreground">· {campaign.percentOff}% off{campaign.autoApply ? " · Auto-applied" : ""}</span></p><p className="mt-1 text-xs text-muted-foreground">{scopeDescription(campaign)} · {campaign.code ? `Code ${campaign.code} · ` : "Automatic offer · "}{campaign.courseCount} participating courses · {campaign.redemptionCount}/{campaign.maxRedemptions} used · {campaign.active ? "Active" : "Paused"}{campaign.expiresAt ? ` · expires ${new Date(campaign.expiresAt).toLocaleDateString()}` : ""}</p></div>
           <div className="flex gap-2">{campaign.code ? <Button size="sm" variant="outline" onClick={async () => { await navigator.clipboard.writeText(campaign.code!); setMessage("Campaign code copied."); }}><Copy /> Copy code</Button> : null}<Button size="sm" variant="ghost" onClick={async () => { const result = await setDiscountCampaignActive({ id: campaign.id, active: !campaign.active }); setMessage(result.message); if (result.ok) router.refresh(); }}>{campaign.active ? "Pause" : "Activate"}</Button></div>
+        <form className="flex w-full items-center gap-2" aria-label={`Change slots for ${campaign.label}`} onSubmit={async (event) => {
+            event.preventDefault();
+            const value = Number(new FormData(event.currentTarget).get("maxRedemptions"));
+            const result = await setDiscountCampaignSlots({ id: campaign.id, maxRedemptions: value });
+            setMessage(result.message);
+            if (result.ok) router.refresh();
+          }}>
+            <label className="text-xs font-medium text-muted-foreground" htmlFor={`slots-${campaign.id}`}>Total slots</label>
+            <Input id={`slots-${campaign.id}`} key={campaign.maxRedemptions} name="maxRedemptions" type="number" min={Math.max(1, campaign.redemptionCount)} max={100000} defaultValue={campaign.maxRedemptions} required className="h-8 w-28" />
+            <Button size="sm" variant="outline" type="submit">Save slots</Button>
+            <span className="text-xs text-muted-foreground">{Math.max(0, campaign.maxRedemptions - campaign.redemptionCount)} left. Cannot go below {campaign.redemptionCount} used.</span>
+          </form>
         </article>) : <p className="p-5 text-sm text-muted-foreground">No campaigns yet.</p>}
       {pagination}
       </div>

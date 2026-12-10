@@ -46,6 +46,14 @@ const schema = z.object({
   AUTH_RESEND_KEY: optionalString,
 
   /**
+   * Edorax's own share of every paid sale, in whole percent. The seller (instructor, or the organization for
+   * its own courses) gets the rest. 30 leaves the seller 70%, the same split courses had before this setting.
+   * Platform campaigns keep their own fixed 50/50 split, and free or organization-funded seats pay nothing.
+   * Also the default Edorax fee kept back on refunds until an admin saves a refund policy.
+   */
+  PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(100).default(40),
+
+  /**
    * Sign in with Google. Both must be set to turn it on; the API boots without them and the
    * button stays hidden. In Google Cloud, add `${APP_URL}/api/v1/auth/google/callback` as an
    * authorized redirect URI of the OAuth client.
@@ -191,6 +199,42 @@ const schema = z.object({
   /** Suggested help replies one mentor may ask for per UTC day, and the whole platform. */
   HELP_REPLY_DRAFT_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(60),
   HELP_REPLY_DRAFT_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(50_000).default(500),
+  /**
+   * Reusable Voice AI sessions (scenario, interview, exercise, learn-new, recall).
+   * Uses the learner's saved BYOK key first, or falls back to the platform AI key under daily caps.
+   */
+  VOICE_AI_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  VOICE_AI_DAILY_TURNS_LIMIT: z.coerce.number().int().min(1).max(500).default(30),
+  VOICE_AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(2_000),
+  VOICE_AI_MAX_MINUTES: z.coerce.number().int().min(2).max(20).default(7),
+  /** Voice sessions one learner may start per UTC day (keeps the table and the prompts bounded). */
+  VOICE_AI_DAILY_SESSIONS_LIMIT: z.coerce.number().int().min(1).max(500).default(40),
+  /**
+   * Server speech (text to speech), transcription and live streaming all use the platform's own keys,
+   * so each has its own per-learner and platform-wide daily cap, counted in PlatformAiCall.
+   * A live session streams audio for up to VOICE_AI_MAX_MINUTES, so its caps are much lower.
+   */
+  VOICE_TTS_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(120),
+  VOICE_TTS_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(200_000).default(3_000),
+  VOICE_STT_DAILY_LIMIT: z.coerce.number().int().min(1).max(2_000).default(100),
+  VOICE_STT_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(200_000).default(3_000),
+  VOICE_LIVE_DAILY_LIMIT: z.coerce.number().int().min(1).max(100).default(6),
+  VOICE_LIVE_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(10_000).default(300),
+  VOICE_LIVE_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value !== "false"),
+  GEMINI_LIVE_MODEL: z.string().trim().min(1).default("gemini-3.8-live"),
+  VOICE_TTS_PROVIDER: z.enum(["none", "gemini", "openai", "elevenlabs"]).default("none"),
+  GEMINI_TTS_MODEL: z.string().trim().min(1).default("gemini-3.8-flash-lite-tts"),
+  GEMINI_TTS_VOICE: z.string().trim().min(1).default("Kore"),
+  OPENAI_API_KEY: optionalString,
+  OPENAI_TTS_VOICE: z.string().trim().min(1).default("alloy"),
+  ELEVENLABS_API_KEY: optionalString,
+  ELEVENLABS_VOICE_ID: z.string().trim().min(1).default("S0ypc51SmsvcKXTWvjqJ"),
   /** Optional fine-grained GitHub token, public read only. Without it the API allows 60 calls an hour, about 12 checks. */
   GITHUB_TOKEN: optionalString,
   /** Edorax's LinkedIn company id for Add to profile; without it LinkedIn gets the name "Edorax" as text. */
@@ -338,3 +382,17 @@ export const aiReviewAutoDraftAvailable = env.AI_REVIEW_AUTO_DRAFT && Boolean(en
  * nobody is blocked on a graded short answer. A learner's own key, when saved, is used first.
  */
 export const shortAnswerPlatformKeyAvailable = Boolean(env.ANTHROPIC_API_KEY);
+
+/** Voice AI platform fallback is on when VOICE_AI_ENABLED is true and at least one platform AI key is set. */
+export const voiceAiPlatformAvailable =
+  env.VOICE_AI_ENABLED && Boolean(env.ANTHROPIC_API_KEY || env.OPENROUTER_API_KEY || env.GEMINI_API_KEY);
+
+/** Optional server-side TTS synthesis; browser SpeechSynthesis is used when unconfigured. */
+export function isVoiceTtsConfigured(): boolean {
+  return (
+    (env.VOICE_TTS_PROVIDER === "gemini" && Boolean(env.GEMINI_API_KEY)) ||
+    (env.VOICE_TTS_PROVIDER === "openai" && Boolean(env.OPENAI_API_KEY)) ||
+    (env.VOICE_TTS_PROVIDER === "elevenlabs" && Boolean(env.ELEVENLABS_API_KEY))
+  );
+}
+export const voiceTtsConfigured = isVoiceTtsConfigured();

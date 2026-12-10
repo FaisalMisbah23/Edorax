@@ -6,6 +6,7 @@ import type { CoursePricingType } from "../domain/enums.js";
 
 export type ClassCourseRef = {
   id: string;
+  organizationId: string | null;
   slug: string;
   title: string;
   pricingType: CoursePricingType;

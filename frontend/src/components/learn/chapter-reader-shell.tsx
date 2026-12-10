@@ -395,10 +395,8 @@ export function ChapterReaderShell({
                   collapsed={leftCollapsed}
                   onClick={() => setLeftCollapsed(!leftCollapsed)}
                 />
-                {/* Phones already have the flag next to the lesson heading, so the bar keeps to what a phone needs. */}
-                <div className="hidden sm:block">
-                  <ReportIssueDialog courseId={courseId} chapterId={chapterId} chapterTitle={chapterTitle} variant="button" />
-                </div>
+                {/* Always in the bar: on a narrow or zoomed window the flag by the lesson heading scrolls out of view. The label hides on small screens. */}
+                <ReportIssueDialog courseId={courseId} chapterId={chapterId} chapterTitle={chapterTitle} variant="button" />
                 {canRateCourse ? (
                   <ReaderRatingButton courseSlug={courseSlug} courseTitle={courseTitle} rating={myCourseRating} />
                 ) : null}
@@ -526,9 +524,17 @@ export function ChapterReaderShell({
               ) : null}
 
               <div className="mx-auto max-w-[40rem]">
-                {/* Outside the header so it can stay pinned to the top while the chapter scrolls. */}
+                {/* Outside the header so its small player can stay pinned while the chapter scrolls. */}
                 {narration && readerMode !== "QUIZ" ? (
-                  <ChapterAudio className="-mt-4 mb-8" src={narration.src} minutes={narration.minutes} bytes={narration.bytes} title={chapterTitle} />
+                  <ChapterAudio
+                    className="-mt-4 mb-8"
+                    src={narration.src}
+                    minutes={narration.minutes}
+                    bytes={narration.bytes}
+                    title={chapterTitle}
+                    scrollRef={scrollRef}
+                    articleRef={articleRef}
+                  />
                 ) : null}
 
                 <ChapterLinkProvider courseSlug={courseSlug} modules={modules}>

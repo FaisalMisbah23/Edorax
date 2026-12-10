@@ -6,6 +6,7 @@ import { pruneNotifications } from "../services/notifications/cleanup.js";
 import { runWeeklyGoalReminders } from "../services/jobs/weekly-goal-reminders.js";
 import { runIntegrityRetention } from "../services/jobs/integrity-retention.js";
 import { runReviewDigestJob } from "../services/review-digest/service.js";
+import { runOrganizationScheduledReports } from "../services/organizations/scheduled-reports.js";
 import { gamificationFeatures } from "../services/gamification/flags.js";
 import { previousLeagueWeek, resetLeaguesForWeek } from "../services/gamification/league.js";
 
@@ -79,6 +80,7 @@ export function defaultJobs(): ScheduledJob[] {
     },
     { name: "weekly-goal-reminders", hourUtc: env.WEEKLY_GOAL_REMINDER_HOUR_UTC, run: runWeeklyGoalReminders },
     { name: "integrity-retention", hourUtc: env.INTEGRITY_RETENTION_HOUR_UTC, run: () => runIntegrityRetention() },
+    { name: "organization-weekly-reports", minute: 25, run: () => runOrganizationScheduledReports() },
     {
       name: "leaderboard-reset",
       hourUtc: LEADERBOARD_RESET_HOUR_UTC,

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { AdminActionForm } from "@/components/admin/admin-action-form";
-import { setCourseStatusAction } from "@/server/actions/admin/courses";
+import { setCourseOrgAssignableAction, setCourseStatusAction } from "@/server/actions/admin/courses";
 import { formatPriceCents } from "@/lib/format-price";
 import {
   AdminEmptyState,
@@ -108,6 +108,7 @@ export default async function AdminCoursesPage({
                       {course.title}
                     </Link>
                     <p className="mt-0.5 font-mono text-xs text-muted-foreground">{course.slug}</p>
+                    <Badge variant="outline" className="mt-1">{course.external ? "External" : "Internal (organization)"}</Badge>
                   </AdminTableCell>
                   <AdminTableCell>
                     <Badge variant={course.status === "PUBLISHED" ? "secondary" : "outline"}>
@@ -161,6 +162,12 @@ export default async function AdminCoursesPage({
                     >
                       <input type="hidden" name="courseId" value={course.id} />
                     </AdminActionForm>
+                    {course.external ? (
+                      <AdminActionForm action={setCourseOrgAssignableAction} submitLabel={course.orgAssignable ? "Make not assignable" : "Make assignable"} pendingLabel="Saving…" variant="ghost" size="sm" className="mt-1">
+                        <input type="hidden" name="courseId" value={course.id} />
+                        <input type="hidden" name="assignable" value={course.orgAssignable ? "false" : "true"} />
+                      </AdminActionForm>
+                    ) : null}
                   </AdminTableCell>
                 </AdminTableRow>
               ))}

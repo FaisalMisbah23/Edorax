@@ -17,7 +17,10 @@ export type CourseReviewItem = {
   id: string;
   rating: number;
   review: string;
+  /** The reviewer's full name, or the email prefix when the account has no name. */
   reviewer: string;
+  /** The reviewer's profile picture, or null (the reader then shows their initial). */
+  reviewerImage: string | null;
   createdAt: string;
 };
 
@@ -26,7 +29,10 @@ export type CourseReviewsView = {
   count: number;
   distribution: Array<{ stars: number; count: number }>;
   items: CourseReviewItem[];
+  /** Written reviews matching the current star/search filter (drives paging). */
   total: number;
+  /** All written reviews for the course, ignoring any filter. */
+  written: number;
   page: number;
   pageSize: number;
 };
@@ -40,13 +46,10 @@ async function publishedCourse(courseSlug: string) {
   return course;
 }
 
-/** First name plus last initial, or the email prefix. Keeps reviews readable without exposing full identities. */
+/** The reviewer's full name, or the email prefix. A review is public under the name on the account. */
 function reviewerLabel(user: { name: string | null; email: string }): string {
-  const name = user.name?.trim();
-  if (!name) return user.email.split("@")[0] ?? "Learner";
-  const parts = name.split(/\s+/).filter(Boolean);
-  if (parts.length === 1) return parts[0]!;
-  return `${parts[0]} ${parts[parts.length - 1]![0]!.toUpperCase()}.`;
+  const name = user.name?.trim().replace(/\s+/g, " ");
+  return name || user.email.split("@")[0] || "Learner";
 }
 
 export async function saveCourseRating(
@@ -128,12 +131,21 @@ export async function getMyCourseRating(
 
 export async function listCourseReviews(
   courseSlug: string,
-  options: { page: number; pageSize: number },
+  options: { page: number; pageSize: number; stars?: number; q?: string },
 ): Promise<CourseReviewsView> {
   const course = await publishedCourse(courseSlug);
-  const where = { courseId: course.id, review: { not: null } };
+  const written = { courseId: course.id, review: { not: null } };
+  const search = options.q?.trim();
+  const filtered = Boolean(options.stars || search);
+  const where = filtered
+    ? {
+        courseId: course.id,
+        ...(options.stars ? { rating: options.stars } : {}),
+        review: search ? { not: null, contains: search, mode: "insensitive" as const } : { not: null },
+      }
+    : written;
 
-  const [rows, total, aggregate, groups] = await Promise.all([
+  const [rows, total, writtenTotal, aggregate, groups] = await Promise.all([
     prisma.courseRating.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -144,10 +156,11 @@ export async function listCourseReviews(
         rating: true,
         review: true,
         createdAt: true,
-        user: { select: { name: true, email: true } },
+        user: { select: { name: true, email: true, image: true } },
       },
     }),
     prisma.courseRating.count({ where }),
+    filtered ? prisma.courseRating.count({ where: written }) : null,
     prisma.courseRating.aggregate({
       where: { courseId: course.id },
       _avg: { rating: true },
@@ -172,9 +185,11 @@ export async function listCourseReviews(
         rating: row.rating,
         review: row.review,
         reviewer: reviewerLabel(row.user),
+        reviewerImage: row.user.image,
         createdAt: row.createdAt.toISOString(),
       })),
     total,
+    written: writtenTotal ?? total,
     page: options.page,
     pageSize: options.pageSize,
   };
