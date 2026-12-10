@@ -24,6 +24,8 @@ import { CapstoneCheckConfigSchema } from "../../shared/blocks/capstone-check/sc
 import { readModuleVersionChoices, releaseForEnrollment, unchosenVersionChapterIds } from "../courses/releases.js";
 import { newCertificateCode } from "./code.js";
 import { notifyCertificateIssued } from "../notifications/events.js";
+import { queueMilestoneKudos } from "../kudos/service.js";
+import { kudosForCourseFinished } from "../kudos/milestones.js";
 import { logger } from "../../utils/logger.js";
 
 // Certificates are automatic on course completion once every capstone has an AI pass.
@@ -226,7 +228,11 @@ export async function issueCertificateAutomatically(enrollmentId: string): Promi
       // learner just opened a page) is issued quietly, so nobody gets a burst of old emails. The email
       // must never undo an issued certificate.
       const finishedRecently = !enrollment.completedAt || Date.now() - enrollment.completedAt.getTime() < 24 * 60 * 60 * 1000;
-      if (finishedRecently) await notifyCertificateIssued(created).catch((error) => logger.warn({ err: error, certificateId: created.id }, "certificate email failed"));
+      if (finishedRecently) {
+        await notifyCertificateIssued(created).catch((error) => logger.warn({ err: error, certificateId: created.id }, "certificate email failed"));
+        // The same kudos as finishing the course: whichever comes first, the learner gets one.
+        queueMilestoneKudos(() => kudosForCourseFinished(enrollment.id));
+      }
       return;
     } catch (error) {
       const code = (error as { code?: string }).code;

@@ -1,4 +1,6 @@
 import { CHAPTER_ERROR_CODES } from "../../shared/api/chapters.js";
+import { queueMilestoneKudos } from "../kudos/service.js";
+import { kudosForModuleOfChapter } from "../kudos/milestones.js";
 import { prisma } from "../../db/prisma.js";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
@@ -135,11 +137,13 @@ export async function markChapterComplete(chapterId: string, user: SessionUser):
     }
   }
 
+  let firstCompletion = false;
   await prisma.$transaction(async (tx) => {
     await lockEnrollmentVariant(tx, enrollment.id);
     await assertEnrollmentChapter(tx, enrollment.id, chapter.id);
     const key = { enrollmentId_chapterId: { enrollmentId: enrollment.id, chapterId: chapter.id } };
     const existing = await tx.chapterProgress.findUnique({ where: key, select: { completedAt: true } });
+    firstCompletion = !existing?.completedAt;
     await tx.chapterProgress.upsert({
       where: key,
       create: {
@@ -169,4 +173,6 @@ export async function markChapterComplete(chapterId: string, user: SessionUser):
     await recomputeEnrollmentRollup(tx, enrollment.id);
   });
   markChapterProgressUpdated();
+  // Finishing the last chapter of a module earns module kudos (once per module).
+  if (firstCompletion) queueMilestoneKudos(() => kudosForModuleOfChapter(enrollment.id, chapter.id));
 }

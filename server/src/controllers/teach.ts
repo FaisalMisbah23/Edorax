@@ -9,6 +9,7 @@ import * as chapters from "../services/teach/chapters.js";
 import * as mentees from "../services/teach/mentees.js";
 import { parseMenteeListQuery, wantsMenteeList } from "../services/teach/mentee-list.js";
 import { sendLearnerMessages } from "../services/help/messages.js";
+import * as kudos from "../services/kudos/service.js";
 import * as invites from "../services/teach/invites.js";
 import * as enrollments from "../services/teach/enrollments.js";
 import * as reports from "../services/teach/reports.js";
@@ -448,4 +449,9 @@ export async function acceptCourseTransfer(req: Request, res: Response) {
 // POST /api/v1/teach/messages
 export async function sendMessages(req: Request, res: Response) {
   ok(res, await sendLearnerMessages(req.user!, req.body as { enrollmentIds: string[]; body: string; attachmentIds?: string[] }));
+}
+
+// POST /api/v1/teach/kudos
+export async function giveKudos(req: Request, res: Response) {
+  ok(res, await kudos.giveKudos(req.user!, req.body as { enrollmentIds: string[]; note?: string }));
 }

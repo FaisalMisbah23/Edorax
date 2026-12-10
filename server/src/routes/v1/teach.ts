@@ -46,6 +46,7 @@ import {
   helpInboxQuery,
   nudgeManyBody,
   sendLearnerMessagesBody,
+  giveKudosBody,
   acceptAiDraftsBody,
   aiGradingBody,
   bulkCourseSettingsBody,
@@ -184,6 +185,8 @@ router.delete("/courses/:courseId/invites/:inviteId", validateParams(inviteParam
 router.post("/enrollments/nudge", validate({ body: nudgeManyBody }), teach.nudgeMany);
 // One private message to each learner, in their conversation with you.
 router.post("/messages", validate({ body: sendLearnerMessagesBody }), teach.sendMessages);
+// One-click kudos with an optional note, to one learner or many.
+router.post("/kudos", validate({ body: giveKudosBody }), teach.giveKudos);
 router.post("/enrollments/:enrollmentId/nudge", validateParams(enrollmentIdParams), teach.nudgeMentee);
 router.post("/enrollments/:enrollmentId/repair-progress", validateParams(enrollmentIdParams), teach.repairProgress);
 

@@ -10,6 +10,8 @@ export type HelpMessageRow = {
   replyTo: { id: string; body: string; author: { name: string | null } } | null;
   deliveredAt: Date | null;
   seenAt: Date | null;
+  kudos?: boolean;
+  automated?: boolean;
   attachments: { id: string; contentType: string }[];
 };
 
@@ -40,6 +42,8 @@ export function mapHelpMessages(
       : null,
     deliveredAt: message.deliveredAt ? message.deliveredAt.toISOString() : null,
     seenAt: message.seenAt ? message.seenAt.toISOString() : null,
+    ...(message.kudos ? { kudos: true } : {}),
+    ...(message.automated ? { automated: true } : {}),
     attachments: message.attachments.map((attachment) => ({
       id: attachment.id,
       url: helpAttachmentUrl(attachment.id),

@@ -21,6 +21,8 @@ import {
 } from "./rules.js";
 import { milestoneReflectionBlocked } from "./reflection.js";
 import { notifyCourseCompleted } from "../notifications/events.js";
+import { queueMilestoneKudos } from "../kudos/service.js";
+import { kudosForCourseFinished } from "../kudos/milestones.js";
 import { awardChapterCompletionXp, awardXp } from "../gamification/xp.js";
 import { xpKeys } from "../../shared/gamification/xp.js";
 import { gamificationFeatures } from "../gamification/flags.js";
@@ -241,6 +243,8 @@ export async function recomputeEnrollmentRollup(
   // Written in this transaction so it commits with the completion; once per enrollment (dedupe).
   if (percentComplete >= 100 && enrollment.status !== "COMPLETED") {
     await notifyCourseCompleted(tx, enrollmentId);
+    // Kudos after this transaction commits (the delay), once per enrollment.
+    if (enrollment.userId) queueMilestoneKudos(() => kudosForCourseFinished(enrollmentId), 300);
     if (enrollment.userId) {
       await awardXp(tx, {
         userId: enrollment.userId,
