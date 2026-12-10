@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Gauge } from "lucide-react";
 import { CourseCreationDialog } from "./course-creation-dialog";
 
 export function CoursesHeader({ courseCount, pendingReviews, zipImportEnabled }: { courseCount: number; pendingReviews: number; zipImportEnabled: boolean }) {
@@ -7,6 +9,9 @@ export function CoursesHeader({ courseCount, pendingReviews, zipImportEnabled }:
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">Your courses</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">Monitor learner progress, handle reviews, and keep every course moving from one focused workspace.</p>
       <p className="mt-3 text-xs font-medium text-muted-foreground">{courseCount} course{courseCount === 1 ? "" : "s"}{pendingReviews > 0 ? ` · ${pendingReviews} answers to check` : ""}</p>
+      <Link href="/courses-overview" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-2 hover:underline">
+        <Gauge className="size-4" aria-hidden /> Compare all courses: learners and scores
+      </Link>
     </div>
     <CourseCreationDialog zipImportEnabled={zipImportEnabled} />
   </header>;

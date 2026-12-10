@@ -24,6 +24,7 @@ import {
   Flag,
   GraduationCap,
   Users,
+  Gauge,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
@@ -180,6 +181,12 @@ export function MentorWorkspaceSidebar({
     },
   ];
   const insightItems: NavItem[] = [
+    {
+      label: "Courses overview",
+      href: "/courses-overview",
+      icon: Gauge,
+      active: pathname.startsWith("/courses-overview"),
+    },
     {
       label: "Reports",
       href: courseBase ? `${courseBase}/reports` : "/courses",
