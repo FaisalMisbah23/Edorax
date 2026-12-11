@@ -1,4 +1,4 @@
-import { env, isVoiceTtsConfigured, voiceAiPlatformAvailable } from "../../../config/env.js";
+import { env, voiceAiPlatformAvailable } from "../../../config/env.js";
 import { prisma } from "../../../db/prisma.js";
 import type { Prisma, VoiceSession } from "../../../generated/prisma/index.js";
 import type { VoiceSessionView, VoiceStatusResponse, VoiceStreamEvent } from "../../../shared/voice/api.js";
@@ -48,6 +48,7 @@ import {
   type VoicePromptContext,
 } from "./prompts.js";
 import { isVoiceSttAvailable } from "./stt.js";
+import { isVoiceTtsAvailable } from "./tts.js";
 
 export type VoiceServiceDeps = {
   fetchImpl?: typeof fetch;
@@ -259,7 +260,7 @@ export async function getVoiceStatus(userId: string, deps: VoiceServiceDeps = {}
   }
 
   const sttAvailable = await isVoiceSttAvailable(userId, deps.encryptionKey);
-  const ttsAvailable = isVoiceTtsConfigured();
+  const ttsAvailable = await isVoiceTtsAvailable(userId, deps.encryptionKey);
 
   if (byokEncryptionAvailable(deps)) {
     const cred = await prisma.aiCredential.findUnique({ where: { userId }, select: { id: true, provider: true } });
