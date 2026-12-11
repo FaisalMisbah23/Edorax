@@ -2,3 +2,11 @@
 # straight from public/, so the service worker's no-cache rule is repeated here.
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate
+
+/.well-known/ai.txt
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'none'; sandbox
+  Referrer-Policy: no-referrer
+
+/video/*
+  X-Content-Type-Options: nosniff

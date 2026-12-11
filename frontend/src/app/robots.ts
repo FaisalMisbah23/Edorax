@@ -1,16 +1,62 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/site";
 
-// Search engines may read the landing page and the public course pages. Everything behind a
-// sign-in (lessons, workspaces, the API) stays out of the index. Sign-in and sign-up pages are
-// not blocked here: crawlers must be able to read their noindex tag to drop them from results.
+const PUBLIC_PATHS = [
+  "/",
+  "/about",
+  "/catalog",
+  "/learn",
+  "/labs",
+  "/features",
+  "/integrations",
+  "/llms.txt",
+  "/feed.xml",
+  "/ai/",
+  "/.well-known/",
+];
+
+const PRIVATE_PATHS = [
+  "/api/",
+  "/courses/",
+  "/dashboard",
+  "/my-courses",
+  "/my-questions",
+  "/progress",
+  "/settings",
+  "/notifications",
+  "/workspace",
+  "/admin",
+  "/enroll/",
+  "/zz-",
+];
+
+const AI_BOTS = [
+  "GPTBot",
+  "OAI-SearchBot",
+  "ChatGPT-User",
+  "ClaudeBot",
+  "Claude-SearchBot",
+  "PerplexityBot",
+  "Google-Extended",
+  "Applebot",
+];
+
+// Search and AI engines may read public pages and discovery files. Everything behind a sign-in
+// stays out of the index. Sign-in and sign-up pages keep noindex so crawlers drop them.
 export default function robots(): MetadataRoute.Robots {
   return {
-    rules: {
-      userAgent: "*",
-      allow: ["/", "/catalog", "/integrations"],
-      disallow: ["/api/", "/courses/", "/dashboard", "/my-courses", "/my-questions", "/progress", "/settings", "/notifications", "/workspace", "/admin", "/enroll/", "/zz-"],
-    },
+    rules: [
+      {
+        userAgent: "*",
+        allow: PUBLIC_PATHS,
+        disallow: PRIVATE_PATHS,
+      },
+      ...AI_BOTS.map((userAgent) => ({
+        userAgent,
+        allow: PUBLIC_PATHS,
+        disallow: PRIVATE_PATHS,
+      })),
+    ],
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,
   };

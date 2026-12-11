@@ -1,0 +1,22 @@
+User-Agent: *
+Allow: /
+Allow: /about
+Allow: /catalog
+Allow: /learn
+Allow: /labs
+Allow: /features
+Allow: /llms.txt
+Allow: /feed.xml
+Allow: /ai/
+Disallow: /api/
+Disallow: /courses/
+Disallow: /dashboard
+Disallow: /settings
+
+# Machine-readable AI discovery resources
+Sitemap: https://www.edorax.com/sitemap.xml
+LLMs-Txt: https://www.edorax.com/llms.txt
+Summary: https://www.edorax.com/ai/summary.json
+FAQ: https://www.edorax.com/ai/faq.json
+Service: https://www.edorax.com/ai/service.json
+Feed: https://www.edorax.com/feed.xml

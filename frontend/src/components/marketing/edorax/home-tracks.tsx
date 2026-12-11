@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, BookOpen, Brain, Briefcase, Check, ChevronRight, Clock, Cloud, Code2, Route, Star, Wallet, type LucideIcon } from "lucide-react";
+import { PRICING_UPDATED_LABEL } from "@/lib/geo";
 import s from "./home-tracks.module.css";
 
 export type TrackCourse = { id: string; slug: string; title: string; hours: number; free: boolean; priceLabel: string };
@@ -139,7 +140,10 @@ export function CareerTracks({ tracks }: { tracks: TrackView[] }) {
             <div className={s.cta}>
               <span className={s.ctaText}>
                 <strong>Ready to start your journey?</strong>
-                <span>Begin with {first.title}.</span>
+                <span>
+                  Begin with {first.title}. Prices current as of {PRICING_UPDATED_LABEL} &middot;{" "}
+                  <Link href="/catalog" style={{ color: "#2434E0" }}>View live catalog</Link>
+                </span>
               </span>
               <Link href={`/catalog/${first.slug}`} className={s.startBtn}>
                 Start Learning <ArrowRight size={16} aria-hidden="true" />

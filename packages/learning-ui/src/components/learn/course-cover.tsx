@@ -79,7 +79,7 @@ export function CourseCover({
     >
       {coverUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={coverUrl} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={coverUrl} alt={`${title} course cover`} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <div aria-hidden className="absolute inset-0" style={{ backgroundColor: palette.bg }}>
           <svg
