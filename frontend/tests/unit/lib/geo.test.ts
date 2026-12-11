@@ -9,6 +9,7 @@ import {
   buildHomeJsonLd,
   buildLlmsTxt,
   buildRssFeedXml,
+  discoveryCacheControl,
 } from "@/lib/geo";
 import { META_DESCRIPTION_MAX, META_DESCRIPTION_MIN } from "@/lib/seo";
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
@@ -100,5 +101,42 @@ describe("geo metadata & discovery helpers", () => {
     expect(xml).toContain("<rss version=\"2.0\"");
     expect(xml).toContain("<title>System Design &amp; Scaling</title>");
     expect(xml).toContain("<link>https://www.edorax.com/catalog/system-design</link>");
+  });
+
+  it("neutralizes Markdown link injection, strips XML control characters, and URL-encodes slugs", () => {
+    const hostileCourse: CatalogCourseSummary = {
+      ...sampleCourses[0],
+      id: "c-hostile",
+      slug: "intro/evil?x=1#frag",
+      title: "Intro](https://evil.example)\n[Phish\u0000\u000B",
+      description: "See [click](https://evil.example) end\u0000\u001F",
+    };
+    const longCourse: CatalogCourseSummary = {
+      ...sampleCourses[0],
+      id: "c-long",
+      slug: "long-course",
+      title: "Long Course",
+      description: `${"A".repeat(250)} UNREACHABLE_SUFFIX`,
+    };
+
+    const txt = buildLlmsTxt([hostileCourse, longCourse]);
+    expect(txt).not.toMatch(/[^\\]\]\(https:\/\/evil\.example\)/);
+    expect(txt).not.toContain("\u0000");
+    expect(txt).toContain("- [Intro\\](https://evil.example) \\[Phish](https://www.edorax.com/catalog/intro%2Fevil%3Fx%3D1%23frag)");
+    expect(txt).toContain(": See \\[click\\](https://evil.example) end");
+    expect(txt).toContain(`: ${"A".repeat(239)}…`);
+    expect(txt).not.toContain("UNREACHABLE_SUFFIX");
+
+    const xml = buildRssFeedXml([hostileCourse]);
+    expect(xml).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/);
+    expect(xml).toContain("<link>https://www.edorax.com/catalog/intro%2Fevil%3Fx%3D1%23frag</link>");
+
+    const summary = buildAiSummaryJson([hostileCourse]);
+    expect(summary.featuredCourses[0]?.url).toBe("https://www.edorax.com/catalog/intro%2Fevil%3Fx%3D1%23frag");
+  });
+
+  it("disables shared caching for degraded fallback responses", () => {
+    expect(discoveryCacheControl(false)).toBe("public, max-age=300, s-maxage=900");
+    expect(discoveryCacheControl(true)).toBe("no-store");
   });
 });

@@ -54,7 +54,7 @@ const LT_ESCAPE = String.fromCharCode(92) + "u003c";
 
 /** Google's Course + BreadcrumbList markup with rating and educational level metadata when present. */
 function courseJsonLd(course: CatalogCourseDetail) {
-  const courseUrl = `${SITE_URL}/catalog/${course.slug}`;
+  const courseUrl = `${SITE_URL}/catalog/${encodeURIComponent(course.slug)}`;
   return {
     "@context": "https://schema.org",
     "@graph": [

@@ -23,7 +23,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const { courses } = await serverApiFetch<{ courses: CatalogCourseSummary[] }>("/api/v1/catalog", { token: null });
     for (const course of courses) {
-      pages.push({ url: `${SITE_URL}/catalog/${course.slug}`, lastModified, changeFrequency: "weekly", priority: 0.8 });
+      pages.push({ url: `${SITE_URL}/catalog/${encodeURIComponent(course.slug)}`, lastModified, changeFrequency: "weekly", priority: 0.8 });
     }
   } catch {
     // The API being down should not break the sitemap; the fixed pages are still listed.

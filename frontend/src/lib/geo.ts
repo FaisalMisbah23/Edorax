@@ -41,13 +41,45 @@ export const HOME_FAQS: ReadonlyArray<readonly [question: string, answer: string
   ],
 ];
 
+const XML_ILLEGAL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]/g;
+const LLMS_DESCRIPTION_MAX_CHARS = 240;
+
+/** Security headers for machine-readable discovery endpoints (`/llms.txt`, `/feed.xml`, `/ai/*.json`). */
+export const DISCOVERY_SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "Referrer-Policy": "no-referrer",
+} as const;
+
+/** Avoid caching degraded fallback responses on shared CDNs when upstream catalog fetch fails. */
+export function discoveryCacheControl(failed: boolean, healthyValue = "public, max-age=300, s-maxage=900"): string {
+  return failed ? "no-store" : healthyValue;
+}
+
+function stripControlChars(value: string): string {
+  return value.replace(XML_ILLEGAL_CHARS_RE, "");
+}
+
 function escapeXml(value: string): string {
-  return value
+  return stripControlChars(value)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+function sanitizeMarkdownInline(value: string, maxLength?: number): string {
+  const collapsed = stripControlChars(value).replace(/\s+/g, " ").trim();
+  const bounded =
+    maxLength !== undefined && collapsed.length > maxLength
+      ? `${collapsed.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`
+      : collapsed;
+  return bounded.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+}
+
+function courseCatalogUrl(slug: string): string {
+  return `${SITE_URL}/catalog/${encodeURIComponent(slug)}`;
 }
 
 function organizationEntity() {
@@ -185,8 +217,9 @@ export function buildLlmsTxt(courses: CatalogCourseSummary[]): string {
       const free = course.pricingType === "FREE" || course.priceCents === 0;
       const price = free ? "Free" : `${(course.priceCents / 100).toFixed(course.priceCents % 100 === 0 ? 0 : 2)} ${course.currency.toUpperCase()}`;
       const hours = course.estimatedHours ? `, ~${course.estimatedHours}h` : "";
-      const summary = course.description ? `: ${course.description.replace(/\s+/g, " ").trim()}` : "";
-      lines.push(`- [${course.title}](${SITE_URL}/catalog/${course.slug}) (${price}${hours})${summary}`);
+      const title = sanitizeMarkdownInline(course.title, 120);
+      const summary = course.description ? `: ${sanitizeMarkdownInline(course.description, LLMS_DESCRIPTION_MAX_CHARS)}` : "";
+      lines.push(`- [${title}](${courseCatalogUrl(course.slug)}) (${price}${hours})${summary}`);
     }
     lines.push("");
   }
@@ -210,7 +243,7 @@ export function buildAiSummaryJson(courses: CatalogCourseSummary[]) {
     featuredCourses: courses.slice(0, 12).map((c) => ({
       slug: c.slug,
       title: c.title,
-      url: `${SITE_URL}/catalog/${c.slug}`,
+      url: courseCatalogUrl(c.slug),
       category: c.category,
       pricingType: c.pricingType,
       priceCents: c.priceCents,
@@ -270,8 +303,8 @@ export function buildRssFeedXml(courses: CatalogCourseSummary[]): string {
     })),
     ...courses.map((course) => ({
       title: course.title,
-      link: `${SITE_URL}/catalog/${course.slug}`,
-      guid: `${SITE_URL}/catalog/${course.slug}`,
+      link: courseCatalogUrl(course.slug),
+      guid: courseCatalogUrl(course.slug),
       description: course.description?.trim() || `${course.title} on ${SITE_NAME}.`,
     })),
   ];
