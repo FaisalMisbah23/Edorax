@@ -299,6 +299,7 @@ export function VoiceTeachBackCard({
         personalizationRef.current.recordOutcome({
           topic: checkpoint.heading || "Chapter teach-back",
           correct: res.verdict === "strong",
+          ...(res.verdict !== "strong" && res.missedPoint ? { misconception: res.missedPoint } : {}),
         });
         recordTeachBackRef.current(res.verdict);
         setTranscript(answerText.trim());

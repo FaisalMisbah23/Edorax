@@ -100,7 +100,10 @@ async function prepareQuestion(input: AskInput): Promise<Prepared> {
   const family = resolveCourseFamily(chapter.course.familySlug, chapter.course.variantFamily);
   const source = applyTokens(chapter.compiled ?? chapter.source, contentTokenValues(family, enrollment.variantSlug));
   const assistant = readCourseAssistant(chapter.course.assistant);
-  const { promptBlock } = await loadTutorPersonalizationForPrompt(learner.id, { enrollmentId: enrollment.id });
+  const { promptBlock } = await loadTutorPersonalizationForPrompt(learner.id, {
+    enrollmentId: enrollment.id,
+    chapterId: chapter.id,
+  });
   const systemPrompt = buildSystemPrompt({
     courseTitle: chapter.course.title,
     chapterTitle: chapter.title,

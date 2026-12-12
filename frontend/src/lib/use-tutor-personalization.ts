@@ -68,15 +68,22 @@ export function useTutorPersonalization(enabled: boolean) {
   }, []);
 
   const recordOutcome = useCallback(
-    (input: { topic: string; correct: boolean; confidence?: TutorConfidenceLevel }) => {
+    (input: {
+      topic: string;
+      correct: boolean;
+      confidence?: TutorConfidenceLevel;
+      misconception?: string;
+    }) => {
       const cleanTopic = input.topic.trim();
       if (!enabled || !cleanTopic) return;
+      const cleanMisconception = input.misconception?.replace(/\s+/g, " ").trim();
       void apiFetch<TutorPersonalizationView>("/api/v1/learner/tutor-personalization/mastery", {
         method: "POST",
         json: {
           topic: cleanTopic.slice(0, 80),
           correct: input.correct,
           ...(input.confidence ? { confidence: input.confidence } : {}),
+          ...(cleanMisconception ? { misconception: cleanMisconception.slice(0, 220) } : {}),
         },
       })
         .then((next) => {

@@ -215,6 +215,11 @@ export function AskChapterProvider({
     onQuotaUpdate,
   });
   const personalization = useTutorPersonalization(enabled && ask.available);
+  const { seedDefaultDepth } = ask;
+  const recommendedDepth = personalization.data?.inferredSignals?.recommendedDepth;
+  useEffect(() => {
+    seedDefaultDepth(recommendedDepth ?? null);
+  }, [recommendedDepth, seedDefaultDepth]);
 
   const [savedChatsRaw, setSavedChatsRaw] = useBrowserStorage(
     `edorax:tutor:chats:${chapterId}`,

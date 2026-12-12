@@ -89,6 +89,7 @@ export const tutorMasteryOutcomeBody = z.object({
   topic: z.string().trim().min(1).max(80),
   correct: z.boolean(),
   confidence: z.enum(["guess", "unsure", "certain"]).optional(),
+  misconception: z.string().trim().max(220).optional(),
 });
 export type TutorMasteryOutcomeBody = z.infer<typeof tutorMasteryOutcomeBody>;
 

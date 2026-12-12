@@ -247,6 +247,7 @@ export type TutorTopicMastery = {
   blindSpots?: number;
   luckyGuesses?: number;
   calibratedCount?: number;
+  lastMisconception?: string;
 };
 
 export type TutorChapterBookmark = {
@@ -268,6 +269,7 @@ export type TutorPersonalizationProfile = {
 
 export type TutorInferredSignals = {
   onboardingSummary?: string;
+  recommendedDepth?: "simple" | "standard" | "deep";
   skills: string[];
   voiceStrongConcepts: string[];
   voiceReviewConcepts: string[];

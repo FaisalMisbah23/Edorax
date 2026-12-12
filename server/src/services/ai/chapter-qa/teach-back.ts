@@ -316,6 +316,7 @@ async function runStructuredTeachBackCall<T>(params: {
   const assistant = readCourseAssistant(chapter.course.assistant);
   const { promptBlock } = await loadTutorPersonalizationForPrompt(learner.id, {
     enrollmentId: enrollment.id,
+    chapterId: chapter.id,
   });
   const { systemPrompt, userPrompt } = params.buildMessages({
     courseTitle: chapter.course.title,

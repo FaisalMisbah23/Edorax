@@ -207,6 +207,9 @@ export function PracticeQuizPanel({
         topic: itemResult.sourceHeading || focus || "Chapter quiz",
         correct: itemResult.isCorrect,
         confidence: confidences[q.id],
+        ...(!itemResult.isCorrect && itemResult.explanation
+          ? { misconception: itemResult.explanation }
+          : {}),
       });
     }
   }, [confidences, focus, personalization, questions, result]);

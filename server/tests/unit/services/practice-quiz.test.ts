@@ -115,6 +115,25 @@ describe("practice quiz prompts", () => {
     expect(prompt.match(/<\/already-asked>/g)).toHaveLength(1);
     expect(prompt).not.toContain("<chapter>");
   });
+
+  it("weaves secondary review-priority into multi-question quizzes even when focus is set", () => {
+    const singlePrompt = buildPracticeQuizUserPrompt({
+      count: 1,
+      focus: "Connection pools",
+      reviewTopics: ["Retries", "Circuit breakers"],
+    });
+    expect(singlePrompt).toContain("<focus>Connection pools</focus>");
+    expect(singlePrompt).not.toContain("<review-priority>");
+
+    const multiPrompt = buildPracticeQuizUserPrompt({
+      count: 3,
+      focus: "Connection pools",
+      reviewTopics: ["Retries", "Circuit breakers"],
+    });
+    expect(multiPrompt).toContain("<focus>Connection pools</focus>");
+    expect(multiPrompt).toContain("<review-priority>");
+    expect(multiPrompt).toContain("Retries, Circuit breakers");
+  });
 });
 
 describe("normalizeGeneratedQuestions", () => {

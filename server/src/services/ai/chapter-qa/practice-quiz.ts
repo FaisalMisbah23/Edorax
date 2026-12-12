@@ -199,11 +199,19 @@ export function buildPracticeQuizUserPrompt(input: {
   const focus = input.focus?.trim().slice(0, FOCUS_MAX_CHARS);
   if (focus) {
     lines.push("", `<focus>${escapeAngles(focus)}</focus>`);
-  } else if (input.reviewTopics && input.reviewTopics.length > 0) {
-    lines.push(
-      "",
-      `<review-priority>If taught in this chapter, prioritize testing or contrasting these concepts the learner previously found tricky: ${input.reviewTopics.map(escapeAngles).join(", ")}</review-priority>`
-    );
+  }
+  if (input.reviewTopics && input.reviewTopics.length > 0) {
+    if (!focus) {
+      lines.push(
+        "",
+        `<review-priority>If taught in this chapter, prioritize testing or contrasting these concepts the learner previously found tricky: ${input.reviewTopics.map(escapeAngles).join(", ")}</review-priority>`
+      );
+    } else if (input.count >= 2) {
+      lines.push(
+        "",
+        `<review-priority>If relevant to this chapter, include 1 question that reinforces or contrasts one of these tricky concepts: ${input.reviewTopics.map(escapeAngles).join(", ")}</review-priority>`
+      );
+    }
   }
   const excluded = (input.excludePrompts ?? [])
     .map((p) => p.trim().slice(0, EXCLUDE_PROMPT_MAX_CHARS))
@@ -499,7 +507,10 @@ export async function generatePracticeQuiz(
   const family = resolveCourseFamily(chapter.course.familySlug, chapter.course.variantFamily);
   const source = applyTokens(chapter.compiled ?? chapter.source, contentTokenValues(family, enrollment.variantSlug));
   const assistant = readCourseAssistant(chapter.course.assistant);
-  const { promptBlock, quizReviewTopics } = await loadTutorPersonalizationForPrompt(learner.id, { enrollmentId: enrollment.id });
+  const { promptBlock, quizReviewTopics } = await loadTutorPersonalizationForPrompt(learner.id, {
+    enrollmentId: enrollment.id,
+    chapterId: chapter.id,
+  });
   const systemPrompt = buildPracticeQuizSystemPrompt({
     courseTitle: chapter.course.title,
     chapterTitle: chapter.title,

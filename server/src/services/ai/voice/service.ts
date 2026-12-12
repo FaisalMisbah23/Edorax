@@ -17,6 +17,7 @@ import type { SessionUser } from "../../../types/auth.js";
 import { AppError, BadRequestError, ConflictError, NotFoundError, TooManyRequestsError } from "../../../utils/errors.js";
 import { loadBlockForSubmission } from "../../blocks/access.js";
 import { loadAskableChapter } from "../chapter-qa/service.js";
+import { loadTutorPersonalizationForPrompt } from "../../learner/tutor-personalization.js";
 import { teachingText } from "../chapter-qa/teaching-text.js";
 import { startOfUtcDay } from "../chapter-qa/usage.js";
 import { parseEncryptionKey } from "../credential-crypto.js";
@@ -461,6 +462,10 @@ export async function submitVoiceTurn(
   });
 
   const combinedContext = [row.promptContext, trusted.blockPromptContext].filter(Boolean).join("\n\n") || null;
+  const { promptBlock } = await loadTutorPersonalizationForPrompt(
+    user.id,
+    row.chapterId ? { chapterId: row.chapterId } : undefined
+  );
   const promptCtx: VoicePromptContext = {
     mode,
     title: row.title,
@@ -471,6 +476,7 @@ export async function submitVoiceTurn(
     focus: [],
     turnCount: row.turnCount,
     maxTurns: row.maxTurns,
+    personalization: promptBlock || undefined,
   };
 
   const userTurn: VoiceTurn = {
@@ -583,6 +589,10 @@ export async function finishVoiceSession(
   });
 
   const combinedContext = [row.promptContext, trusted.blockPromptContext].filter(Boolean).join("\n\n") || null;
+  const { promptBlock } = await loadTutorPersonalizationForPrompt(
+    user.id,
+    row.chapterId ? { chapterId: row.chapterId } : undefined
+  );
   const promptCtx: VoicePromptContext = {
     mode,
     title: row.title,
@@ -593,6 +603,7 @@ export async function finishVoiceSession(
     focus: [],
     turnCount: row.turnCount,
     maxTurns: row.maxTurns,
+    personalization: promptBlock || undefined,
   };
 
   const cred = await resolveVoiceCredential(user.id, deps, now);

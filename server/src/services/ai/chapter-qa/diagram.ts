@@ -442,7 +442,10 @@ export async function generateChapterDiagram(
   const family = resolveCourseFamily(chapter.course.familySlug, chapter.course.variantFamily);
   const source = applyTokens(chapter.compiled ?? chapter.source, contentTokenValues(family, enrollment.variantSlug));
   const assistant = readCourseAssistant(chapter.course.assistant);
-  const { promptBlock } = await loadTutorPersonalizationForPrompt(learner.id, { enrollmentId: enrollment.id });
+  const { promptBlock } = await loadTutorPersonalizationForPrompt(learner.id, {
+    enrollmentId: enrollment.id,
+    chapterId: chapter.id,
+  });
   const requestedKind: ChapterDiagramRequestKind = input.kind ?? "auto";
 
   const systemPrompt = buildDiagramSystemPrompt({

@@ -44,6 +44,7 @@ export type ExternalPersonalizationSignals = {
   voiceReviewConcepts?: string[];
   completedChapters?: string[];
   missedCourseTopics?: string[];
+  chapterHighlights?: string[];
 };
 
 const OCCUPATION_LABELS: Record<string, string> = {
@@ -129,6 +130,7 @@ export function normalizeStoredPersonalization(raw: unknown): StoredTutorPersona
       const blindSpots = cleanConfidenceNum(rec.blindSpots);
       const luckyGuesses = cleanConfidenceNum(rec.luckyGuesses);
       const calibratedCount = cleanConfidenceNum(rec.calibratedCount);
+      const lastMisconception = cleanShortString(rec.lastMisconception, 220) || undefined;
       mastery.push({
         topic,
         correct,
@@ -138,6 +140,7 @@ export function normalizeStoredPersonalization(raw: unknown): StoredTutorPersona
         ...(blindSpots !== undefined ? { blindSpots } : {}),
         ...(luckyGuesses !== undefined ? { luckyGuesses } : {}),
         ...(calibratedCount !== undefined ? { calibratedCount } : {}),
+        ...(lastMisconception ? { lastMisconception } : {}),
       });
     }
   }
@@ -170,12 +173,19 @@ export function normalizeStoredPersonalization(raw: unknown): StoredTutorPersona
   };
 }
 
-/** Converts `User.firstRun` onboarding JSON into concise role, analogy, level, and summary hints. */
+const LEVEL_DEPTH_MAP: Record<string, "simple" | "standard" | "deep"> = {
+  NEW: "simple",
+  SOME: "standard",
+  WORK: "deep",
+};
+
+/** Converts `User.firstRun` onboarding JSON into concise role, analogy, level, and depth hints. */
 export function formatFirstRunSignal(firstRun: unknown): {
   summary: string;
   roleHint: string;
   analogyHint: string;
   levelHint: string;
+  recommendedDepth?: "simple" | "standard" | "deep";
 } {
   if (!firstRun || typeof firstRun !== "object") {
     return { summary: "", roleHint: "", analogyHint: "", levelHint: "" };
@@ -187,7 +197,9 @@ export function formatFirstRunSignal(firstRun: unknown): {
 
   const occupation = typeof obj.occupation === "string" ? OCCUPATION_LABELS[obj.occupation] ?? "" : "";
   const field = typeof obj.field === "string" ? FIELD_LABELS[obj.field] ?? "" : "";
-  const levelHint = typeof obj.level === "string" ? LEVEL_LABELS[obj.level] ?? "" : "";
+  const levelKey = typeof obj.level === "string" ? obj.level : "";
+  const levelHint = LEVEL_LABELS[levelKey] ?? "";
+  const recommendedDepth = LEVEL_DEPTH_MAP[levelKey];
 
   const roleHint = occupation && field ? `${occupation} in ${field}` : occupation || field;
   const summaryParts = [roleHint, levelHint ? `${levelHint} level` : ""].filter(Boolean);
@@ -196,6 +208,7 @@ export function formatFirstRunSignal(firstRun: unknown): {
     roleHint,
     analogyHint: field,
     levelHint,
+    ...(recommendedDepth ? { recommendedDepth } : {}),
   };
 }
 
@@ -298,12 +311,18 @@ export function computeTutorMasterySummary(
 /** Records one quiz or teach-back outcome into topic mastery, bounding to 40 recent topics. */
 export function recordTopicOutcomePure(
   state: StoredTutorPersonalization,
-  input: { topic: string; correct: boolean; confidence?: TutorConfidenceLevel },
+  input: {
+    topic: string;
+    correct: boolean;
+    confidence?: TutorConfidenceLevel;
+    misconception?: string;
+  },
   now = Date.now()
 ): StoredTutorPersonalization {
   const topic = cleanShortString(input.topic, 80);
   if (!topic) return state;
 
+  const cleanMisconception = cleanShortString(input.misconception, 220) || undefined;
   const nextMastery = state.mastery.slice();
   const idx = nextMastery.findIndex((item) => item.topic.toLowerCase() === topic.toLowerCase());
   const sampleInc = input.confidence ? 1 : 0;
@@ -318,10 +337,20 @@ export function recordTopicOutcomePure(
 
   if (idx >= 0) {
     const prev = nextMastery[idx]!;
+    const nextCorrect = prev.correct + (input.correct ? 1 : 0);
+    const nextIncorrect = prev.incorrect + (input.correct ? 0 : 1);
+    const nextMisconception =
+      !input.correct && cleanMisconception
+        ? cleanMisconception
+        : input.correct && nextCorrect > nextIncorrect
+          ? undefined
+          : prev.lastMisconception;
+    const { lastMisconception: _dropped, ...prevRest } = prev;
+    void _dropped;
     nextMastery[idx] = {
-      ...prev,
-      correct: prev.correct + (input.correct ? 1 : 0),
-      incorrect: prev.incorrect + (input.correct ? 0 : 1),
+      ...prevRest,
+      correct: nextCorrect,
+      incorrect: nextIncorrect,
       lastSeenAt: now,
       ...(sampleInc > 0 || prev.confidenceSamples !== undefined
         ? {
@@ -331,6 +360,7 @@ export function recordTopicOutcomePure(
             calibratedCount: (prev.calibratedCount ?? 0) + calibratedInc,
           }
         : {}),
+      ...(nextMisconception ? { lastMisconception: nextMisconception } : {}),
     };
   } else {
     nextMastery.push({
@@ -346,6 +376,7 @@ export function recordTopicOutcomePure(
             calibratedCount: calibratedInc,
           }
         : {}),
+      ...(!input.correct && cleanMisconception ? { lastMisconception: cleanMisconception } : {}),
     });
   }
 
@@ -467,6 +498,26 @@ export function buildLearnerPersonalizationPromptBlock(
     );
   }
 
+  const recentMisconceptions = mastery
+    .filter((entry) => Boolean(entry.lastMisconception))
+    .slice(0, 3);
+  if (recentMisconceptions.length > 0) {
+    lines.push(
+      `- Specific misconceptions to gently clear up:\n  * ${recentMisconceptions
+        .map((m) => `${escapeAngles(m.topic)}: ${escapeAngles(m.lastMisconception!)}`)
+        .join("\n  * ")}`
+    );
+  }
+
+  const chapterHighlights = activeSignals?.chapterHighlights
+    ? dedupeStrings(activeSignals.chapterHighlights, 3, 170)
+    : [];
+  if (chapterHighlights.length > 0) {
+    lines.push(
+      `- Passages the learner highlighted in this chapter (pay extra attention to these concepts): ${chapterHighlights.map(escapeAngles).join(" | ")}`
+    );
+  }
+
   const cleanNotes = (profile.customNotes ?? []).map((n) => n.trim()).filter(Boolean).slice(0, MAX_CUSTOM_NOTES);
   if (cleanNotes.length > 0) {
     lines.push(`- Learner memory notes:\n  * ${cleanNotes.map(escapeAngles).join("\n  * ")}`);
@@ -581,6 +632,7 @@ async function loadInferredSignalsForView(
     const firstRun = formatFirstRunSignal(userRow?.firstRun);
     return {
       ...(firstRun.summary ? { onboardingSummary: firstRun.summary } : {}),
+      ...(firstRun.recommendedDepth ? { recommendedDepth: firstRun.recommendedDepth } : {}),
       skills: dedupeStrings(profileRow?.skills ?? [], 6, 40),
       voiceStrongConcepts: voiceSignals.strongConcepts,
       voiceReviewConcepts: voiceSignals.reviewConcepts,
@@ -601,7 +653,7 @@ export async function loadTutorPersonalization(userId: string): Promise<TutorPer
 /** Loads escaped personalization context (explicit profile + Edorax signals) for chapter AI prompts. */
 export async function loadTutorPersonalizationForPrompt(
   userId: string,
-  context?: { enrollmentId?: string }
+  context?: { enrollmentId?: string; chapterId?: string }
 ): Promise<{ promptBlock: string; quizReviewTopics: string[] }> {
   try {
     if (!prisma.userProfile?.findUnique) {
@@ -632,7 +684,8 @@ export async function loadTutorPersonalizationForPrompt(
     }
 
     const enrollmentId = context?.enrollmentId;
-    const [voiceSignals, completedRows, missedResponseRows] = await Promise.all([
+    const chapterId = context?.chapterId;
+    const [voiceSignals, completedRows, missedResponseRows, highlightRows] = await Promise.all([
       loadVoiceSignalsSafe(userId),
       enrollmentId && prisma.chapterProgress?.findMany
         ? prisma.chapterProgress.findMany({
@@ -650,12 +703,25 @@ export async function loadTutorPersonalizationForPrompt(
             select: { block: { select: { tags: true, chapter: { select: { title: true } } } } },
           })
         : Promise.resolve([]),
+      chapterId && prisma.chapterHighlight?.findMany
+        ? prisma.chapterHighlight.findMany({
+            where: { userId, chapterId },
+            orderBy: { updatedAt: "desc" },
+            take: 3,
+            select: { quote: true, note: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     const completedChapters = completedRows.map((r) => r.chapter.title);
     const missedCourseTopics = missedResponseRows.flatMap((r) =>
       r.block.tags.length > 0 ? r.block.tags : [r.block.chapter.title]
     );
+    const chapterHighlights = highlightRows.map((h) => {
+      const cleanQuote = cleanShortString(h.quote, h.note ? 100 : 120);
+      const cleanNote = cleanShortString(h.note, 60);
+      return cleanNote ? `"${cleanQuote}" (note: ${cleanNote})` : `"${cleanQuote}"`;
+    });
 
     return buildLearnerPersonalizationPromptBlock(stored, {
       headline: profileRow?.headline,
@@ -665,6 +731,7 @@ export async function loadTutorPersonalizationForPrompt(
       voiceReviewConcepts: voiceSignals.reviewConcepts,
       completedChapters,
       missedCourseTopics,
+      chapterHighlights,
     });
   } catch {
     return { promptBlock: "", quizReviewTopics: [] };
@@ -686,7 +753,7 @@ export async function saveTutorPersonalizationProfile(
 /** Records a quiz or teach-back mastery outcome for the learner and persists to Postgres. */
 export async function recordTutorMasteryOutcome(
   userId: string,
-  input: { topic: string; correct: boolean; confidence?: TutorConfidenceLevel }
+  input: { topic: string; correct: boolean; confidence?: TutorConfidenceLevel; misconception?: string }
 ): Promise<TutorPersonalizationView> {
   const { row, next } = await updateStoredPersonalization(userId, (current) =>
     recordTopicOutcomePure(current, input)

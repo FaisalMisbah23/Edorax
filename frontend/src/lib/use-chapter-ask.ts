@@ -20,20 +20,34 @@ import type { ChapterAskDepth, ChapterAskStyle } from "@/shared/api/chapters";
 const sessionHistory = new Map<string, QaTurn[]>();
 
 const TUTOR_PREFS_KEY = "edorax:tutor:prefs";
-const DEFAULT_TUTOR_PREFS_JSON = JSON.stringify({ style: "direct", depth: "standard" });
+const DEFAULT_TUTOR_PREFS_JSON = JSON.stringify({
+  style: "direct",
+  depth: "standard",
+  depthChosen: false,
+});
 
-function parseTutorPrefs(raw: string): { style: ChapterAskStyle; depth: ChapterAskDepth } {
+function parseTutorPrefs(raw: string): {
+  style: ChapterAskStyle;
+  depth: ChapterAskDepth;
+  depthChosen: boolean;
+} {
   try {
-    const parsed = JSON.parse(raw) as { style?: unknown; depth?: unknown };
+    const parsed = JSON.parse(raw) as { style?: unknown; depth?: unknown; depthChosen?: unknown };
+    const storedDepth: ChapterAskDepth =
+      parsed.depth === "simple" || parsed.depth === "deep" || parsed.depth === "standard"
+        ? parsed.depth
+        : "standard";
+    const depthChosen =
+      typeof parsed.depthChosen === "boolean"
+        ? parsed.depthChosen
+        : storedDepth === "simple" || storedDepth === "deep";
     return {
       style: "direct",
-      depth:
-        parsed.depth === "simple" || parsed.depth === "deep" || parsed.depth === "standard"
-          ? parsed.depth
-          : "standard",
+      depth: storedDepth,
+      depthChosen,
     };
   } catch {
-    return { style: "direct", depth: "standard" };
+    return { style: "direct", depth: "standard", depthChosen: false };
   }
 }
 
@@ -43,7 +57,9 @@ function parseTutorPrefs(raw: string): { style: ChapterAskStyle; depth: ChapterA
  */
 export function useChapterAsk(chapterId: string, headings: { text: string }[], enabled = true) {
   const [prefsRaw, setPrefsRaw] = useBrowserStorage(TUTOR_PREFS_KEY, DEFAULT_TUTOR_PREFS_JSON);
-  const { style, depth } = useMemo(() => parseTutorPrefs(prefsRaw), [prefsRaw]);
+  const { style, depth: storedDepth, depthChosen } = useMemo(() => parseTutorPrefs(prefsRaw), [prefsRaw]);
+  const [inferredDepth, setInferredDepth] = useState<ChapterAskDepth | null>(null);
+  const depth = depthChosen ? storedDepth : (inferredDepth ?? storedDepth);
   const [status, setStatus] = useState<ChapterQuestionStatus | null>(null);
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
@@ -67,7 +83,7 @@ export function useChapterAsk(chapterId: string, headings: { text: string }[], e
   const setDepth = useCallback(
     (nextDepth: ChapterAskDepth) => {
       const current = parseTutorPrefs(prefsRaw);
-      setPrefsRaw(JSON.stringify({ ...current, depth: nextDepth }));
+      setPrefsRaw(JSON.stringify({ ...current, depth: nextDepth, depthChosen: true }));
     },
     [prefsRaw, setPrefsRaw]
   );
@@ -181,6 +197,7 @@ export function useChapterAsk(chapterId: string, headings: { text: string }[], e
     setStyle,
     depth,
     setDepth,
+    seedDefaultDepth: setInferredDepth,
     lastAskStyle,
     question,
     setQuestion,
