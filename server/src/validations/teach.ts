@@ -127,6 +127,7 @@ export const chapterDraftBody = z.object({ source: z.string().max(2_000_000) });
 export const assignByEmailsBody = z.object({ emails: z.string().min(1).max(20_000) });
 
 export const reportsQuery = z.object({ chapterId: z.string().optional() });
+export const diagnosticsQuery = z.object({ classId: z.string().min(1).max(64).optional() });
 
 export const reviewQueueQuery = z.object({ courseId: z.string().optional(), learnerId: z.string().max(64).optional() });
 

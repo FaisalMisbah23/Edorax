@@ -58,6 +58,7 @@ import {
   renameModuleBody,
   removeChapterBody,
   reportsQuery,
+  diagnosticsQuery,
   requestWithdrawalBody,
   responseIdParams,
   reviewQueueQuery,
@@ -185,6 +186,7 @@ router.post("/enrollments/:enrollmentId/nudge", validateParams(enrollmentIdParam
 router.post("/enrollments/:enrollmentId/repair-progress", validateParams(enrollmentIdParams), teach.repairProgress);
 
 router.get("/courses/:courseSlug/reports", validate({ params: courseSlugParams, query: reportsQuery }), teach.getCourseReport);
+router.get("/courses/:courseSlug/diagnostics", validate({ params: courseSlugParams, query: diagnosticsQuery }), teach.getCourseDiagnostics);
 router.get("/courses/:courseSlug/reports/export", validateParams(courseSlugParams), teach.exportCourseReport);
 router.get("/courses/:courseSlug/activity", validateParams(courseSlugParams), teach.getCourseActivity);
 // What learners privately scored: the course, each chapter and the written reasons.
