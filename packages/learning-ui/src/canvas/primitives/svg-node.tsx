@@ -112,7 +112,7 @@ export function SvgNode({
   const cx = left + w / 2;
   const IconCmp = ICONS[kind];
   const pill = (text: string, tone: Tone | undefined, opacity: number) => {
-    const lines = wrapBalanced(text, subCharsAt(w));
+    const lines = wrapBalanced(text, subCharsAt(w), true);
     return (
       <g opacity={opacity}>
         <rect x={left + 7} y={top + 33} width={w - 14} height={20 + (lines.length - 1) * SUB_LINE_H} rx={10} className={tone ? TONES[tone].softFill : "fill-muted"} />

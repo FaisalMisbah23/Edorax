@@ -57,12 +57,45 @@ const LABEL_LEFT = 33;
 const SUB_INSET = 22;
 const STEP_W = 8;
 
-/** Breaks text into lines of at most `max` characters, on spaces. A longer single word keeps its own line. */
-export function wrapLines(text: string, max: number): string[] {
+/**
+ * Cuts a word that is longer than `max` (an ARN, a file path, a URL) into pieces of at most `max`
+ * characters, after ":", "/" or "-" where it can and mid-word where it must. Nothing is added to
+ * the text, so the pieces put back together are the word.
+ */
+export function splitLongWord(word: string, max: number): string[] {
+  if (max < 1 || word.length <= max) return [word];
+  const out: string[] = [];
+  let current = "";
+  for (let segment of word.split(/(?<=[:/-])/)) {
+    if (current && current.length + segment.length > max) {
+      out.push(current);
+      current = "";
+    }
+    while (segment.length > max) {
+      out.push(segment.slice(0, max));
+      segment = segment.slice(max);
+    }
+    current += segment;
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/**
+ * Breaks text into lines of at most `max` characters, on spaces. A single word longer than a line
+ * keeps its own line, or with `cutLongWords` is cut with splitLongWord, so an ARN in an actor's
+ * note stays inside its box. (Sequence headers squeeze a long word instead, so they leave it whole.)
+ */
+export function wrapLines(text: string, max: number, cutLongWords = false): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (!line) line = word;
+    if (cutLongWords && word.length > max && max >= 1) {
+      if (line) lines.push(line);
+      const pieces = splitLongWord(word, max);
+      line = pieces.pop() ?? "";
+      lines.push(...pieces);
+    } else if (!line) line = word;
     else if (line.length + 1 + word.length <= max) line += ` ${word}`;
     else {
       lines.push(line);
@@ -74,10 +107,10 @@ export function wrapLines(text: string, max: number): string[] {
 }
 
 /** The same number of lines as wrapLines, but evened out, so a wrap never leaves one short word alone on the last line. */
-export function wrapBalanced(text: string, max: number): string[] {
-  let best = wrapLines(text, max);
+export function wrapBalanced(text: string, max: number, cutLongWords = false): string[] {
+  let best = wrapLines(text, max, cutLongWords);
   for (let width = max - 1; width > 0; width--) {
-    const lines = wrapLines(text, width);
+    const lines = wrapLines(text, width, cutLongWords);
     if (lines.length !== best.length || lines.some((line) => line.length > width)) break;
     best = lines;
   }
@@ -100,7 +133,7 @@ export function nodeSize(label: string, subs: (string | undefined)[] = []): Node
   const longestWord = Math.max(0, ...notes.flatMap((s) => s.split(/\s+/).map((word) => word.length)));
   const wanted = Math.max(BOX_W, LABEL_LEFT + labelWidth(label) + 1, longestWord * SUB_CHAR_W + SUB_INSET);
   let w = Math.min(MAX_BOX_W, BOX_W + Math.ceil((wanted - BOX_W) / STEP_W) * STEP_W);
-  const lineCount = () => Math.max(1, ...notes.map((s) => wrapLines(s, subCharsAt(w)).length));
+  const lineCount = () => Math.max(1, ...notes.map((s) => wrapLines(s, subCharsAt(w), true).length));
   while (w < MAX_BOX_W && lineCount() > 2) w += STEP_W;
   return { w, h: BOX_H + (lineCount() - 1) * SUB_LINE_H };
 }
