@@ -10,6 +10,8 @@ import { OrganizationShell, type OrganizationSection } from "@/components/organi
 import { signOutAction } from "@/server/auth/actions";
 import { OrganizationInvites } from "@/components/organizations/organization-invites";
 import { OrganizationOverview } from "@/components/organizations/organization-overview";
+import { CompanyCompliancePanel } from "@/components/organizations/company-compliance-panel";
+import { CompanyAnalyticsPanel } from "@/components/organizations/company-analytics-panel";
 import { OrganizationPeople } from "@/components/organizations/organization-people";
 import { OrganizationSettings } from "@/components/organizations/organization-settings";
 import { OrganizationBilling } from "@/components/organizations/organization-billing";
@@ -34,12 +36,14 @@ export default async function OrganizationPage({ params, searchParams }: { param
 
   const panels: OrganizationSection[] = [
     { key: "overview", label: "Overview", node: <OrganizationOverview detail={detail} options={options} /> },
+    ...(isAdmin && detail.type === "COMPANY" ? [{ key: "analytics", label: "Analytics", node: <CompanyAnalyticsPanel detail={detail} /> }] : []),
     { key: "classes", label: "Classes", node: <OrganizationClasses detail={detail} options={options} /> },
     { key: "people", label: "People", node: <OrganizationPeople detail={detail} viewerId={user.id} /> },
     ...(isAdmin || detail.viewerRole === "MENTOR" ? [{ key: "courses", label: "Courses", node: <OrganizationCourses detail={detail} /> }] : []),
     ...(isAdmin
       ? [
           { key: "enrollments", label: "Enrollments", node: <OrganizationEnrollments detail={detail} /> },
+          ...(detail.type === "COMPANY" ? [{ key: "compliance", label: "Compliance", node: <CompanyCompliancePanel detail={detail} /> }] : []),
           ...(detail.type === "EDUCATION" ? [{ key: "campaigns", label: "Discounts", node: <OrganizationCampaigns detail={detail} /> }] : []),
           { key: "billing", label: "Billing", node: <OrganizationBilling detail={detail} courses={options} /> },
           { key: "reports", label: "Reports", node: <OrganizationReports detail={detail} /> },

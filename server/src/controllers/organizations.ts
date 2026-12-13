@@ -5,6 +5,7 @@ import { createBillingPortalSession, createOrganizationCoupon, organizationCoupo
 import { assignClassSeat, assignMemberSeat, organizationSeatInventory } from "../services/organizations/seats.js";
 import { createBulkInvites } from "../services/organizations/members.js";
 import { organizationReport, organizationReportCsv } from "../services/organizations/reports.js";
+import { loadCompanyOrgDashboard } from "../services/organizations/company-dashboard.js";
 import { listOrganizationEvents } from "../services/organizations/audit.js";
 import { createCourse } from "../services/teach/courses.js";
 import { rotateOrganizationCredential } from "../services/organizations/credentials.js";
@@ -121,6 +122,10 @@ export async function assignClassCourseSeat(req: Request, res: Response) {
 
 export async function report(req: Request, res: Response) {
   ok(res, await organizationReport(req.user!, param(req, "organizationId")));
+}
+
+export async function companyDashboard(req: Request, res: Response) {
+  ok(res, await loadCompanyOrgDashboard(req.user!, param(req, "organizationId")));
 }
 
 export async function reportCsv(req: Request, res: Response) {
