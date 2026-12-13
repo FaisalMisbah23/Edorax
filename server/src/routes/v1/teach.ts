@@ -90,6 +90,7 @@ const router = Router();
 router.use(authenticate, requireVerified, requireInstructor);
 
 router.get("/workspace", teach.getWorkspace);
+router.get("/dashboard", teach.getDashboard);
 router.get("/wallet", teach.getWallet);
 router.post("/wallet/withdraw", requireInstructorWithdrawals, validateBody(requestWithdrawalBody), teach.requestWithdrawal);
 router.get("/campaigns", teach.getCampaigns);

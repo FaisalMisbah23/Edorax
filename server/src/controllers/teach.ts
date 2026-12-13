@@ -3,6 +3,7 @@ import * as courseImport from "../services/teach/course-import.js";
 import type { Request, Response } from "express";
 import { created, noContent, ok } from "../utils/responses.js";
 import * as workspace from "../services/teach/workspace.js";
+import * as dashboard from "../services/teach/dashboard.js";
 import * as courses from "../services/teach/courses.js";
 import * as modules from "../services/teach/modules.js";
 import * as chapters from "../services/teach/chapters.js";
@@ -45,6 +46,11 @@ const param = (req: Request, name: string) => req.params[name] as string;
 // GET /api/v1/teach/workspace
 export async function getWorkspace(req: Request, res: Response) {
   ok(res, await workspace.loadTeachWorkspace(req.user!));
+}
+
+// GET /api/v1/teach/dashboard
+export async function getDashboard(req: Request, res: Response) {
+  ok(res, await dashboard.loadTeachDashboard(req.user!));
 }
 
 // GET /api/v1/teach/courses
