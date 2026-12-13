@@ -12,6 +12,7 @@ import { requireEducationOrganization, requireOrganizationAdmin } from "../servi
 import { listOrganizationEnrollments } from "../services/organizations/enrollments.js";
 import * as shares from "../services/organizations/shares.js";
 import { saveWeeklyReportSchedule } from "../services/organizations/scheduled-reports.js";
+import { loadEducatorOrgDashboard } from "../services/organizations/educator-dashboard.js";
 
 const param = (req: Request, name: string) => req.params[name] as string;
 
@@ -23,6 +24,11 @@ export async function listMine(req: Request, res: Response) {
 // GET /api/v1/organizations/:organizationId
 export async function show(req: Request, res: Response) {
   ok(res, await organizations.loadOrganization(req.user!, param(req, "organizationId")));
+}
+
+// GET /api/v1/organizations/:organizationId/educator-dashboard
+export async function educatorDashboard(req: Request, res: Response) {
+  ok(res, await loadEducatorOrgDashboard(req.user!, param(req, "organizationId")));
 }
 
 // PATCH /api/v1/organizations/:organizationId

@@ -45,6 +45,7 @@ router.use(authenticate, requireVerified);
 router.get("/teaching-access", organizations.teachingAccess);
 router.get("/", organizations.listMine);
 router.get("/:organizationId", validateParams(organizationIdParams), organizations.show);
+router.get("/:organizationId/educator-dashboard", validateParams(organizationIdParams), organizations.educatorDashboard);
 router.patch("/:organizationId", validate({ params: organizationIdParams, body: renameOrganizationBody }), organizations.rename);
 router.patch("/:organizationId/billing", validate({ params: organizationIdParams, body: organizationBillingProfileBody }), organizations.updateBillingProfile);
 router.patch("/:organizationId/email-domain", validate({ params: organizationIdParams, body: organizationDomainBody }), organizations.setEmailDomain);
