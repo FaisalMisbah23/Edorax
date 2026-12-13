@@ -6,6 +6,7 @@ import { assignClassSeat, assignMemberSeat, organizationSeatInventory } from "..
 import { createBulkInvites } from "../services/organizations/members.js";
 import { organizationReport, organizationReportCsv } from "../services/organizations/reports.js";
 import { listOrganizationEvents } from "../services/organizations/audit.js";
+import { loadOrganizationMentorMonitoring } from "../services/organizations/mentor-monitoring.js";
 import { createCourse } from "../services/teach/courses.js";
 import { rotateOrganizationCredential } from "../services/organizations/credentials.js";
 import { requireEducationOrganization, requireOrganizationAdmin } from "../services/organizations/members.js";
@@ -125,6 +126,10 @@ export async function report(req: Request, res: Response) {
 
 export async function reportCsv(req: Request, res: Response) {
   res.type("text/csv; charset=utf-8").attachment("organization-report.csv").send(await organizationReportCsv(req.user!, param(req, "organizationId")));
+}
+
+export async function monitoring(req: Request, res: Response) {
+  ok(res, await loadOrganizationMentorMonitoring(req.user!, param(req, "organizationId")));
 }
 
 export async function auditLog(req: Request, res: Response) {

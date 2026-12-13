@@ -19,6 +19,7 @@ import { OrganizationCampaigns } from "@/components/organizations/organization-c
 import { OrganizationEnrollments } from "@/components/organizations/organization-enrollments";
 import { OrganizationAuditLog } from "@/components/organizations/organization-audit-log";
 import { OrganizationClasses } from "@/components/organizations/organization-classes";
+import { OrganizationMonitoring } from "@/components/organizations/organization-monitoring";
 
 export const metadata: Metadata = { title: "Organisation" };
 
@@ -34,6 +35,7 @@ export default async function OrganizationPage({ params, searchParams }: { param
 
   const panels: OrganizationSection[] = [
     { key: "overview", label: "Overview", node: <OrganizationOverview detail={detail} options={options} /> },
+    ...(isAdmin || detail.viewerRole === "MENTOR" ? [{ key: "monitoring", label: "Monitoring", node: <OrganizationMonitoring detail={detail} /> }] : []),
     { key: "classes", label: "Classes", node: <OrganizationClasses detail={detail} options={options} /> },
     { key: "people", label: "People", node: <OrganizationPeople detail={detail} viewerId={user.id} /> },
     ...(isAdmin || detail.viewerRole === "MENTOR" ? [{ key: "courses", label: "Courses", node: <OrganizationCourses detail={detail} /> }] : []),
