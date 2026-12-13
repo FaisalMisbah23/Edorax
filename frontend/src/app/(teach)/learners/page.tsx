@@ -34,7 +34,12 @@ export default async function AllLearnersPage({ searchParams }: { searchParams: 
         </p>
       </div>
 
-      <CohortSummary summary={view.summary} learnerCount={view.learnerCount} />
+      <CohortSummary
+        summary={view.summary}
+        learnerCount={view.learnerCount}
+        facets={list?.facets}
+        attentionHref={list ? `/learners?${listSearch({ ...params, attention: "any", status: undefined, activity: undefined, page: 1 })}` : undefined}
+      />
 
       {view.summary.total === 0 && !view.courseId ? (
         <div className="flex flex-col items-center rounded-2xl border border-dashed bg-card/50 px-6 py-16 text-center">

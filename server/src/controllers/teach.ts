@@ -7,6 +7,7 @@ import * as courses from "../services/teach/courses.js";
 import * as modules from "../services/teach/modules.js";
 import * as chapters from "../services/teach/chapters.js";
 import * as mentees from "../services/teach/mentees.js";
+import * as learnerMonitor from "../services/teach/learner-monitor.js";
 import { parseMenteeListQuery, wantsMenteeList } from "../services/teach/mentee-list.js";
 import { sendLearnerMessages } from "../services/help/messages.js";
 import * as kudos from "../services/kudos/service.js";
@@ -225,6 +226,11 @@ export async function listAllMentees(req: Request, res: Response) {
   const learnerId = typeof req.query.learnerId === "string" && req.query.learnerId.trim() ? req.query.learnerId.trim().slice(0, 64) : null;
   const list = wantsMenteeList(req.query) ? parseMenteeListQuery(req.query) : undefined;
   ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId, list));
+}
+
+// GET /api/v1/teach/learners/:userId/monitor
+export async function getLearnerMonitor(req: Request, res: Response) {
+  ok(res, await learnerMonitor.loadLearnerMonitor(req.user!, param(req, "userId")));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/mentees
