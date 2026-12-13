@@ -83,13 +83,14 @@ export function splitLongWord(word: string, max: number): string[] {
 
 /**
  * Breaks text into lines of at most `max` characters, on spaces. A single word longer than a line
- * is cut with splitLongWord, so an ARN in an actor's note stays inside its box.
+ * keeps its own line, or with `cutLongWords` is cut with splitLongWord, so an ARN in an actor's
+ * note stays inside its box. (Sequence headers squeeze a long word instead, so they leave it whole.)
  */
-export function wrapLines(text: string, max: number): string[] {
+export function wrapLines(text: string, max: number, cutLongWords = false): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (word.length > max && max >= 1) {
+    if (cutLongWords && word.length > max && max >= 1) {
       if (line) lines.push(line);
       const pieces = splitLongWord(word, max);
       line = pieces.pop() ?? "";
@@ -106,10 +107,10 @@ export function wrapLines(text: string, max: number): string[] {
 }
 
 /** The same number of lines as wrapLines, but evened out, so a wrap never leaves one short word alone on the last line. */
-export function wrapBalanced(text: string, max: number): string[] {
-  let best = wrapLines(text, max);
+export function wrapBalanced(text: string, max: number, cutLongWords = false): string[] {
+  let best = wrapLines(text, max, cutLongWords);
   for (let width = max - 1; width > 0; width--) {
-    const lines = wrapLines(text, width);
+    const lines = wrapLines(text, width, cutLongWords);
     if (lines.length !== best.length || lines.some((line) => line.length > width)) break;
     best = lines;
   }
@@ -132,7 +133,7 @@ export function nodeSize(label: string, subs: (string | undefined)[] = []): Node
   const longestWord = Math.max(0, ...notes.flatMap((s) => s.split(/\s+/).map((word) => word.length)));
   const wanted = Math.max(BOX_W, LABEL_LEFT + labelWidth(label) + 1, longestWord * SUB_CHAR_W + SUB_INSET);
   let w = Math.min(MAX_BOX_W, BOX_W + Math.ceil((wanted - BOX_W) / STEP_W) * STEP_W);
-  const lineCount = () => Math.max(1, ...notes.map((s) => wrapLines(s, subCharsAt(w)).length));
+  const lineCount = () => Math.max(1, ...notes.map((s) => wrapLines(s, subCharsAt(w), true).length));
   while (w < MAX_BOX_W && lineCount() > 2) w += STEP_W;
   return { w, h: BOX_H + (lineCount() - 1) * SUB_LINE_H };
 }
