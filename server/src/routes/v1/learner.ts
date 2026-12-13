@@ -30,6 +30,7 @@ router.use(authenticate, requireVerified);
 
 router.get("/workspace", learner.workspace);
 router.get("/dashboard", learner.dashboard);
+router.get("/org-training", learner.orgTraining);
 router.get("/habit", learner.habit);
 router.get("/progress", learner.progress);
 router.put("/weekly-goal", validateBody(weeklyGoalBody), learner.putWeeklyGoal);
