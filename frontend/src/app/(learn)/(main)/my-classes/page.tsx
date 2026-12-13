@@ -57,17 +57,32 @@ export default async function MyClassesPage() {
       ) : null}
 
       {totalItems > 0 ? (
-        <div className="mt-8 space-y-6">
+        <div className="mt-8 space-y-8">
           {classes.length > 0 ? (
-            <ul className="space-y-5">
-              {classes.map((item) => (
-                <MyClassCard key={item.id} item={item} />
-              ))}
-            </ul>
+            <section aria-label={allCompany ? "Assigned cohorts" : "Classes"} className="space-y-4">
+              {directOrgCourses.length > 0 ? (
+                <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  {allCompany ? "Training cohorts" : "Classes"}
+                </h2>
+              ) : null}
+              <ul className="space-y-5">
+                {classes.map((item) => (
+                  <MyClassCard key={item.id} item={item} />
+                ))}
+              </ul>
+            </section>
           ) : null}
 
           {directOrgCourses.length > 0 ? (
-            <section aria-label="Direct organization assignments" className="space-y-4">
+            <section
+              aria-label="Direct organization assignments"
+              className={cn("space-y-4", classes.length > 0 && "border-t border-border pt-8")}
+            >
+              {classes.length > 0 ? (
+                <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  {allCompany ? "Direct training" : "Organization assignments"}
+                </h2>
+              ) : null}
               {directOrgCourses.map((org) => {
                 const isCompany = org.type === "COMPANY";
                 return (
@@ -92,14 +107,7 @@ export default async function MyClassesPage() {
                               <h3 className="min-w-0 text-base font-semibold text-foreground">
                                 {course.title}
                               </h3>
-                              <span
-                                className={cn(
-                                  "text-xs font-medium",
-                                  course.completed
-                                    ? "text-emerald-700 dark:text-emerald-400"
-                                    : "text-muted-foreground"
-                                )}
-                              >
+                              <span className="text-xs font-medium text-muted-foreground">
                                 {course.completed
                                   ? "Completed"
                                   : percent > 0
@@ -118,10 +126,7 @@ export default async function MyClassesPage() {
                                 aria-valuemax={100}
                               >
                                 <div
-                                  className={cn(
-                                    "h-full rounded-full transition-[width] duration-200",
-                                    course.completed ? "bg-emerald-600" : "bg-[#2434E0]"
-                                  )}
+                                  className="h-full rounded-full bg-primary transition-[width] duration-200"
                                   style={{ width: `${percent}%` }}
                                 />
                               </div>
@@ -137,7 +142,7 @@ export default async function MyClassesPage() {
                                   "inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium transition-colors",
                                   course.completed
                                     ? "border border-border bg-background text-foreground hover:bg-muted"
-                                    : "border border-[#2434E0] bg-[#2434E0] text-white hover:bg-[#2434E0]/90"
+                                    : "border border-primary bg-primary text-primary-foreground hover:bg-primary/90"
                                 )}
                               >
                                 {course.completed
@@ -168,7 +173,7 @@ export default async function MyClassesPage() {
           </p>
           <Link
             href="/my-courses"
-            className="mt-6 inline-flex h-9 items-center justify-center rounded-md border border-[#2434E0] bg-[#2434E0] px-4 text-sm font-medium text-white transition-colors hover:bg-[#2434E0]/90"
+            className="mt-6 inline-flex h-9 items-center justify-center rounded-md border border-primary bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Go to my learning
           </Link>

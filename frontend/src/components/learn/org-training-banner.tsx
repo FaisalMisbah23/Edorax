@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Building2, CalendarClock, GraduationCap } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { LocalDate } from "@/components/classes/local-date";
 import { cn } from "@/lib/utils";
 import type { LearnerOrganizationTraining, LearnerOrgTrainingView } from "@/shared/api/learner-org-training";
@@ -15,34 +15,34 @@ function uniqueAssignedCourseCount(org: LearnerOrganizationTraining): number {
 
 function getOrgStatus(org: LearnerOrganizationTraining): {
   label: string;
-  textClass: string;
-  dotClass: string;
+  overdue: boolean;
+  showDot: boolean;
 } {
   if (org.overdueCount > 0) {
     return {
       label: `${org.overdueCount} overdue`,
-      textClass: "text-destructive",
-      dotClass: "bg-destructive",
+      overdue: true,
+      showDot: false,
     };
   }
   if (org.dueSoonCount > 0) {
     return {
       label: `${org.dueSoonCount} due soon`,
-      textClass: "text-amber-700 dark:text-amber-400",
-      dotClass: "bg-amber-500",
+      overdue: false,
+      showDot: true,
     };
   }
   if (org.completionPercent >= 100) {
     return {
       label: "Complete",
-      textClass: "text-emerald-700 dark:text-emerald-400",
-      dotClass: "bg-emerald-600",
+      overdue: false,
+      showDot: false,
     };
   }
   return {
     label: "On track",
-    textClass: "text-emerald-700 dark:text-emerald-400",
-    dotClass: "bg-emerald-600",
+    overdue: false,
+    showDot: true,
   };
 }
 
@@ -59,25 +59,21 @@ export function OrgTrainingBanner({
   if (activeOrgs.length === 0) return null;
 
   return (
-    <section aria-label="Organization training and classes" className="space-y-3">
+    <section
+      aria-label="Organization training and classes"
+      className="divide-y divide-border border border-border bg-card"
+    >
       {activeOrgs.map((org) => {
         const isCompany = org.type === "COMPANY";
-        const Icon = isCompany ? Building2 : GraduationCap;
         const courseCount = uniqueAssignedCourseCount(org);
         const status = getOrgStatus(org);
         const percent = Math.max(0, Math.min(100, org.completionPercent));
 
         return (
-          <div
-            key={org.id}
-            className="border border-border bg-card p-4 sm:p-5"
-          >
+          <div key={org.id} className="p-4 sm:p-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1 space-y-2.5">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <span className="inline-flex size-7 shrink-0 items-center justify-center border border-[#2434E0]/25 bg-[#2434E0]/10 text-[#2434E0]">
-                    <Icon className="size-4" aria-hidden />
-                  </span>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <h2 className="text-base font-semibold tracking-tight text-foreground">
                     {org.name}
                   </h2>
@@ -87,8 +83,15 @@ export function OrgTrainingBanner({
                   <span className="text-muted-foreground/40" aria-hidden>
                     ·
                   </span>
-                  <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", status.textClass)}>
-                    <span className={cn("size-1.5 rounded-full", status.dotClass)} aria-hidden />
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 text-xs font-medium",
+                      status.overdue ? "text-destructive" : "text-muted-foreground"
+                    )}
+                  >
+                    {status.showDot ? (
+                      <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+                    ) : null}
                     {status.label}
                   </span>
                 </div>
@@ -103,10 +106,7 @@ export function OrgTrainingBanner({
                     aria-valuemax={100}
                   >
                     <div
-                      className={cn(
-                        "h-full rounded-full transition-[width] duration-200",
-                        percent >= 100 ? "bg-emerald-600" : "bg-[#2434E0]"
-                      )}
+                      className="h-full rounded-full bg-primary transition-[width] duration-200"
                       style={{ width: `${percent}%` }}
                     />
                   </div>
@@ -115,36 +115,35 @@ export function OrgTrainingBanner({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <span>
                     {courseCount} {courseCount === 1 ? "course" : "courses"} assigned
                   </span>
                   {org.nextDueAt ? (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1",
-                        org.overdueCount === 0 && org.dueSoonCount > 0 && "font-medium text-amber-700 dark:text-amber-400"
-                      )}
-                    >
-                      <CalendarClock className="size-3.5 shrink-0 text-[#2434E0]" aria-hidden />
-                      Next due{org.nextDueTitle ? ` (${org.nextDueTitle})` : ""}:{" "}
-                      <LocalDate iso={org.nextDueAt} />
-                    </span>
+                    <>
+                      <span className="text-muted-foreground/40" aria-hidden>
+                        ·
+                      </span>
+                      <span>
+                        Next due{org.nextDueTitle ? ` (${org.nextDueTitle})` : ""}:{" "}
+                        <LocalDate iso={org.nextDueAt} />
+                      </span>
+                    </>
                   ) : null}
                 </div>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-3">
                 <Link
                   href="/my-classes"
-                  className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                  className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
                 >
                   {isCompany ? "View training" : "View classes"}
                 </Link>
                 {org.resumeHref ? (
                   <Link
                     href={org.resumeHref}
-                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-[#2434E0] bg-[#2434E0] px-3 text-xs font-medium text-white transition-colors hover:bg-[#2434E0]/90"
+                    className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-primary bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                   >
                     {isCompany ? "Resume training" : "Resume"}
                     <ArrowRight className="size-3.5" aria-hidden />

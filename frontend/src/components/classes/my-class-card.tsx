@@ -14,10 +14,8 @@ const DUE_SOON_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 function courseStatusClass(state: MyClassCourse["state"]): string {
   switch (state) {
-    case "completed":
-      return "text-emerald-700 dark:text-emerald-400";
     case "payment-required":
-      return "text-destructive";
+      return "text-foreground";
     default:
       return "text-muted-foreground";
   }
@@ -64,10 +62,7 @@ function CourseRow({
             aria-valuemax={100}
           >
             <div
-              className={cn(
-                "h-full rounded-full transition-[width] duration-200",
-                course.state === "completed" ? "bg-emerald-600" : "bg-[#2434E0]"
-              )}
+              className="h-full rounded-full bg-primary transition-[width] duration-200"
               style={{ width: `${percent}%` }}
             />
           </div>
@@ -92,12 +87,12 @@ function CourseRow({
             return (
               <li key={due.moduleId} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {due.done ? (
-                  <Check className="size-4 shrink-0 text-emerald-600" aria-label="Done" />
+                  <Check className="size-3.5 shrink-0 text-muted-foreground" aria-label="Done" />
                 ) : (
                   <span
                     className={cn(
                       "mx-1 size-1.5 shrink-0 rounded-full",
-                      overdue ? "bg-destructive" : dueSoon ? "bg-amber-500" : "bg-muted-foreground/40"
+                      dueSoon ? "bg-primary" : "bg-muted-foreground/40"
                     )}
                     aria-hidden
                   />
@@ -106,13 +101,13 @@ function CourseRow({
                   {due.title}
                 </span>
                 {due.done ? (
-                  <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Done</span>
+                  <span className="text-xs text-muted-foreground">Done</span>
                 ) : overdue ? (
                   <span className="text-xs font-medium text-destructive">
                     Overdue · due <LocalDate iso={due.dueAt} withTime />
                   </span>
                 ) : dueSoon ? (
-                  <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                  <span className="text-xs font-medium text-foreground">
                     Due soon · <LocalDate iso={due.dueAt} withTime />
                   </span>
                 ) : (
@@ -132,7 +127,7 @@ function CourseRow({
           className={cn(
             "inline-flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium transition-colors",
             enrolled && course.state !== "completed"
-              ? "border border-[#2434E0] bg-[#2434E0] text-white hover:bg-[#2434E0]/90"
+              ? "border border-primary bg-primary text-primary-foreground hover:bg-primary/90"
               : "border border-border bg-background text-foreground hover:bg-muted"
           )}
         >
@@ -172,26 +167,26 @@ export function MyClassCard({ item }: { item: MyClass }) {
     overdueCount > 0
       ? {
           label: `${overdueCount} overdue`,
-          textClass: "text-destructive",
-          dotClass: "bg-destructive",
+          overdue: true,
+          showDot: false,
         }
       : dueSoonCount > 0
         ? {
             label: `${dueSoonCount} due soon`,
-            textClass: "text-amber-700 dark:text-amber-400",
-            dotClass: "bg-amber-500",
+            overdue: false,
+            showDot: true,
           }
         : allCompleted
           ? {
               label: "Completed",
-              textClass: "text-emerald-700 dark:text-emerald-400",
-              dotClass: "bg-emerald-600",
+              overdue: false,
+              showDot: false,
             }
           : hasDueDates || hasEnrolled
             ? {
                 label: "On track",
-                textClass: "text-emerald-700 dark:text-emerald-400",
-                dotClass: "bg-emerald-600",
+                overdue: false,
+                showDot: true,
               }
             : null;
 
@@ -231,8 +226,15 @@ export function MyClassCard({ item }: { item: MyClass }) {
         </div>
 
         {cardStatus ? (
-          <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", cardStatus.textClass)}>
-            <span className={cn("size-1.5 rounded-full", cardStatus.dotClass)} aria-hidden />
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 text-xs font-medium",
+              cardStatus.overdue ? "text-destructive" : "text-muted-foreground"
+            )}
+          >
+            {cardStatus.showDot ? (
+              <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+            ) : null}
             {cardStatus.label}
           </span>
         ) : null}
@@ -250,45 +252,47 @@ export function MyClassCard({ item }: { item: MyClass }) {
         </p>
       ) : null}
 
-      {confirming ? (
-        <div
-          role="alertdialog"
-          aria-label={`Leave ${item.name}`}
-          className="flex flex-col gap-3 border border-destructive/40 bg-destructive/5 p-3 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <p className="text-sm">
-            {isCompany
-              ? `Leave ${item.name}? Your organization admin will no longer see you in this training. Your course progress stays.`
-              : `Leave ${item.name}? Your teacher will no longer see you in this class. Your course progress stays.`}
-          </p>
-          <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void leave()}
-              className="inline-flex h-8 items-center justify-center rounded-md border border-destructive bg-transparent px-3 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
-            >
-              {busy ? "Leaving..." : "Yes, leave"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirming(false)}
-              className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-            >
-              Stay
-            </button>
+      <div className="border-t border-border pt-4">
+        {confirming ? (
+          <div
+            role="alertdialog"
+            aria-label={`Leave ${item.name}`}
+            className="flex flex-col gap-3 border border-border bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="text-sm text-foreground">
+              {isCompany
+                ? `Leave ${item.name}? Your organization admin will no longer see you in this training. Your course progress stays.`
+                : `Leave ${item.name}? Your teacher will no longer see you in this class. Your course progress stays.`}
+            </p>
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void leave()}
+                className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+              >
+                {busy ? "Leaving..." : "Yes, leave"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirming(false)}
+                className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+              >
+                Stay
+              </button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          {isCompany ? "Leave training" : "Leave class"}
-        </button>
-      )}
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
+          >
+            {isCompany ? "Leave training" : "Leave class"}
+          </button>
+        )}
+      </div>
     </li>
   );
 }
