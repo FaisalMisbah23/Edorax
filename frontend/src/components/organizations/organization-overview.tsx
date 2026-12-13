@@ -3,6 +3,7 @@ import { ArrowRight, BookOpen, Check, GraduationCap, Users } from "lucide-react"
 import type { OrganizationDetail } from "@/shared/api/organizations";
 import { countLabel } from "@/lib/organizations";
 import { EducatorOverviewDashboard } from "@/components/organizations/educator-overview-dashboard";
+import { CompanyOverviewDashboard } from "@/components/organizations/company-overview-dashboard";
 
 export function OrganizationOverview({ detail }: { detail: OrganizationDetail; options?: unknown[] }) {
   const { stats } = detail;
@@ -23,7 +24,12 @@ export function OrganizationOverview({ detail }: { detail: OrganizationDetail; o
       <EducatorOverviewDashboard detail={detail} />
     </section>;
   }
-
+  if (company && detail.viewerRole === "ADMIN") {
+    return <section aria-label="Overview" className="space-y-6">
+      {setupChecklist}
+      <CompanyOverviewDashboard detail={detail} />
+    </section>;
+  }
   const numbers = [
     { label: "Members", value: detail.members.length },
     { label: company ? "Teams" : "Active classes", value: stats.classes },

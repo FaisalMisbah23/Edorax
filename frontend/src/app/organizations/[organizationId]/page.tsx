@@ -12,6 +12,8 @@ import { OrganizationInvites } from "@/components/organizations/organization-inv
 import { OrganizationOverview } from "@/components/organizations/organization-overview";
 import { EducatorInstructorsPanel } from "@/components/organizations/educator-instructors-panel";
 import { EducatorAnalyticsPanel } from "@/components/organizations/educator-analytics-panel";
+import { CompanyCompliancePanel } from "@/components/organizations/company-compliance-panel";
+import { CompanyAnalyticsPanel } from "@/components/organizations/company-analytics-panel";
 import { OrganizationPeople } from "@/components/organizations/organization-people";
 import { OrganizationSettings } from "@/components/organizations/organization-settings";
 import { OrganizationBilling } from "@/components/organizations/organization-billing";
@@ -37,6 +39,7 @@ export default async function OrganizationPage({ params, searchParams }: { param
   const panels: OrganizationSection[] = [
     { key: "overview", label: "Overview", node: <OrganizationOverview detail={detail} options={options} /> },
     ...(isAdmin && detail.type === "EDUCATION" ? [{ key: "analytics", label: "Analytics", node: <EducatorAnalyticsPanel detail={detail} /> }] : []),
+    ...(isAdmin && detail.type === "COMPANY" ? [{ key: "analytics", label: "Analytics", node: <CompanyAnalyticsPanel detail={detail} /> }] : []),
     { key: "classes", label: "Classes", node: <OrganizationClasses detail={detail} options={options} /> },
     { key: "people", label: "People", node: <OrganizationPeople detail={detail} viewerId={user.id} /> },
     ...(isAdmin || detail.viewerRole === "MENTOR" ? [{ key: "courses", label: "Courses", node: <OrganizationCourses detail={detail} /> }] : []),
@@ -44,6 +47,7 @@ export default async function OrganizationPage({ params, searchParams }: { param
       ? [
           { key: "enrollments", label: "Enrollments", node: <OrganizationEnrollments detail={detail} /> },
           ...(detail.type === "EDUCATION" ? [{ key: "instructors", label: "Instructors", node: <EducatorInstructorsPanel detail={detail} /> }] : []),
+          ...(detail.type === "COMPANY" ? [{ key: "compliance", label: "Compliance", node: <CompanyCompliancePanel detail={detail} /> }] : []),
           ...(detail.type === "EDUCATION" ? [{ key: "campaigns", label: "Discounts", node: <OrganizationCampaigns detail={detail} /> }] : []),
           { key: "billing", label: "Billing", node: <OrganizationBilling detail={detail} courses={options} /> },
           { key: "reports", label: "Reports", node: <OrganizationReports detail={detail} /> },

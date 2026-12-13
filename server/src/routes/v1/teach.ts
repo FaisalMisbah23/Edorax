@@ -44,6 +44,7 @@ import {
   createModuleBody,
   deleteCourseBody,
   enrollmentIdParams,
+  learnerUserIdParams,
   helpInboxQuery,
   nudgeManyBody,
   sendLearnerMessagesBody,
@@ -61,6 +62,7 @@ import {
   renameModuleBody,
   removeChapterBody,
   reportsQuery,
+  diagnosticsQuery,
   requestWithdrawalBody,
   responseIdParams,
   reviewQueueQuery,
@@ -90,6 +92,7 @@ const router = Router();
 router.use(authenticate, requireVerified, requireInstructor);
 
 router.get("/workspace", teach.getWorkspace);
+router.get("/dashboard", teach.getDashboard);
 router.get("/wallet", teach.getWallet);
 router.post("/wallet/withdraw", requireInstructorWithdrawals, validateBody(requestWithdrawalBody), teach.requestWithdrawal);
 router.get("/campaigns", teach.getCampaigns);
@@ -180,6 +183,7 @@ router.post("/chapters/:chapterId/publish", validateParams(chapterIdParams), tea
 router.delete("/chapters/:chapterId", validate({ params: chapterIdParams, body: removeChapterBody }), teach.removeChapter);
 
 router.get("/mentees", teach.listAllMentees);
+router.get("/learners/:userId/monitor", validateParams(learnerUserIdParams), teach.getLearnerMonitor);
 router.get("/courses/:courseSlug/mentees", validateParams(courseSlugParams), teach.listMentees);
 router.get("/courses/:courseSlug/mentees/:enrollmentId", validateParams(menteeParams), teach.getMenteeEvaluation);
 router.get("/courses/:courseSlug/mentees/:enrollmentId/integrity", validateParams(menteeParams), integrity.menteeIntegrity);
@@ -196,6 +200,7 @@ router.post("/enrollments/:enrollmentId/nudge", validateParams(enrollmentIdParam
 router.post("/enrollments/:enrollmentId/repair-progress", validateParams(enrollmentIdParams), teach.repairProgress);
 
 router.get("/courses/:courseSlug/reports", validate({ params: courseSlugParams, query: reportsQuery }), teach.getCourseReport);
+router.get("/courses/:courseSlug/diagnostics", validate({ params: courseSlugParams, query: diagnosticsQuery }), teach.getCourseDiagnostics);
 router.get("/courses/:courseSlug/reports/export", validateParams(courseSlugParams), teach.exportCourseReport);
 router.get("/courses/:courseSlug/activity", validateParams(courseSlugParams), teach.getCourseActivity);
 // What learners privately scored: the course, each chapter and the written reasons.
