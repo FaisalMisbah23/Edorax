@@ -4,7 +4,8 @@ import { created, noContent, ok } from "../utils/responses.js";
 import { createBillingPortalSession, createOrganizationCoupon, organizationCoupons, startCreditPurchase, startSeatPurchase } from "../services/organizations/billing.js";
 import { assignClassSeat, assignMemberSeat, organizationSeatInventory } from "../services/organizations/seats.js";
 import { createBulkInvites } from "../services/organizations/members.js";
-import { organizationReport, organizationReportCsv } from "../services/organizations/reports.js";
+import { organizationReport, organizationReportCsv, type OrganizationReportFilters } from "../services/organizations/reports.js";
+import { loadCompanyOrgDashboard } from "../services/organizations/company-dashboard.js";
 import { listOrganizationEvents } from "../services/organizations/audit.js";
 import { loadOrganizationMentorMonitoring } from "../services/organizations/mentor-monitoring.js";
 import { createCourse } from "../services/teach/courses.js";
@@ -13,6 +14,7 @@ import { requireEducationOrganization, requireOrganizationAdmin } from "../servi
 import { listOrganizationEnrollments } from "../services/organizations/enrollments.js";
 import * as shares from "../services/organizations/shares.js";
 import { saveWeeklyReportSchedule } from "../services/organizations/scheduled-reports.js";
+import { loadEducatorOrgDashboard } from "../services/organizations/educator-dashboard.js";
 
 const param = (req: Request, name: string) => req.params[name] as string;
 
@@ -24,6 +26,11 @@ export async function listMine(req: Request, res: Response) {
 // GET /api/v1/organizations/:organizationId
 export async function show(req: Request, res: Response) {
   ok(res, await organizations.loadOrganization(req.user!, param(req, "organizationId")));
+}
+
+// GET /api/v1/organizations/:organizationId/educator-dashboard
+export async function educatorDashboard(req: Request, res: Response) {
+  ok(res, await loadEducatorOrgDashboard(req.user!, param(req, "organizationId")));
 }
 
 // PATCH /api/v1/organizations/:organizationId
@@ -121,11 +128,15 @@ export async function assignClassCourseSeat(req: Request, res: Response) {
 }
 
 export async function report(req: Request, res: Response) {
-  ok(res, await organizationReport(req.user!, param(req, "organizationId")));
+  ok(res, await organizationReport(req.user!, param(req, "organizationId"), req.query as OrganizationReportFilters));
+}
+
+export async function companyDashboard(req: Request, res: Response) {
+  ok(res, await loadCompanyOrgDashboard(req.user!, param(req, "organizationId")));
 }
 
 export async function reportCsv(req: Request, res: Response) {
-  res.type("text/csv; charset=utf-8").attachment("organization-report.csv").send(await organizationReportCsv(req.user!, param(req, "organizationId")));
+  res.type("text/csv; charset=utf-8").attachment("organization-report.csv").send(await organizationReportCsv(req.user!, param(req, "organizationId"), req.query as OrganizationReportFilters));
 }
 
 export async function monitoring(req: Request, res: Response) {

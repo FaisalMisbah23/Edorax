@@ -23,6 +23,7 @@ import {
   createOrganizationCourseBody,
   organizationCourseAccessBody,
   organizationCourseParams,
+  organizationReportQuery,
   organizationReportScheduleBody,
   renameOrganizationBody,
   organizationShareParams,
@@ -45,6 +46,7 @@ router.use(authenticate, requireVerified);
 router.get("/teaching-access", organizations.teachingAccess);
 router.get("/", organizations.listMine);
 router.get("/:organizationId", validateParams(organizationIdParams), organizations.show);
+router.get("/:organizationId/educator-dashboard", validateParams(organizationIdParams), organizations.educatorDashboard);
 router.patch("/:organizationId", validate({ params: organizationIdParams, body: renameOrganizationBody }), organizations.rename);
 router.patch("/:organizationId/billing", validate({ params: organizationIdParams, body: organizationBillingProfileBody }), organizations.updateBillingProfile);
 router.patch("/:organizationId/email-domain", validate({ params: organizationIdParams, body: organizationDomainBody }), organizations.setEmailDomain);
@@ -55,9 +57,10 @@ router.get("/:organizationId/seats", validateParams(organizationIdParams), organ
 router.post("/:organizationId/credentials/rotate", validateParams(organizationIdParams), organizations.rotateCredential);
 router.post("/:organizationId/seats/members", validate({ params: organizationIdParams, body: organizationMemberSeatBody }), organizations.assignMemberCourseSeat);
 router.post("/:organizationId/seats/classes", validate({ params: organizationIdParams, body: organizationClassSeatBody }), organizations.assignClassCourseSeat);
-router.get("/:organizationId/reports.csv", validateParams(organizationIdParams), organizations.reportCsv);
-router.get("/:organizationId/reports", validateParams(organizationIdParams), organizations.report);
+router.get("/:organizationId/reports.csv", validate({ params: organizationIdParams, query: organizationReportQuery }), organizations.reportCsv);
+router.get("/:organizationId/reports", validate({ params: organizationIdParams, query: organizationReportQuery }), organizations.report);
 router.get("/:organizationId/monitoring", validateParams(organizationIdParams), organizations.monitoring);
+router.get("/:organizationId/company-dashboard", validateParams(organizationIdParams), organizations.companyDashboard);
 router.get("/:organizationId/audit-log", validateParams(organizationIdParams), organizations.auditLog);
 router.post("/:organizationId/reports/schedule", validate({ params: organizationIdParams, body: organizationReportScheduleBody }), organizations.scheduleReport);
 router.get("/:organizationId/coupons", validateParams(organizationIdParams), organizations.listCoupons);

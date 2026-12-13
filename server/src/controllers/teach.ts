@@ -3,16 +3,19 @@ import * as courseImport from "../services/teach/course-import.js";
 import type { Request, Response } from "express";
 import { created, noContent, ok } from "../utils/responses.js";
 import * as workspace from "../services/teach/workspace.js";
+import * as dashboard from "../services/teach/dashboard.js";
 import * as courses from "../services/teach/courses.js";
 import * as modules from "../services/teach/modules.js";
 import * as chapters from "../services/teach/chapters.js";
 import * as mentees from "../services/teach/mentees.js";
+import * as learnerMonitor from "../services/teach/learner-monitor.js";
 import { parseMenteeListQuery, wantsMenteeList } from "../services/teach/mentee-list.js";
 import { sendLearnerMessages } from "../services/help/messages.js";
 import * as kudos from "../services/kudos/service.js";
 import * as invites from "../services/teach/invites.js";
 import * as enrollments from "../services/teach/enrollments.js";
 import * as reports from "../services/teach/reports.js";
+import * as diagnostics from "../services/teach/diagnostics.js";
 import * as reviews from "../services/teach/reviews.js";
 import * as helpInbox from "../services/teach/help-inbox.js";
 import * as feedback from "../services/teach/feedback.js";
@@ -45,6 +48,11 @@ const param = (req: Request, name: string) => req.params[name] as string;
 // GET /api/v1/teach/workspace
 export async function getWorkspace(req: Request, res: Response) {
   ok(res, await workspace.loadTeachWorkspace(req.user!));
+}
+
+// GET /api/v1/teach/dashboard
+export async function getDashboard(req: Request, res: Response) {
+  ok(res, await dashboard.loadTeachDashboard(req.user!));
 }
 
 // GET /api/v1/teach/courses
@@ -227,6 +235,11 @@ export async function listAllMentees(req: Request, res: Response) {
   ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId, list));
 }
 
+// GET /api/v1/teach/learners/:userId/monitor
+export async function getLearnerMonitor(req: Request, res: Response) {
+  ok(res, await learnerMonitor.loadLearnerMonitor(req.user!, param(req, "userId")));
+}
+
 // GET /api/v1/teach/courses/:courseSlug/mentees
 export async function listMentees(req: Request, res: Response) {
   const list = wantsMenteeList(req.query) ? parseMenteeListQuery(req.query) : undefined;
@@ -273,6 +286,12 @@ export async function repairProgress(req: Request, res: Response) {
 export async function getCourseReport(req: Request, res: Response) {
   const { chapterId } = req.query as { chapterId?: string };
   ok(res, await reports.loadCourseReport(req.user!, param(req, "courseSlug"), chapterId));
+}
+
+// GET /api/v1/teach/courses/:courseSlug/diagnostics?classId=
+export async function getCourseDiagnostics(req: Request, res: Response) {
+  const { classId } = req.query as { classId?: string };
+  ok(res, await diagnostics.loadCourseDiagnostics(req.user!, param(req, "courseSlug"), classId));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/reports/export — CSV download, not the JSON envelope
