@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, Check, GraduationCap, Users } from "lucide-react";
 import type { OrganizationDetail } from "@/shared/api/organizations";
 import { countLabel } from "@/lib/organizations";
+import { EducatorOverviewDashboard } from "@/components/organizations/educator-overview-dashboard";
 import { CompanyOverviewDashboard } from "@/components/organizations/company-overview-dashboard";
 
 export function OrganizationOverview({ detail }: { detail: OrganizationDetail; options?: unknown[] }) {
@@ -16,6 +17,13 @@ export function OrganizationOverview({ detail }: { detail: OrganizationDetail; o
     { label: `Create your first ${groupName}`, description: company ? "Group employees and assign their training." : "Group learners and choose their courses.", complete: activeClasses.length > 0, href: "classes", icon: GraduationCap },
   ];
   const setupChecklist = detail.viewerRole === "ADMIN" && steps.some((step) => !step.complete) ? <section className="rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgb(10_15_44/4%)] p-5 sm:p-6"><div><h2 className="text-2xl font-semibold tracking-tight text-foreground">Get your organization started</h2><p className="mt-1 text-sm text-muted-foreground">A short setup checklist to get your team learning.</p></div><ol className="mt-4 grid gap-3 lg:grid-cols-3">{steps.map((step) => { const Icon = step.icon; return <li key={step.label}><Link href={`/organizations/${encodeURIComponent(detail.id)}?tab=${step.href}`} className="flex h-full items-start gap-3 rounded-xl border border-border p-4 transition-colors hover:bg-muted/40"><span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-muted">{step.complete ? <Check className="size-4 text-emerald-600" aria-hidden /> : <Icon className="size-4 text-muted-foreground" aria-hidden />}</span><span><span className="block text-sm font-semibold">{step.label}</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">{step.complete ? "Done" : step.description}</span></span><ArrowRight className="ml-auto mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden /></Link></li>; })}</ol></section> : null;
+
+  if (detail.type === "EDUCATION" && detail.viewerRole === "ADMIN") {
+    return <section aria-label="Overview" className="space-y-6">
+      {setupChecklist}
+      <EducatorOverviewDashboard detail={detail} />
+    </section>;
+  }
   if (company && detail.viewerRole === "ADMIN") {
     return <section aria-label="Overview" className="space-y-6">
       {setupChecklist}
