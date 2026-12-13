@@ -38,6 +38,23 @@ export async function loadBrowserShellLab(slug: string): Promise<{ lab: BrowserL
   }
 }
 
+/**
+ * A lab that runs on the lab machines, as the lab page shows it (no check scripts or solutions: the
+ * server runs the checks), and the steps this learner has passed. Null when the visitor is not
+ * signed in, has no verified email, or the lab does not run there.
+ */
+export async function loadHostedShellLab(slug: string): Promise<{ lab: BrowserLab; done: string[] } | null> {
+  try {
+    const [{ lab }, { progress }] = await Promise.all([
+      serverApiFetch<{ lab: BrowserLab }>(`/api/v1/shell-labs/hosted/labs/${encodeURIComponent(slug)}`),
+      serverApiFetch<{ progress: Record<string, string[]> }>("/api/v1/shell-labs/progress"),
+    ]);
+    return { lab, done: progress[slug] ?? [] };
+  } catch {
+    return null;
+  }
+}
+
 /** The steps the signed-in learner has passed, per lab. Empty for a visitor or when the API cannot be reached. */
 export async function loadShellLabProgress(): Promise<Record<string, string[]>> {
   try {

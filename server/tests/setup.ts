@@ -13,6 +13,9 @@ process.env.OPENROUTER_API_KEY = "";
 process.env.GEMINI_API_KEY = "";
 process.env.VOICE_TTS_PROVIDER = "none";
 process.env.JOBS_ENABLED = "false";
+// Hosted shell labs are off; their tests point the parsed env at a fake Labs API.
+process.env.CC_LABS_URL = "";
+process.env.CC_LABS_KEY = "";
 // A fixed test-only key so learner AI keys can be stored; tests that need the
 // "not set up" path clear it on the parsed env.
 process.env.AI_KEY_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
