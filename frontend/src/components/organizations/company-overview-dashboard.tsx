@@ -2,27 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  AlertCircle,
-  Award,
-  CheckCircle2,
-  Clock3,
-  Gauge,
-  Radio,
-  Ticket,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { countLabel, organizationClassHref } from "@/lib/organizations";
+import { Dot } from "@/components/brand/dot";
 import type { OrganizationDetail } from "@/shared/api/organizations";
 import type { CompanyOrgDashboardView } from "@/shared/api/org-company-dashboard";
 
 function formatShortDate(iso: string | null): string {
-  if (!iso) return "None";
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  if (!iso) return "No upcoming deadline";
+  return `Due ${new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }
 
 function formatHours(hours: number): string {
@@ -66,18 +55,12 @@ export function CompanyOverviewDashboard({ detail }: { detail: OrganizationDetai
 
   if (loading) {
     return (
-      <div className="space-y-6" aria-busy="true" aria-label="Loading corporate training dashboard">
-        <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card sm:grid-cols-4 lg:grid-cols-7">
-          {Array.from({ length: 7 }).map((_, index) => (
-            <div key={index} className="border-b border-r border-border p-4 last:border-r-0 lg:border-b-0">
-              <div className="h-3 w-20 rounded bg-muted" />
-              <div className="mt-3 h-6 w-14 rounded bg-muted" />
-            </div>
+      <div className="space-y-8" aria-busy="true" aria-label="Loading corporate training overview">
+        <div className="h-44 rounded-2xl border border-border bg-card p-6" />
+        <div className="grid gap-4 md:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="h-28 rounded-2xl border border-border bg-card p-5" />
           ))}
-        </div>
-        <div className="h-40 rounded-2xl border border-border bg-card p-5">
-          <div className="h-4 w-40 rounded bg-muted" />
-          <div className="mt-4 h-3 w-full rounded bg-muted" />
         </div>
       </div>
     );
@@ -85,231 +68,212 @@ export function CompanyOverviewDashboard({ detail }: { detail: OrganizationDetai
 
   if (error || !data) {
     return (
-      <div role="alert" className="rounded-2xl border border-border bg-card p-5 text-sm text-destructive">
+      <div role="alert" className="rounded-2xl border border-border bg-card p-6 text-sm text-destructive">
         {error ?? "Could not load training overview."}
       </div>
     );
   }
 
-  const { kpis, seats, teams, overdueEmployees } = data;
+  const { kpis, seats, teams } = data;
   const orgHref = `/organizations/${encodeURIComponent(detail.id)}`;
 
-  const kpiItems = [
-    { label: "Completion", value: `${kpis.overallCompletionPercent}%`, icon: Gauge, destructive: false },
-    { label: "On-time", value: kpis.onTimeEmployeeCount, icon: CheckCircle2, destructive: false },
-    { label: "Overdue", value: kpis.overdueEmployeeCount, icon: AlertCircle, destructive: kpis.overdueEmployeeCount > 0 },
-    { label: "Active 7d", value: kpis.activeEmployees7d, icon: Radio, destructive: false },
-    { label: "Study (30d)", value: formatHours(kpis.learningHours30d), icon: Clock3, destructive: false },
-    {
-      label: "Avg score",
-      value: kpis.averageAssessmentScorePercent !== null ? `${kpis.averageAssessmentScorePercent}%` : "N/A",
-      icon: Award,
-      destructive: false,
-    },
-    {
-      label: "Seats used",
-      value: seats.totalSeats > 0 ? `${seats.assignedSeats}/${seats.totalSeats}` : "0",
-      icon: Ticket,
-      destructive: false,
-    },
-  ];
+  const hero = teams.length === 0
+    ? {
+        eyebrow: "Next step",
+        title: "Create your first team to launch employee training",
+        body: "Group employees by department or role, assign courses, and set clear module deadlines.",
+        primaryLabel: "Create a team",
+        primaryHref: `${orgHref}?tab=classes`,
+        secondaryLabel: "Invite people",
+        secondaryHref: `${orgHref}?tab=invites`,
+      }
+    : kpis.overdueEmployeeCount > 0
+      ? {
+          eyebrow: "Action needed",
+          title: `${countLabel(kpis.overdueEmployeeCount, "employee is", "employees are")} behind on a deadline`,
+          body: `${kpis.onTimeEmployeeCount} of ${kpis.totalEmployees} assigned employees are on schedule across ${countLabel(teams.length, "active team", "active teams")}.`,
+          primaryLabel: "Review overdue training",
+          primaryHref: `${orgHref}?tab=compliance`,
+          secondaryLabel: "Open reports",
+          secondaryHref: `${orgHref}?tab=reports`,
+        }
+      : {
+          eyebrow: "Training status",
+          title: "Your teams are on track",
+          body: `${kpis.overallCompletionPercent}% average completion across ${countLabel(teams.length, "active team", "active teams")} with ${formatHours(kpis.learningHours30d)} studied in the last 30 days.`,
+          primaryLabel: "View teams",
+          primaryHref: `${orgHref}?tab=classes`,
+          secondaryLabel: "Open compliance",
+          secondaryHref: `${orgHref}?tab=compliance`,
+        };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <section
-        aria-label="Training summary"
-        className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card sm:grid-cols-4 lg:grid-cols-7"
+        aria-label="Training status overview"
+        className="grid items-center gap-6 overflow-hidden rounded-2xl border border-border bg-card p-6 lg:grid-cols-12 lg:p-7"
       >
-        {kpiItems.map(({ label, value, icon: Icon, destructive }) => (
-          <div key={label} className="border-b border-r border-border p-4 last:border-r-0 lg:border-b-0">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Icon className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate text-[11px] font-medium">{label}</span>
-            </div>
-            <p
-              className={`mt-2 text-xl font-semibold tabular-nums tracking-tight ${
-                destructive ? "text-destructive" : "text-foreground"
-              }`}
+        <div className="space-y-4 lg:col-span-7">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+            {hero.eyebrow}
+          </p>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            {hero.title}
+          </h2>
+          <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+            {hero.body}
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              href={hero.primaryHref}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
-              {value}
-            </p>
+              {hero.primaryLabel}
+              <ArrowRight className="size-4" aria-hidden />
+            </Link>
+            <Link
+              href={hero.secondaryHref}
+              className="inline-flex h-10 items-center rounded-lg border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+            >
+              {hero.secondaryLabel}
+            </Link>
           </div>
-        ))}
-      </section>
-
-      <section aria-label="Seat utilization" className="rounded-2xl border border-border bg-card p-5">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">Seat utilization</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {seats.totalSeats > 0
-                ? `${seats.assignedSeats} of ${seats.totalSeats} seats assigned (${seats.utilizationPercent}%) · ${countLabel(seats.remainingSeats, "seat", "seats")} remaining`
-                : "No course seats purchased yet."}
-            </p>
-          </div>
-          <Link href={`${orgHref}?tab=billing`} className="text-sm font-medium text-primary hover:underline">
-            Manage seats
-          </Link>
         </div>
 
-        {seats.totalSeats > 0 ? (
-          <div className="mt-4 space-y-4">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
-              <div
-                className="h-full rounded-full bg-primary transition-[width]"
-                style={{ width: `${seats.utilizationPercent}%` }}
-              />
-            </div>
-
-            {seats.pools.length > 0 ? (
-              <ul className="divide-y divide-border border-t border-border">
-                {seats.pools.map((pool) => (
-                  <li key={pool.courseId} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    <span className="font-medium text-foreground">{pool.courseTitle}</span>
-                    <div className="flex items-center gap-4">
-                      <div className="hidden h-1.5 w-28 overflow-hidden rounded-full bg-muted sm:block" aria-hidden>
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{ width: `${pool.utilizationPercent}%` }}
-                        />
-                      </div>
-                      <span className="tabular-nums text-muted-foreground">
-                        {pool.assignedSeats}/{pool.totalSeats} ({pool.utilizationPercent}%)
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+        <div className="lg:col-span-5">
+          <div className="overflow-hidden rounded-xl border border-border bg-[#F6F7FB]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/org/corporate-training-hero.jpg"
+              alt="Engineering team reviewing hands-on training progress together"
+              className="aspect-[16/10] w-full object-cover"
+            />
           </div>
-        ) : null}
+        </div>
       </section>
 
-      <section aria-label="Team progress" className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
+      <section aria-label="Key takeaways" className="grid gap-4 md:grid-cols-3">
+        <Link
+          href={`${orgHref}?tab=reports`}
+          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary/40"
+        >
           <div>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">Team health</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {countLabel(teams.length, "active team", "active teams")} ·{" "}
-              {countLabel(kpis.totalEmployees, "assigned employee", "assigned employees")}
+            <p className="text-xs font-medium text-muted-foreground">Training progress</p>
+            <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-foreground">
+              {kpis.overallCompletionPercent}%
+            </p>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {countLabel(kpis.activeEmployees7d, "employee", "employees")} active this week · {formatHours(kpis.learningHours30d)} studied in 30d
+              {kpis.averageAssessmentScorePercent !== null ? ` · ${kpis.averageAssessmentScorePercent}% avg score` : ""}
             </p>
           </div>
-          <Link href={`${orgHref}?tab=classes`} className="text-sm font-medium text-primary hover:underline">
-            Manage teams
+          <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-primary group-hover:underline">
+            View reports <ArrowRight className="size-3.5" aria-hidden />
+          </span>
+        </Link>
+
+        <Link
+          href={`${orgHref}?tab=compliance`}
+          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary/40"
+        >
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Deadline compliance</p>
+            <p className={`mt-2 text-3xl font-semibold tabular-nums tracking-tight ${kpis.overdueEmployeeCount > 0 ? "text-destructive" : "text-foreground"}`}>
+              {kpis.overdueEmployeeCount > 0 ? `${kpis.overdueEmployeeCount} overdue` : "All on time"}
+            </p>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {kpis.totalEmployees > 0
+                ? `${kpis.onTimeEmployeeCount} of ${kpis.totalEmployees} assigned employees are on schedule.`
+                : "Assign employees to a team with due dates to track compliance."}
+            </p>
+          </div>
+          <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-primary group-hover:underline">
+            Open compliance <ArrowRight className="size-3.5" aria-hidden />
+          </span>
+        </Link>
+
+        <Link
+          href={`${orgHref}?tab=billing`}
+          className="group flex flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary/40"
+        >
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Course seats</p>
+            <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-foreground">
+              {seats.totalSeats > 0 ? `${seats.assignedSeats} / ${seats.totalSeats}` : "No seats"}
+            </p>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              {seats.totalSeats > 0
+                ? `${seats.utilizationPercent}% used · ${countLabel(seats.remainingSeats, "seat", "seats")} available to assign.`
+                : "Purchase course seats to enroll employees across teams."}
+            </p>
+          </div>
+          <span className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-primary group-hover:underline">
+            Manage seats <ArrowRight className="size-3.5" aria-hidden />
+          </span>
+        </Link>
+      </section>
+
+      <section aria-label="Teams snapshot" className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold tracking-tight text-foreground">Teams</h3>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Open a team to manage members, assigned courses, and deadlines.
+            </p>
+          </div>
+          <Link href={`${orgHref}?tab=classes`} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+            {teams.length > 2 ? `See all ${teams.length} teams` : "Manage teams"}
+            <ArrowRight className="size-3.5" aria-hidden />
           </Link>
         </div>
 
         {teams.length > 0 ? (
-          <ul className="grid gap-3 xl:grid-cols-2">
-            {teams.map((team) => (
-              <li key={team.id} className="rounded-2xl border border-border bg-card p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`size-1.5 shrink-0 rounded-full ${
-                          team.overdueCount > 0 ? "bg-destructive" : "bg-primary"
-                        }`}
-                        aria-hidden
-                      />
-                      <Link
-                        href={organizationClassHref(detail.id, team.id)}
-                        className="truncate font-semibold text-foreground hover:text-primary hover:underline"
-                      >
-                        {team.name}
-                      </Link>
+          <ul className="grid gap-4 md:grid-cols-2">
+            {teams.slice(0, 2).map((team) => (
+              <li key={team.id}>
+                <Link
+                  href={organizationClassHref(detail.id, team.id)}
+                  className="block rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary/40"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-semibold text-foreground">{team.name}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Lead: {team.teacherName} · {countLabel(team.memberCount, "employee", "employees")} · {countLabel(team.courseCount, "course", "courses")}
+                      </p>
                     </div>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {team.teacherName} · {countLabel(team.memberCount, "employee", "employees")} ·{" "}
-                      {countLabel(team.courseCount, "course", "courses")}
-                    </p>
+                    <span className="shrink-0 text-base font-semibold tabular-nums text-foreground">
+                      {team.avgProgressPercent}%
+                    </span>
                   </div>
-                  <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
-                    {team.avgProgressPercent}%
-                  </span>
-                </div>
-
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
-                  <div
-                    className="h-full rounded-full bg-primary transition-[width]"
-                    style={{ width: `${team.avgProgressPercent}%` }}
-                  />
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className={team.overdueCount > 0 ? "font-medium text-destructive tabular-nums" : ""}>
-                    {team.overdueCount > 0
-                      ? `${countLabel(team.overdueCount, "employee", "employees")} overdue`
-                      : "On track"}
-                  </span>
-                  <span>Next due: {formatShortDate(team.nextDueAt)}</span>
-                </div>
+                  <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${team.avgProgressPercent}%` }} />
+                  </div>
+                  <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                    <span className={team.overdueCount > 0 ? "font-medium text-destructive tabular-nums" : ""}>
+                      {team.overdueCount > 0 ? `${countLabel(team.overdueCount, "employee", "employees")} overdue` : "On track"}
+                    </span>
+                    <span>{formatShortDate(team.nextDueAt)}</span>
+                  </div>
+                </Link>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="rounded-2xl border border-dashed border-border bg-card p-6 text-sm text-muted-foreground">
-            No teams yet. Create a team to assign courses and track progress.
-          </p>
-        )}
-      </section>
-
-      <section aria-label="Overdue compliance" className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">Overdue training</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Employees with past-due modules that are not yet completed.
+          <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center">
+            <Dot mood="sleep" size={72} />
+            <p className="mt-3 text-sm font-semibold text-foreground">No teams created yet</p>
+            <p className="mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
+              Create a team to group employees, assign courses in bulk, and track training deadlines.
             </p>
+            <Link
+              href={`${orgHref}?tab=classes`}
+              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Create your first team
+            </Link>
           </div>
-          <Link href={`${orgHref}?tab=reports`} className="text-sm font-medium text-primary hover:underline">
-            View full reports
-          </Link>
-        </div>
-
-        <div className="overflow-x-auto rounded-2xl border border-border bg-card">
-          <table className="w-full min-w-[680px] text-left text-sm">
-            <thead className="border-b border-border bg-muted/40 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-              <tr>
-                <th className="px-4 py-3 font-medium">Employee</th>
-                <th className="px-4 py-3 font-medium">Team</th>
-                <th className="px-4 py-3 font-medium">Course</th>
-                <th className="px-4 py-3 font-medium">Overdue modules</th>
-                <th className="px-4 py-3 font-medium">Progress</th>
-                <th className="px-4 py-3 font-medium">Last active</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {overdueEmployees.length > 0 ? (
-                overdueEmployees.map((row) => (
-                  <tr key={`${row.userId}:${row.teamId}:${row.courseId}`} className="transition-colors hover:bg-muted/30">
-                    <td className="px-4 py-3 align-middle">
-                      <span className="block font-medium text-foreground">{row.name}</span>
-                      {row.email && row.email !== row.name ? (
-                        <span className="block text-xs text-muted-foreground">{row.email}</span>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 align-middle text-muted-foreground">{row.teamName}</td>
-                    <td className="px-4 py-3 align-middle text-foreground">{row.courseTitle}</td>
-                    <td className="px-4 py-3 align-middle font-medium tabular-nums text-destructive">
-                      {row.overdueModules}
-                    </td>
-                    <td className="px-4 py-3 align-middle tabular-nums text-foreground">{row.percentComplete}%</td>
-                    <td className="px-4 py-3 align-middle text-muted-foreground">
-                      {row.lastActiveAt ? formatShortDate(row.lastActiveAt) : "Never"}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                    All assigned employees are on schedule.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        )}
       </section>
     </div>
   );
