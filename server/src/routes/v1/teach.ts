@@ -44,6 +44,7 @@ import {
   createModuleBody,
   deleteCourseBody,
   enrollmentIdParams,
+  learnerUserIdParams,
   helpInboxQuery,
   nudgeManyBody,
   sendLearnerMessagesBody,
@@ -182,6 +183,7 @@ router.post("/chapters/:chapterId/publish", validateParams(chapterIdParams), tea
 router.delete("/chapters/:chapterId", validate({ params: chapterIdParams, body: removeChapterBody }), teach.removeChapter);
 
 router.get("/mentees", teach.listAllMentees);
+router.get("/learners/:userId/monitor", validateParams(learnerUserIdParams), teach.getLearnerMonitor);
 router.get("/courses/:courseSlug/mentees", validateParams(courseSlugParams), teach.listMentees);
 router.get("/courses/:courseSlug/mentees/:enrollmentId", validateParams(menteeParams), teach.getMenteeEvaluation);
 router.get("/courses/:courseSlug/mentees/:enrollmentId/integrity", validateParams(menteeParams), integrity.menteeIntegrity);

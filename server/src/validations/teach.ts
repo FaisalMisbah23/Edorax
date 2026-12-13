@@ -36,6 +36,7 @@ export const instructorCouponActiveBody = z.object({ active: z.boolean() });
 export const moduleIdParams = params("moduleId");
 export const chapterIdParams = params("chapterId");
 export const enrollmentIdParams = params("enrollmentId");
+export const learnerUserIdParams = params("userId");
 export const responseIdParams = params("responseId");
 export const menteeParams = z.object({ courseSlug: id, enrollmentId: id });
 export const inviteParams = z.object({ courseId: id, inviteId: id });
