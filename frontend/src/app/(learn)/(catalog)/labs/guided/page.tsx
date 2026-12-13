@@ -24,7 +24,7 @@ export default async function GuidedLabsPage() {
         intro="One real project, split into small steps. You build it on your own computer, tests tell you whether each step worked, a quiz follows every lab, and the project ends in your own GitHub repository where our checker reads it."
       />
 
-      <AreaSection id="tracks" title="The Dev Weekends tracks" intro="Three take-home tracks, one per level. Each is a course you enroll in, and its labs are the guided labs.">
+      <AreaSection id="tracks" title="The Dev Weekends tracks" intro="Four take-home tracks, one per level. Each is a course you enroll in, and its labs are the guided labs.">
         <GuidedTrackList tracks={tracks} />
       </AreaSection>
 
