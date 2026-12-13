@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Dot } from "@/components/brand/dot";
 import { Wordmark } from "@/components/brand/wordmark";
 import { FEATURE_PAGES, featurePath, type FeaturePageContent } from "./feature-pages";
+import { GUIDES, guidePath } from "./guides";
 import s from "./feature-page.module.css";
 
 // One layout for every feature landing page (/features/<slug>): a headline with two lines of
@@ -205,6 +206,10 @@ export function FeaturePage({ page }: { page: FeaturePageContent }) {
               <Link key={item.slug} href={featurePath(item.slug)}>{item.name}</Link>
             ))}
             <Link href="/about">About</Link>
+            <Link href="/guides">Guides</Link>
+            {GUIDES.map((guide) => (
+              <Link key={guide.slug} href={guidePath(guide.slug)}>{guide.name} guide</Link>
+            ))}
             <Link href="/catalog">Courses</Link>
             <Link href="/labs">Labs</Link>
             <Link href="/learn">All areas</Link>

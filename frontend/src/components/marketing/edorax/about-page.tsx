@@ -3,6 +3,7 @@ import { Dot } from "@/components/brand/dot";
 import { Wordmark } from "@/components/brand/wordmark";
 import { BRAND_SAME_AS, CONTACT_EMAIL, PRICING_UPDATED_LABEL } from "@/lib/geo";
 import { FEATURE_PAGES, featurePath } from "./feature-pages";
+import { GUIDES, guidePath } from "./guides";
 import s from "./about-page.module.css";
 
 export type AboutPageStats = {
@@ -331,6 +332,10 @@ export function AboutPageView({
           </Link>
           <nav aria-label="Footer" className={s.footerNav}>
             <Link href="/about">About</Link>
+            <Link href="/guides">Guides</Link>
+            {GUIDES.map((guide) => (
+              <Link key={guide.slug} href={guidePath(guide.slug)}>{guide.name} guide</Link>
+            ))}
             {FEATURE_PAGES.map((page) => (
               <Link key={page.slug} href={featurePath(page.slug)}>{page.name}</Link>
             ))}

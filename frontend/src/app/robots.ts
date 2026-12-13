@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/learn",
   "/labs",
   "/features",
+  "/guides",
   "/integrations",
   "/llms.txt",
   "/feed.xml",

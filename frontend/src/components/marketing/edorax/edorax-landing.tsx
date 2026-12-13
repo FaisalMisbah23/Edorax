@@ -6,6 +6,7 @@ import { HomeAi } from "./home-ai";
 import { HomeFeatureTabs, HomeVisualLabs } from "./home-showcase";
 import { ExploreFeatures } from "./feature-page";
 import { FEATURE_PAGES, featurePath } from "./feature-pages";
+import { GUIDES, guidePath } from "./guides";
 import { StartFreeMenu } from "./start-free-menu";
 import { CatalogSections, CatalogSectionsFallback, Certificates, Faq, FinalCall, Pricing } from "./home-sections";
 import { visualLabGroups } from "@/lib/visual-labs";
@@ -104,6 +105,10 @@ export function EdoraxLanding({ dashboardHref = null }: { dashboardHref?: string
           </div>
           <nav aria-label="Footer" style={{ display: "flex", flexWrap: "wrap", gap: "4px 28px", fontSize: "15px" }}>
             <Link href="/about" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>About</Link>
+            <Link href="/guides" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Guides</Link>
+            {GUIDES.map((guide) => (
+              <Link key={guide.slug} href={guidePath(guide.slug)} style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>{guide.name} guide</Link>
+            ))}
             <a href="#tracks" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Career tracks</a>
             <a href="#courses" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>Top courses</a>
             <a href="#ai" style={{ color: "#C9CFF0", textDecoration: "none", padding: "10px 0" }}>AI</a>
