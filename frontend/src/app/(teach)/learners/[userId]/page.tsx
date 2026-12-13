@@ -91,11 +91,9 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
   const scoreStroke =
     scorePct === null
       ? "stroke-muted"
-      : scorePct >= 75
-        ? "stroke-ok"
-        : scorePct >= 50
-          ? "stroke-amber-500"
-          : "stroke-destructive";
+      : scorePct >= 50
+        ? "stroke-primary"
+        : "stroke-destructive";
 
   const waitingCount = answers.length + questions.length;
   const overdueCount = monitor?.summary.overdueDeadlines ?? 0;
@@ -142,7 +140,7 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
       </div>
 
       {/* Four honest visual summary cards */}
-      <section aria-label="Summary" className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border bg-border sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label="Summary" className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
         {/* 1. Completion ring */}
         <div className="flex items-center gap-3.5 bg-card p-4">
           <SummaryRing percent={average} label={`${average}%`} strokeClass="stroke-primary" />
@@ -206,25 +204,25 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
             <ul className="mt-1.5 space-y-1 text-xs">
               {overdueCount > 0 ? (
                 <li className="flex items-center gap-2 font-medium text-destructive">
-                  <span className="size-2 shrink-0 rounded-full bg-destructive" aria-hidden />
+                  <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden />
                   {overdueCount} overdue {overdueCount === 1 ? "deadline" : "deadlines"}
                 </li>
               ) : null}
               {stuckCount > 0 ? (
-                <li className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
-                  <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden />
+                <li className="flex items-center gap-2 font-medium text-foreground">
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
                   {stuckCount} weak {stuckCount === 1 ? "area" : "areas"}
                 </li>
               ) : null}
               {waitingCount > 0 ? (
                 <li className="flex items-center gap-2 font-medium text-foreground">
-                  <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
                   {waitingCount} waiting on you
                 </li>
               ) : null}
               {upcomingCount > 0 ? (
                 <li className="flex items-center gap-2 text-muted-foreground">
-                  <span className="size-2 shrink-0 rounded-full bg-muted-foreground/40" aria-hidden />
+                  <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/40" aria-hidden />
                   {upcomingCount} upcoming {upcomingCount === 1 ? "deadline" : "deadlines"}
                 </li>
               ) : null}
@@ -234,11 +232,11 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
       </section>
 
       {waitingCount > 0 ? (
-        <section aria-labelledby="waiting-title" className="rounded-2xl border border-amber-400/60 bg-card p-4 sm:p-5">
+        <section aria-labelledby="waiting-title" className="rounded-2xl border border-border bg-card p-4 sm:p-5">
           <h2 id="waiting-title" className="text-base font-semibold">Waiting on you</h2>
           <ul className="mt-3 space-y-2">
             {answers.map((item) => (
-              <li key={item.id} className="flex flex-col gap-2 rounded-xl border bg-background p-3 sm:flex-row sm:items-center sm:justify-between">
+              <li key={item.id} className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                     <MessageSquareText className="size-4 shrink-0" aria-hidden /> Answer to check
@@ -259,7 +257,7 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
               </li>
             ))}
             {questions.map((thread) => (
-              <li key={thread.id} className="flex flex-col gap-2 rounded-xl border bg-background p-3 sm:flex-row sm:items-center sm:justify-between">
+              <li key={thread.id} className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                     <CircleHelp className="size-4 shrink-0" aria-hidden /> {thread.needsReply ? "Question needs your reply" : "Open question, waiting on the learner"}
@@ -297,7 +295,7 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
         <h2 id="courses-title" className="text-base font-semibold">Courses</h2>
         <ul className={`mt-3 grid gap-3 ${courses.length > 1 ? "md:grid-cols-2" : "grid-cols-1"}`}>
           {courses.map((item) => (
-            <li key={item.id} className="flex flex-col gap-3 rounded-2xl border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+            <li key={item.id} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="min-w-0 truncate text-sm font-semibold text-foreground">{item.course?.title ?? "Course"}</p>
@@ -315,7 +313,8 @@ export default async function LearnerAcrossCoursesPage({ params }: { params: Pro
                     {item.currentChapter ? `Now on: ${item.currentChapter}` : "Has not opened a chapter yet"}
                   </span>
                   {item.attention.map((flag) => (
-                    <span key={flag.kind} className="font-medium text-amber-700 dark:text-amber-300">
+                    <span key={flag.kind} className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
+                      <span className="size-1.5 rounded-full bg-primary" aria-hidden />
                       {flag.label}
                     </span>
                   ))}
