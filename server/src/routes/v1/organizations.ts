@@ -23,6 +23,7 @@ import {
   createOrganizationCourseBody,
   organizationCourseAccessBody,
   organizationCourseParams,
+  organizationReportQuery,
   organizationReportScheduleBody,
   renameOrganizationBody,
   organizationShareParams,
@@ -56,8 +57,8 @@ router.get("/:organizationId/seats", validateParams(organizationIdParams), organ
 router.post("/:organizationId/credentials/rotate", validateParams(organizationIdParams), organizations.rotateCredential);
 router.post("/:organizationId/seats/members", validate({ params: organizationIdParams, body: organizationMemberSeatBody }), organizations.assignMemberCourseSeat);
 router.post("/:organizationId/seats/classes", validate({ params: organizationIdParams, body: organizationClassSeatBody }), organizations.assignClassCourseSeat);
-router.get("/:organizationId/reports.csv", validateParams(organizationIdParams), organizations.reportCsv);
-router.get("/:organizationId/reports", validateParams(organizationIdParams), organizations.report);
+router.get("/:organizationId/reports.csv", validate({ params: organizationIdParams, query: organizationReportQuery }), organizations.reportCsv);
+router.get("/:organizationId/reports", validate({ params: organizationIdParams, query: organizationReportQuery }), organizations.report);
 router.get("/:organizationId/company-dashboard", validateParams(organizationIdParams), organizations.companyDashboard);
 router.get("/:organizationId/audit-log", validateParams(organizationIdParams), organizations.auditLog);
 router.post("/:organizationId/reports/schedule", validate({ params: organizationIdParams, body: organizationReportScheduleBody }), organizations.scheduleReport);

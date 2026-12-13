@@ -92,6 +92,32 @@ export type OrganizationInvitePreview = {
 
 export type AcceptOrganizationInviteResult = { organizationId: string; role: OrganizationRole };
 
+export type OrganizationReportStatus = "completed" | "in_progress" | "not_started" | "overdue";
+
+export type OrganizationReportFilters = {
+  teamId?: string;
+  courseId?: string;
+  status?: OrganizationReportStatus;
+  search?: string;
+};
+
+export type OrganizationReportRow = {
+  memberId: string;
+  memberName: string;
+  email: string | null;
+  team: string;
+  courseId: string;
+  course: string;
+  enrollment: string;
+  progressPercent: number;
+  scorePercent: number | null;
+  overdueModules: number;
+  lastActiveAt: string | null;
+  completedAt: string | null;
+  timeSpentSeconds: number;
+  certificateIssued: boolean;
+};
+
 export const ORGANIZATION_ERROR_CODES = {
   ORGANIZATION_LIMIT: "ORGANIZATION_LIMIT",
   LAST_ADMIN: "LAST_ADMIN",

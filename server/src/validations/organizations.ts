@@ -82,3 +82,23 @@ export const createOrganizationSharesBulkBody = z.object({
 
 export const organizationCampaignParams = z.object({ organizationId: id, campaignId: id });
 export const organizationCourseCouponParams = z.object({ organizationId: id, courseId: id, couponId: id });
+
+const optionalQueryId = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  id.optional(),
+);
+const optionalReportStatus = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.enum(["completed", "in_progress", "not_started", "overdue"]).optional(),
+);
+const optionalSearch = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().max(200).optional(),
+);
+
+export const organizationReportQuery = z.object({
+  teamId: optionalQueryId,
+  courseId: optionalQueryId,
+  status: optionalReportStatus,
+  search: optionalSearch,
+});

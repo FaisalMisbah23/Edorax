@@ -4,7 +4,7 @@ import { created, noContent, ok } from "../utils/responses.js";
 import { createBillingPortalSession, createOrganizationCoupon, organizationCoupons, startCreditPurchase, startSeatPurchase } from "../services/organizations/billing.js";
 import { assignClassSeat, assignMemberSeat, organizationSeatInventory } from "../services/organizations/seats.js";
 import { createBulkInvites } from "../services/organizations/members.js";
-import { organizationReport, organizationReportCsv } from "../services/organizations/reports.js";
+import { organizationReport, organizationReportCsv, type OrganizationReportFilters } from "../services/organizations/reports.js";
 import { loadCompanyOrgDashboard } from "../services/organizations/company-dashboard.js";
 import { listOrganizationEvents } from "../services/organizations/audit.js";
 import { createCourse } from "../services/teach/courses.js";
@@ -127,7 +127,7 @@ export async function assignClassCourseSeat(req: Request, res: Response) {
 }
 
 export async function report(req: Request, res: Response) {
-  ok(res, await organizationReport(req.user!, param(req, "organizationId")));
+  ok(res, await organizationReport(req.user!, param(req, "organizationId"), req.query as OrganizationReportFilters));
 }
 
 export async function companyDashboard(req: Request, res: Response) {
@@ -135,7 +135,7 @@ export async function companyDashboard(req: Request, res: Response) {
 }
 
 export async function reportCsv(req: Request, res: Response) {
-  res.type("text/csv; charset=utf-8").attachment("organization-report.csv").send(await organizationReportCsv(req.user!, param(req, "organizationId")));
+  res.type("text/csv; charset=utf-8").attachment("organization-report.csv").send(await organizationReportCsv(req.user!, param(req, "organizationId"), req.query as OrganizationReportFilters));
 }
 
 export async function auditLog(req: Request, res: Response) {
