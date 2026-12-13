@@ -48,7 +48,7 @@ export function ActivityTrendChart({
   const totalFailed = points.reduce((s, p) => s + p.failedSubmissions, 0);
 
   return (
-    <section className="rounded-xl border bg-card p-5">
+    <section className="rounded-xl border border-border bg-card p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-foreground">
@@ -61,7 +61,7 @@ export function ActivityTrendChart({
 
         <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
-            <span className="h-0.5 w-3.5 bg-[#2434E0]" /> Study minutes
+            <span className="h-0.5 w-3.5 bg-primary" /> Study minutes
           </span>
           <span className="tabular-nums">
             <strong className="font-medium text-foreground">{totalSubmissions}</strong> submissions (
@@ -103,9 +103,9 @@ export function ActivityTrendChart({
             );
           })}
 
-          {areaPath ? <path d={areaPath} fill="#2434E0" fillOpacity={0.08} /> : null}
+          {areaPath ? <path d={areaPath} fill="var(--primary)" fillOpacity={0.08} /> : null}
           {linePath ? (
-            <path d={linePath} fill="none" stroke="#2434E0" strokeWidth={2} strokeLinejoin="round" />
+            <path d={linePath} fill="none" stroke="var(--primary)" strokeWidth={2} strokeLinejoin="round" />
           ) : null}
 
           {active ? (
@@ -140,8 +140,8 @@ export function ActivityTrendChart({
                   cx={c.x}
                   cy={c.y}
                   r={isHovered ? 4.5 : 2.5}
-                  fill={isHovered ? "#2434E0" : "var(--background)"}
-                  stroke="#2434E0"
+                  fill={isHovered ? "var(--primary)" : "var(--card)"}
+                  stroke="var(--primary)"
                   strokeWidth={2}
                 />
 
@@ -159,7 +159,7 @@ export function ActivityTrendChart({
         </svg>
 
         {active ? (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs">
             <span className="font-medium text-foreground">{formatShortDate(active.point.date)}</span>
             <div className="flex flex-wrap items-center gap-4 tabular-nums text-muted-foreground">
               <span>
