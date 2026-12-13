@@ -31,18 +31,19 @@ export default async function OrganizationPage({ params, searchParams }: { param
     serverApiFetch<MyOrganizationsView>("/api/v1/organizations"),
   ]);
   const isAdmin = detail.viewerRole === "ADMIN";
+  const isMentor = detail.viewerRole === "MENTOR";
 
   const panels: OrganizationSection[] = [
     { key: "overview", label: "Overview", node: <OrganizationOverview detail={detail} options={options} /> },
     { key: "classes", label: "Classes", node: <OrganizationClasses detail={detail} options={options} /> },
     { key: "people", label: "People", node: <OrganizationPeople detail={detail} viewerId={user.id} /> },
-    ...(isAdmin || detail.viewerRole === "MENTOR" ? [{ key: "courses", label: "Courses", node: <OrganizationCourses detail={detail} /> }] : []),
+    ...(isAdmin || isMentor ? [{ key: "courses", label: "Courses", node: <OrganizationCourses detail={detail} /> }] : []),
+    ...(isAdmin || isMentor ? [{ key: "reports", label: "Reports", node: <OrganizationReports detail={detail} /> }] : []),
     ...(isAdmin
       ? [
           { key: "enrollments", label: "Enrollments", node: <OrganizationEnrollments detail={detail} /> },
           ...(detail.type === "EDUCATION" ? [{ key: "campaigns", label: "Discounts", node: <OrganizationCampaigns detail={detail} /> }] : []),
           { key: "billing", label: "Billing", node: <OrganizationBilling detail={detail} courses={options} /> },
-          { key: "reports", label: "Reports", node: <OrganizationReports detail={detail} /> },
           { key: "audit", label: "Audit log", node: <OrganizationAuditLog detail={detail} /> },
           { key: "invites", label: "Invites", node: <OrganizationInvites detail={detail} /> },
           { key: "settings", label: "Settings", node: <OrganizationSettings detail={detail} /> },
