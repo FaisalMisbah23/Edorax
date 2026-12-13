@@ -192,6 +192,38 @@ describe("/integrations/v1 (public organisation API)", () => {
       .send({ org_slug: org.organization.slug, email, course_id: fx.course.id });
   });
 
+  it("says where a learner stands on a course anywhere on Edorax, never naming another organization", async () => {
+    const email = `status-${fx.tag}@test.local`;
+    const ask = (headers: Record<string, string>, courseId = fx.course.id) =>
+      request(app).get("/integrations/v1/learners/course-status").set(headers).query({ course_id: courseId, learner_email: email });
+
+    const none = await ask(org.headers);
+    expect(none.status).toBe(200);
+    expect(none.body).toMatchObject({ state: "NONE", through: null, percent_complete: 0 });
+
+    await request(app).post("/integrations/v1/enrollments").set(org.headers)
+      .send({ student_email: email, course_id: fx.course.id, external_assignment_id: `status-${fx.tag}` });
+    expect((await ask(org.headers)).body).toMatchObject({ state: "ENROLLED", through: "THIS_ORGANIZATION" });
+
+    // Another organisation with the same course sees that the learner has it elsewhere — not who has it.
+    const other = await createOrganizationFixture(fx.course.id);
+    try {
+      const seen = await ask(other.headers);
+      expect(seen.body).toMatchObject({ state: "ENROLLED", through: "ANOTHER_ORGANIZATION" });
+      expect(JSON.stringify(seen.body)).not.toContain(org.organization.id);
+      expect(JSON.stringify(seen.body)).not.toContain(org.organization.slug);
+    } finally {
+      await other.cleanup();
+    }
+
+    // A course the organisation has no allocation of cannot be probed.
+    expect((await ask(org.headers, "not-a-course-of-theirs")).status).toBe(404);
+
+    await request(app).post("/integrations/v1/enrollments/cancel").set(org.headers)
+      .send({ org_slug: org.organization.slug, email, course_id: fx.course.id });
+    expect((await ask(org.headers)).body).toMatchObject({ state: "NONE" });
+  });
+
   it("validates lookup parameters and bodies with the legacy messages", async () => {
     const lookup = await request(app).get("/integrations/v1/enrollments").set(org.headers).query({ course_id: fx.course.id });
     expect(lookup.status).toBe(400);

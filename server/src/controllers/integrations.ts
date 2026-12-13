@@ -3,6 +3,7 @@ import { INTEGRATION_ACCESS_KEY_HEADER, INTEGRATION_SECRET_KEY_HEADER } from "..
 import { getCourseOutline, listAllocatedCourses, listAllocations } from "../services/integrations/catalog.js";
 import { cancelEnrollment, createEnrollment, lookupEnrollment } from "../services/integrations/enrollments.js";
 import { getLearnerDailyProgress, getLearnerProgress } from "../services/integrations/progress.js";
+import { getLearnerCourseStatus } from "../services/integrations/learner-status.js";
 import { createCourseRequest, listCourseRequests } from "../services/integrations/course-requests.js";
 import type {
   CancelEnrollmentBody,
@@ -32,6 +33,7 @@ const ENDPOINTS = [
     description: "Cancel org enrollment (org_slug, email, course_id, optional user_id / mentor_id)",
   },
   { method: "GET", path: "/integrations/v1/progress", description: "Enrollment report with module and chapter progress, completion, scores, and study time" },
+  { method: "GET", path: "/integrations/v1/learners/course-status", description: "Whether a learner has this course anywhere on Edorax (none, enrolled, in progress, completed) and through whom: this org, another org, or directly — never which org" },
   { method: "GET", path: "/integrations/v1/progress/daily", description: "Day by day for one learner on one course: active time, chapters completed and chapters worked on" },
   { method: "GET", path: "/integrations/v1/course-requests", description: "List course access requests for your org" },
   { method: "POST", path: "/integrations/v1/course-requests", description: "Request access to a published course" },
@@ -81,6 +83,11 @@ export async function postCancelEnrollment(req: Request, res: Response) {
 export async function progress(req: Request, res: Response) {
   const { course_id, learner_email } = req.query as { course_id: string; learner_email: string };
   res.json(await getLearnerProgress(req.organization!, { courseId: course_id, learnerEmail: learner_email }));
+}
+
+export async function learnerCourseStatus(req: Request, res: Response) {
+  const { course_id, learner_email } = req.query as { course_id: string; learner_email: string };
+  res.json(await getLearnerCourseStatus(req.organization!, { courseId: course_id, learnerEmail: learner_email }));
 }
 
 export async function dailyProgress(req: Request, res: Response) {
