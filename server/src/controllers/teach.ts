@@ -14,6 +14,7 @@ import * as kudos from "../services/kudos/service.js";
 import * as invites from "../services/teach/invites.js";
 import * as enrollments from "../services/teach/enrollments.js";
 import * as reports from "../services/teach/reports.js";
+import * as diagnostics from "../services/teach/diagnostics.js";
 import * as reviews from "../services/teach/reviews.js";
 import * as helpInbox from "../services/teach/help-inbox.js";
 import * as feedback from "../services/teach/feedback.js";
@@ -279,6 +280,12 @@ export async function repairProgress(req: Request, res: Response) {
 export async function getCourseReport(req: Request, res: Response) {
   const { chapterId } = req.query as { chapterId?: string };
   ok(res, await reports.loadCourseReport(req.user!, param(req, "courseSlug"), chapterId));
+}
+
+// GET /api/v1/teach/courses/:courseSlug/diagnostics?classId=
+export async function getCourseDiagnostics(req: Request, res: Response) {
+  const { classId } = req.query as { classId?: string };
+  ok(res, await diagnostics.loadCourseDiagnostics(req.user!, param(req, "courseSlug"), classId));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/reports/export — CSV download, not the JSON envelope
