@@ -8,7 +8,7 @@ static files from `assets/` at the edge, and sends everything else to the contai
 
 ```powershell
 # 1. Build once, with the API address baked into the Next rewrites.
-docker build --platform linux/amd64 -f ../frontend/Dockerfile --build-arg API_URL=https://api.edorax.com -t edorax-web:latest ..
+docker build --platform linux/amd64 -f ../frontend/Dockerfile --build-arg API_URL=https://api.edorax.com --build-arg NEXT_PUBLIC_BROWSER_LAB_IMAGES=https://labs.edorax.com/images -t edorax-web:latest ..
 
 # 2. Copy the static files out of that same image (chunk names must match the image).
 Remove-Item -Recurse -Force assets -ErrorAction SilentlyContinue
