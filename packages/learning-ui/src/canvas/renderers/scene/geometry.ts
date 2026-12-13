@@ -57,12 +57,44 @@ const LABEL_LEFT = 33;
 const SUB_INSET = 22;
 const STEP_W = 8;
 
-/** Breaks text into lines of at most `max` characters, on spaces. A longer single word keeps its own line. */
+/**
+ * Cuts a word that is longer than `max` (an ARN, a file path, a URL) into pieces of at most `max`
+ * characters, after ":", "/" or "-" where it can and mid-word where it must. Nothing is added to
+ * the text, so the pieces put back together are the word.
+ */
+export function splitLongWord(word: string, max: number): string[] {
+  if (max < 1 || word.length <= max) return [word];
+  const out: string[] = [];
+  let current = "";
+  for (let segment of word.split(/(?<=[:/-])/)) {
+    if (current && current.length + segment.length > max) {
+      out.push(current);
+      current = "";
+    }
+    while (segment.length > max) {
+      out.push(segment.slice(0, max));
+      segment = segment.slice(max);
+    }
+    current += segment;
+  }
+  if (current) out.push(current);
+  return out;
+}
+
+/**
+ * Breaks text into lines of at most `max` characters, on spaces. A single word longer than a line
+ * is cut with splitLongWord, so an ARN in an actor's note stays inside its box.
+ */
 export function wrapLines(text: string, max: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (!line) line = word;
+    if (word.length > max && max >= 1) {
+      if (line) lines.push(line);
+      const pieces = splitLongWord(word, max);
+      line = pieces.pop() ?? "";
+      lines.push(...pieces);
+    } else if (!line) line = word;
     else if (line.length + 1 + word.length <= max) line += ` ${word}`;
     else {
       lines.push(line);

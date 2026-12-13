@@ -1,4 +1,4 @@
-import { wrapBalanced } from "../renderers/scene/geometry";
+import { splitLongWord, wrapBalanced } from "../renderers/scene/geometry";
 
 // A sorting game as a pure model: cards come one at a time and each belongs
 // in exactly one bucket. A right answer moves to the next card; a wrong one
@@ -141,24 +141,6 @@ export function wrapCardText(text: string, max: number): string[] {
   }
   if (line) lines.push(line);
   return lines;
-}
-
-function splitLongWord(word: string, max: number): string[] {
-  const out: string[] = [];
-  let current = "";
-  for (let segment of word.split(/(?<=[:/-])/)) {
-    if (current && current.length + segment.length > max) {
-      out.push(current);
-      current = "";
-    }
-    while (segment.length > max) {
-      out.push(segment.slice(0, max));
-      segment = segment.slice(max);
-    }
-    current += segment;
-  }
-  if (current) out.push(current);
-  return out;
 }
 
 /** Rough advance per character of a tray's name (13.5px bold) and gloss (11.5px medium) on one line. */

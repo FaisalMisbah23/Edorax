@@ -225,6 +225,19 @@ describe("actor boxes hold their text", () => {
     expect(nodeSize("Memory", [longNote]).h).toBeGreaterThan(BOX_H);
   });
 
+  it("cut a note that is one long word, such as an ARN, so it stays inside the box", () => {
+    const arn = "arn:aws:sts::123456789012:assumed-role/daftar-deploy/omar";
+    const size = nodeSize("Deploy role", [arn]);
+    const lines = wrapLines(arn, subCharsAt(size.w));
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join("")).toBe(arn);
+    for (const line of lines) expect(line.length, line).toBeLessThanOrEqual(subCharsAt(size.w));
+    expect(size.h).toBe(BOX_H + (lines.length - 1) * SUB_LINE_H);
+    for (const line of wrapBalanced(arn, subCharsAt(size.w))) expect(line.length, line).toBeLessThanOrEqual(subCharsAt(size.w));
+    expect(wrapLines("x".repeat(25), 10)).toEqual(["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
+    expect(wrapLines("a long-file-name-here.json", 0)).toEqual(["a", "long-file-name-here.json"]);
+  });
+
   it("widen for a name that is longer than the standard box", () => {
     expect(nodeSize("rice.markDone()", ["the call"]).w).toBeGreaterThan(BOX_W);
     expect(nodeSize("Private fields", []).w).toBeGreaterThan(BOX_W);
