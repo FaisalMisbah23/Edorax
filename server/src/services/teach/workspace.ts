@@ -18,6 +18,7 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
         id: true,
         slug: true,
         title: true,
+        coverUrl: true,
         status: true,
         organizationId: true,
         _count: {
@@ -39,6 +40,7 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
       id: course.id,
       slug: course.slug,
       title: course.title,
+      coverUrl: course.coverUrl,
       status: course.status,
       /** Organization courses: pricing, discounts and earnings belong to the organization. */
       organizationOwned: course.organizationId !== null,

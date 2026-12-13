@@ -54,6 +54,7 @@ export type MentorSidebarCourse = {
   id: string;
   slug: string;
   title: string;
+  coverUrl?: string | null;
   status: CourseStatus;
   /** True when the course belongs to an organization; its admins manage pricing, discounts and earnings. */
   organizationOwned?: boolean;
