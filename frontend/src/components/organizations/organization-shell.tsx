@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, BadgePercent, BookOpen, Building2, ClipboardList, CreditCard, GraduationCap, LayoutDashboard, Menu, Settings2, Ticket, UserCheck, Users } from "lucide-react";
+import { Activity, BadgePercent, BookOpen, Building2, ClipboardList, CreditCard, Gauge, GraduationCap, LayoutDashboard, Menu, Settings2, Ticket, UserCheck, Users } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { NotificationCenter } from "@/components/notifications/notification-center";
@@ -14,9 +14,9 @@ import type { MyOrganization } from "@/shared/api/organizations";
 
 export type OrganizationSection = { key: string; label: string; node: ReactNode };
 
-const ICONS = { overview: LayoutDashboard, classes: GraduationCap, people: Users, enrollments: UserCheck, courses: BookOpen, campaigns: BadgePercent, billing: CreditCard, reports: Activity, audit: ClipboardList, invites: Ticket, settings: Settings2 } as const;
+const ICONS = { overview: LayoutDashboard, monitoring: Gauge, classes: GraduationCap, people: Users, enrollments: UserCheck, courses: BookOpen, campaigns: BadgePercent, billing: CreditCard, reports: Activity, audit: ClipboardList, invites: Ticket, settings: Settings2 } as const;
 const GROUPS: Array<{ title: string; keys: string[] }> = [
-  { title: "Overview", keys: ["overview"] },
+  { title: "Overview", keys: ["overview", "monitoring"] },
   { title: "People & learning", keys: ["classes", "people", "enrollments"] },
   { title: "Catalog & sales", keys: ["courses", "campaigns", "billing", "reports"] },
   { title: "Administration", keys: ["audit", "invites", "settings"] },
