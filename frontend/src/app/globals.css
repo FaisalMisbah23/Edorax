@@ -1179,3 +1179,15 @@ body:has([data-audiobook-bar]) {
   font-size: 0.95rem;
   line-height: 1.4;
 }
+
+/* An ayah or hadith quoted in Arabic inside a lesson (mdx/arabic-quote.ts):
+   a font with full harakat support, no italics and no English quote marks. */
+.prose .arabic-quote {
+  font-family: "Noto Naskh Arabic", "Amiri", "Scheherazade New", "Traditional Arabic", "Geeza Pro", "Segoe UI", serif;
+  font-style: normal;
+  font-weight: 400;
+}
+.prose .arabic-quote p::before,
+.prose .arabic-quote p::after {
+  content: none;
+}
