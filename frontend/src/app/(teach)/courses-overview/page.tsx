@@ -4,6 +4,7 @@ import type { CoursesOverviewView } from "@/shared/api/teach";
 import { requireTeachSurface } from "@/server/auth/guards";
 import { serverApiFetch } from "@/lib/api-server";
 import { CoursesOverviewTable } from "@/components/teach/courses/courses-overview-table";
+import { CoursesOverviewSummary } from "@/components/teach/courses/courses-visuals";
 
 export const metadata: Metadata = { title: "Courses overview" };
 
@@ -13,7 +14,6 @@ export const metadata: Metadata = { title: "Courses overview" };
 export default async function CoursesOverviewPage() {
   await requireTeachSurface();
   const view = await serverApiFetch<CoursesOverviewView>("/api/v1/teach/courses/overview");
-  const { totals } = view;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -25,23 +25,10 @@ export default async function CoursesOverviewPage() {
         </p>
       </div>
 
-      <section aria-label="Totals" className="grid grid-cols-2 overflow-hidden rounded-2xl border bg-card sm:grid-cols-5">
-        {[
-          { label: "Courses", value: view.courses.length },
-          { label: "Learners enrolled", value: totals.enrolled },
-          { label: "Active 7 days", value: totals.active },
-          { label: "Completions", value: `${totals.completions} · ${totals.certificates} certificates` },
-          { label: "Average course score", value: totals.courseScoreAverage === null ? "No scores yet" : `${totals.courseScoreAverage.toFixed(1)} (${totals.courseScoreCount})` },
-        ].map((metric) => (
-          <div key={metric.label} className="border-b border-r p-4 last:col-span-2 sm:border-b-0 sm:last:col-span-1">
-            <p className="text-[11px] font-medium text-muted-foreground">{metric.label}</p>
-            <p className="mt-1.5 text-lg font-semibold tabular-nums">{metric.value}</p>
-          </div>
-        ))}
-      </section>
+      {view.courses.length ? <CoursesOverviewSummary view={view} /> : null}
 
       {view.courses.length ? (
-        <CoursesOverviewTable courses={view.courses} attentionBelow={view.thresholds.attentionBelow} />
+        <CoursesOverviewTable courses={view.courses} thresholds={view.thresholds} />
       ) : (
         <div className="flex flex-col items-center rounded-2xl border border-dashed bg-card/50 px-6 py-16 text-center">
           <span className="grid size-12 place-items-center rounded-2xl border bg-background">

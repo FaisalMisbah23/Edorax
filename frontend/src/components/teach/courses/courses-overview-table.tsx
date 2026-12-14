@@ -6,12 +6,14 @@ import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Search, Star, Users } from 
 import type { CourseOverviewRow } from "@/shared/api/teach";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { Bar, percentOf, percentTone, scoreTone, toneText, type Tone } from "./courses-visuals";
 
 // The courses table: sort by any number, filter by status, readiness or name, and drill into a
 // course's learners or its scores. The weakest chapters link to the course's scores tab.
 
 type SortKey = "title" | "enrolled" | "active" | "completions" | "certificates" | "averagePercent" | "courseScore" | "chapterScore" | "weakest";
 type Readiness = CourseOverviewRow["readiness"];
+type Thresholds = { attentionBelow: number; readyMinScores: number; readyMinAverage: number };
 
 const READINESS: Record<Readiness, { label: string; className: string }> = {
   READY: { label: "Ready to market", className: "bg-ok-soft text-ok" },
@@ -50,17 +52,31 @@ function value(row: CourseOverviewRow, key: SortKey): number | string {
   }
 }
 
-function Score({ average, count }: { average: number | null; count: number }) {
+function Score({ average, count, tone }: { average: number | null; count: number; tone: Tone }) {
   if (average === null) return <span className="text-xs text-muted-foreground">None yet</span>;
   return (
-    <span className="inline-flex items-baseline gap-1">
-      <span className="font-semibold tabular-nums">{average.toFixed(1)}</span>
-      <span className="text-[11px] text-muted-foreground">({count})</span>
-    </span>
+    <div className="ml-auto w-24">
+      <span className="inline-flex items-baseline gap-1">
+        <span className={cn("font-semibold tabular-nums", toneText(tone))}>{average.toFixed(1)}</span>
+        <span className="text-[11px] text-muted-foreground">/ 10 ({count})</span>
+      </span>
+      <Bar value={average} max={10} tone={tone} label={`Score ${average.toFixed(1)} out of 10`} className="mt-1" />
+    </div>
   );
 }
 
-export function CoursesOverviewTable({ courses, attentionBelow }: { courses: CourseOverviewRow[]; attentionBelow: number }) {
+/** A number with a bar under it. The bar shows `part` as a share of `total`. */
+function RateCell({ number, part, total, tone, label, note }: { number: React.ReactNode; part: number; total: number; tone: Tone; label: string; note?: React.ReactNode }) {
+  return (
+    <div className="ml-auto w-24">
+      <span className="tabular-nums">{number}</span>
+      <Bar value={percentOf(part, total)} tone={tone} label={label} className="mt-1" />
+      {note ? <span className="mt-1 block text-[11px] text-muted-foreground">{note}</span> : null}
+    </div>
+  );
+}
+
+export function CoursesOverviewTable({ courses, thresholds }: { courses: CourseOverviewRow[]; thresholds: Thresholds }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [readiness, setReadiness] = useState<"all" | Readiness>("all");
@@ -183,22 +199,30 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
                   </div>
                 </td>
                 <td className="px-2 py-3 text-right tabular-nums">{row.enrolled}</td>
-                <td className="px-2 py-3 text-right tabular-nums">{row.active}</td>
-                <td className="px-2 py-3 text-right tabular-nums">
-                  {row.completions}
-                  <span className="block text-[11px] text-muted-foreground">
-                    {row.certificates} {row.certificates === 1 ? "certificate" : "certificates"}
-                  </span>
-                </td>
-                <td className="px-2 py-3 text-right tabular-nums">{row.averagePercent}%</td>
                 <td className="px-2 py-3 text-right">
-                  <Score {...row.courseScore} />
+                  <RateCell number={row.active} part={row.active} total={row.enrolled} tone={row.enrolled ? "neutral" : "none"} label={`${row.active} of ${row.enrolled} learners active in 7 days`} />
                 </td>
                 <td className="px-2 py-3 text-right">
-                  <Score {...row.chapterScore} />
+                  <RateCell
+                    number={row.completions}
+                    part={row.completions}
+                    total={row.enrolled}
+                    tone={percentTone(percentOf(row.completions, row.enrolled), row.enrolled > 0)}
+                    label={`${row.completions} of ${row.enrolled} learners completed`}
+                    note={`${row.certificates} ${row.certificates === 1 ? "certificate" : "certificates"}`}
+                  />
+                </td>
+                <td className="px-2 py-3 text-right">
+                  <RateCell number={`${row.averagePercent}%`} part={row.averagePercent} total={100} tone={percentTone(row.averagePercent, row.enrolled > 0)} label={`Average progress ${row.averagePercent} percent`} />
+                </td>
+                <td className="px-2 py-3 text-right">
+                  <Score {...row.courseScore} tone={scoreTone(row.courseScore.average, thresholds)} />
+                </td>
+                <td className="px-2 py-3 text-right">
+                  <Score {...row.chapterScore} tone={scoreTone(row.chapterScore.average, thresholds)} />
                 </td>
                 <td className="w-[15rem] max-w-[15rem] py-3 pl-2 pr-4">
-                  <WeakChapters row={row} attentionBelow={attentionBelow} />
+                  <WeakChapters row={row} thresholds={thresholds} />
                 </td>
               </tr>
             ))}
@@ -214,23 +238,24 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
               <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", READINESS[row.readiness].className)}>{READINESS[row.readiness].label}</span>
               {row.status !== "PUBLISHED" ? <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{row.status.toLowerCase()}</span> : null}
             </div>
-            <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
+            <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
               {[
-                ["Enrolled", row.enrolled],
-                ["Active 7d", row.active],
-                ["Completed", row.completions],
-                ["Certificates", row.certificates],
-                ["Progress", `${row.averagePercent}%`],
-                ["Score", row.courseScore.average === null ? "None" : `${row.courseScore.average.toFixed(1)} (${row.courseScore.count})`],
-              ].map(([label, metric]) => (
+                { label: "Enrolled", text: String(row.enrolled), bar: null },
+                { label: "Active 7d", text: String(row.active), bar: { value: percentOf(row.active, row.enrolled), tone: (row.enrolled ? "neutral" : "none") as Tone } },
+                { label: "Completed", text: `${row.completions} · ${row.certificates} cert.`, bar: { value: percentOf(row.completions, row.enrolled), tone: percentTone(percentOf(row.completions, row.enrolled), row.enrolled > 0) } },
+                { label: "Progress", text: `${row.averagePercent}%`, bar: { value: row.averagePercent, tone: percentTone(row.averagePercent, row.enrolled > 0) } },
+                { label: "Course score", text: row.courseScore.average === null ? "None yet" : `${row.courseScore.average.toFixed(1)} / 10 (${row.courseScore.count})`, bar: row.courseScore.average === null ? null : { value: row.courseScore.average * 10, tone: scoreTone(row.courseScore.average, thresholds) } },
+                { label: "Chapter score", text: row.chapterScore.average === null ? "None yet" : `${row.chapterScore.average.toFixed(1)} / 10 (${row.chapterScore.count})`, bar: row.chapterScore.average === null ? null : { value: row.chapterScore.average * 10, tone: scoreTone(row.chapterScore.average, thresholds) } },
+              ].map(({ label, text, bar }) => (
                 <div key={label} className="rounded-lg bg-muted/40 px-2 py-1.5">
                   <dt className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</dt>
-                  <dd className="font-semibold tabular-nums">{metric}</dd>
+                  <dd className="font-semibold tabular-nums">{text}</dd>
+                  {bar ? <Bar value={bar.value} tone={bar.tone} label={`${label}: ${text}`} className="mt-1" /> : null}
                 </div>
               ))}
             </dl>
             <div className="mt-3">
-              <WeakChapters row={row} attentionBelow={attentionBelow} />
+              <WeakChapters row={row} thresholds={thresholds} />
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
               <Link href={row.links.learners} className="inline-flex h-9 items-center gap-1 rounded-lg border bg-background px-3 text-xs font-medium">
@@ -251,17 +276,20 @@ export function CoursesOverviewTable({ courses, attentionBelow }: { courses: Cou
   );
 }
 
-function WeakChapters({ row, attentionBelow }: { row: CourseOverviewRow; attentionBelow: number }) {
+function WeakChapters({ row, thresholds }: { row: CourseOverviewRow; thresholds: Thresholds }) {
   if (row.weakestChapters.length === 0) return <span className="text-xs text-muted-foreground">No chapter scores yet</span>;
   return (
     <ul className="space-y-1">
       {row.weakestChapters.map((chapter) => (
         <li key={chapter.chapterId}>
           <Link href={`${row.links.scores}#chapter-${chapter.chapterId}`} className="group flex items-baseline gap-2 text-xs">
-            <span className={cn("shrink-0 rounded px-1.5 py-0.5 font-semibold tabular-nums", chapter.average < attentionBelow ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground")}>
+            <span className={cn("shrink-0 rounded px-1.5 py-0.5 font-semibold tabular-nums", chapter.average < thresholds.attentionBelow ? "bg-destructive/10 text-destructive" : chapter.average >= thresholds.readyMinAverage ? "bg-ok-soft text-ok" : "bg-brand-yellow/25 text-foreground")}>
               {chapter.average.toFixed(1)}
             </span>
-            <span className="min-w-0 truncate text-foreground group-hover:underline">{chapter.title}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-foreground group-hover:underline">{chapter.title}</span>
+              <Bar value={chapter.average} max={10} tone={scoreTone(chapter.average, thresholds)} label={`${chapter.title}, ${chapter.average.toFixed(1)} out of 10`} className="mt-0.5 h-1" />
+            </span>
             <span className="shrink-0 text-muted-foreground">({chapter.count})</span>
           </Link>
         </li>
