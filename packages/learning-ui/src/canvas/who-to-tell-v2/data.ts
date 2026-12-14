@@ -13,7 +13,7 @@ export const whoToTellV2: StateMachineSpec = {
   title: "Who to tell when it gets heavy",
   purpose: "See that when you are overwhelmed, the next step is a real person: someone you trust, your mentor or coordinator, and a doctor or counsellor.",
   summary:
-    "After three heavy weeks, Yasmin can tell nobody, and carrying it alone makes it heavier. Or she can tell her friend Mariam, then her mentor, who helps her put down some favours and asks about a doctor. The doctor checks her and suggests a counsellor, and she ends with a plan that has rest, care and her prayers in it.",
+    "After three heavy weeks, Yasmin can tell nobody and keep carrying it alone. Or she can tell her friend Mariam, then her mentor, who helps her put down some favours and asks about a doctor. The doctor checks her and suggests a counsellor, and she ends with a plan that has rest, care and her prayers in it.",
   states: [
     { id: "heavy", name: "Heavy for weeks", sub: "tell anyone?", col: 0, row: 0 },
     { id: "trust", name: "Someone you trust", sub: "a friend, family", col: 1, row: 0 },
@@ -42,7 +42,7 @@ export const whoToTellV2: StateMachineSpec = {
       tone: "bad",
       outcome: "heavier",
       title: "If she tells nobody",
-      note: "She tells herself that everyone else has real problems, and that resting now would be lazy. Nobody can help with what nobody knows. The weeks stay heavy, and she carries them alone.",
+      note: "She tells herself that everyone else has real problems, and that resting now would be lazy. The people who care about her do not know yet, so they cannot help. The weeks stay heavy, and she carries them alone.",
     },
     {
       state: "trust",
@@ -89,5 +89,5 @@ export const whoToTellV2: StateMachineSpec = {
     "At step 5, notice that the mentor does not replace the doctor, and the doctor does not replace prayer. Who does what in Yasmin's plan?",
   ],
   limits:
-    "This is one order that often works; some people tell their mentor first, and that is fine. The canvas does not diagnose anything or say what treatment anyone needs: only a doctor or counsellor can do that. If you feel overwhelmed for a long time, or you have thoughts of harming yourself, talk to your mentor or the fellowship coordinator today. Talk to a doctor or counsellor too, if you can. This course does not replace professional care.",
+    "This is one order that often works; some people tell their mentor first, and that is fine. The canvas does not diagnose anything or say what treatment anyone needs: only a doctor or counsellor can do that. If you feel overwhelmed for a long time, or you have thoughts of harming yourself, talk to your mentor or the fellowship coordinator today. Talk to a doctor or counsellor too, if you can. This course does not replace professional care. If you are in danger right now, or might hurt yourself, please contact local emergency services or a person you trust straight away. You do not have to carry this alone.",
 };

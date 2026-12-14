@@ -3,19 +3,19 @@ import type { StateMachineSpec } from "../renderers/state-machine/types";
 // Steady Hearts course (faith-and-resilience), chapter 3.2 "What sabr is, and
 // what it is not". Mariam's first days after a scholarship rejection: tears at
 // the first shock, right words, asking for help and a small step are all inside
-// sabr, and when sadness returns she steadies herself again; hiding and
-// stopping is the road that leaves it. See spec.md.
+// sabr, and when sadness returns she steadies herself again; deciding to stop
+// for good is giving up. Rest is not giving up. See spec.md.
 export const sabrKeepsMovingV2: StateMachineSpec = {
   kind: "state-machine",
   title: "Sabr keeps moving",
-  purpose: "Follow Mariam from the rejection email to her first small step, and see which road is sabr and which is not.",
+  purpose: "Follow Mariam from the rejection email to her first small step, and see what sabr includes.",
   summary:
-    "After the rejection email, Mariam meets the first shock with tears, holds steady with right words and nothing against Allah, asks her mother and her mentor for help, and takes a small next step; when sadness returns, she steadies herself again. The other road from the first shock, hiding it and stopping, is giving up, not sabr.",
+    "After the rejection email, Mariam meets the first shock with tears, holds steady with right words and nothing against Allah, asks her mother and her mentor for help, and takes a small next step; when sadness returns, she steadies herself again. The other road, deciding to stop for good, is giving up. Quiet days and rest are human, and they are not giving up.",
   states: [
     { id: "shock", name: "First shock", sub: "tears are allowed", col: 0, row: 0 },
     { id: "words", name: "Right words", sub: "nothing against Allah", col: 1, row: 0 },
     { id: "help", name: "Ask for help", sub: "mother and mentor", col: 2, row: 0 },
-    { id: "giveup", name: "Give up", sub: "hide it and stop", col: 0, row: 1 },
+    { id: "giveup", name: "Give up", sub: "stop for good", col: 0, row: 1 },
     { id: "again", name: "Sad day again", sub: "a friend's news", col: 1, row: 1 },
     { id: "step", name: "A small step", sub: "back to lessons", col: 2, row: 1 },
   ],
@@ -45,8 +45,8 @@ export const sabrKeepsMovingV2: StateMachineSpec = {
       state: "help",
       edge: 1,
       title: "Ask for help",
-      note: "For three days she cancelled her lessons and told everyone 'I am being patient'. Then she tells her mother the truth and writes to her mentor, Reem: 'I am sad, and I have stopped my lessons. Can we talk on Saturday?' Allah tells believers to seek help through patience and prayer (Quran 2:153).",
-      chips: ["Quran 2:153", "seeking help is part of sabr"],
+      note: "For three days she cancelled her lessons and told everyone 'I am being patient'. Then she tells her mother the truth and writes to her mentor, Reem: 'I am sad, and I have stopped my lessons. Can we talk on Saturday?' Allah tells believers to seek His help through patience and prayer (Quran 2:153). Asking people you trust is not weakness either.",
+      chips: ["Quran 2:153", "ask people you trust"],
     },
     {
       state: "step",
@@ -69,23 +69,23 @@ export const sabrKeepsMovingV2: StateMachineSpec = {
       state: "words",
       edge: 4,
       title: "Steady again",
-      note: "She cries a little, makes dua, and teaches her evening lesson. Sabr is not a feeling that stays. It is what she does each time the feeling returns. Whoever tries to be patient, Allah makes him patient (Sahih al-Bukhari 1469).",
+      note: "She cries a little, makes du'a, and teaches her evening lesson. Sabr is not a feeling that stays. It is what she does each time the feeling returns. Whoever tries to be patient, Allah makes him patient (Sahih al-Bukhari 1469).",
       chips: ["Sahih al-Bukhari 1469"],
     },
     {
       state: "giveup",
       edge: 5,
       tone: "bad",
-      outcome: "not sabr",
+      outcome: "giving up",
       title: "The other road",
-      note: "If Mariam had kept hiding it, cancelled every lesson and decided never to apply again, that would not be sabr. Silence and giving up can look calm from outside, but they stop the person.",
+      note: "A few quiet days and some rest are human, and they are not giving up. Giving up would be deciding to stop for good: cancelling every lesson and never applying again. Sabr is not giving up.",
     },
     {
       state: "step",
       tone: "good",
       outcome: "what sabr is",
       title: "Sabr is steadiness that keeps acting",
-      note: "Tears, right words, asking for help and steadying yourself again are all inside sabr. Giving up is the only road on this map that leaves sabr behind.",
+      note: "Tears, right words, rest, asking for help and steadying yourself again can all sit inside sabr. Deciding to stop for good is the road on this map that is not sabr.",
     },
   ],
   tryThis: [

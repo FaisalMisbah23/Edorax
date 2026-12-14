@@ -81,7 +81,7 @@ export const hijraPlannedStepsV2: SequenceSpec = {
       tone: "good",
       outcome: "trust",
       title: "Trust in the cave",
-      note: "In the cave, Abu Bakr said: if one of them looked down at his feet, he would see us. The Prophet said: what do you think, Abu Bakr, of two when Allah is the third of them? (Sahih al-Bukhari 3653). And he said to his companion: do not grieve, Allah is with us (Quran 9:40). Every step had been planned. Now the plan had done all it could, and the trust held.",
+      note: "In the cave, Abu Bakr said: if one of them looked down at his feet, he would see us. The Prophet said: what do you think, Abu Bakr, of two when Allah is the third of them? (Sahih al-Bukhari 3653). And he said to his companion: do not grieve, Allah is with us (Quran 9:40). The preparations had been made, and these words of trust are preserved from the cave.",
       chips: ["Bukhari 3653", "Quran 9:40"],
     },
     {
@@ -94,7 +94,7 @@ export const hijraPlannedStepsV2: SequenceSpec = {
   ],
   tryThis: [
     "Check your prediction at step 5: who did they hire as their guide, and why? Then count how many steps were planned before the cave.",
-    "Step 8 is the only step about trust. Which earlier steps made it possible to be in that cave, safely supplied, at all?",
+    "Step 8 holds the words of trust. What do the preparations and the words in the cave show together?",
   ],
   limits:
     "The canvas tells only what Sahih al-Bukhari 3905, 2979 and 3653 and Quran 9:40 say, in a simple order; it leaves out every detail those sources do not give. It shows the pattern of planning and trust, not the whole story, and it draws no comparison with any other time or place.",
