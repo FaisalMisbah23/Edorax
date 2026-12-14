@@ -34,7 +34,7 @@ export const hijraPlannedStepsV2: SequenceSpec = {
       to: 1,
       label: "comes at noon",
       title: "Timing and care",
-      note: "The Prophet came to Abu Bakr's house at noon, at an hour when he did not usually visit, with his head covered. He asked that everyone leave before he spoke. Abu Bakr said only his family was there.",
+      note: "The Prophet came to Abu Bakr's house at noon, at an hour when he did not usually visit. He asked that everyone leave before he spoke. Abu Bakr said only his family was there.",
       chips: ["an unusual hour"],
     },
     {
@@ -56,7 +56,7 @@ export const hijraPlannedStepsV2: SequenceSpec = {
       to: 3,
       label: "hires a guide",
       title: "An expert, chosen for skill",
-      note: "They hired a skilled guide from the tribe of Banu ad-Dil, who was not a Muslim at the time. They trusted him and gave him their two camels.",
+      note: "They hired a skilled guide who was not a Muslim at the time. They trusted him and gave him their two camels.",
       chips: ["chosen for skill"],
     },
     {
@@ -72,7 +72,7 @@ export const hijraPlannedStepsV2: SequenceSpec = {
       to: 0,
       label: "milk each evening",
       title: "Supplies nearby",
-      note: "Amir ibn Fuhayra, may Allah be pleased with him, Abu Bakr's freed slave, grazed a flock of sheep near them, brought them milk each evening, and led the sheep away before dawn.",
+      note: "Amir ibn Fuhayra, may Allah be pleased with him, who had been Abu Bakr's slave and was now free, grazed a flock of sheep near them, brought them milk each evening, and led the sheep away before dawn.",
     },
     {
       from: 0,

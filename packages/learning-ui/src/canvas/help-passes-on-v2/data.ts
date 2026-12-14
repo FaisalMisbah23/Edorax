@@ -13,7 +13,7 @@ export const helpPassesOnV2: SequenceSpec = {
   title: "Where does the help go?",
   purpose: "Help passes on from person to person; the return is with Allah, not with the person you helped.",
   summary:
-    "Rania sends Khalil a job lead. Khalil tests Ahmad's portfolio site on his phone and finds two broken links. Ahmad designs a clean layout for Mariam's CV. Mariam corrects the English in a report Rania is writing for a client. Khalil thanks Rania for the lead. Mariam's help goes to Rania, not to Ahmad, and Ahmad helps again by sending Khalil the notes of the Saturday call.",
+    "Rania sends Khalil a job lead. Khalil tests Ahmad's portfolio site on his phone and finds two broken links. Ahmad designs a clean layout for Mariam's CV. Mariam corrects the English in a report Rania is writing for a client. Khalil thanks Rania for the lead. Ahmad does not wait for help to come back to him: he helps again, by sending Khalil the notes of the Saturday call.",
   actors: [
     { name: "Rania", sub: "data analyst" },
     { name: "Khalil", sub: "software tester" },
