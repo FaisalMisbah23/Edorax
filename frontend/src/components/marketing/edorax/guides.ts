@@ -59,11 +59,13 @@ export type GuideContent = {
   closing: { title: string; line: string };
 };
 
-// Infrastructure stage. Linux in Practice and Kubernetes in Practice join this list once they are
-// live in the catalog; until then the shell labs cover Linux and Docker by hand.
+// Infrastructure stage, in the order a learner should take it: Linux, then containers, then
+// Kubernetes, then the tools that set up and configure environments.
 const INFRA_COURSES: GuideCourse[] = [
   { slug: "shell-labs", href: "/labs/shell", title: "Shell labs in the free desktop app", why: "Real Linux machines and containers to break and fix: Linux, Docker, Ansible and Kubernetes tasks." },
+  { slug: "linux-in-practice", title: "Linux in Practice", why: "Find your way on a customer's server and fix what is wrong." },
   { slug: "docker-in-practice", title: "Docker in Practice", why: "Package, run and debug what you built, anywhere." },
+  { slug: "kubernetes-in-practice", title: "Kubernetes in Practice", why: "Run, roll out and fix services in the cluster many customers use." },
   { slug: "terraform-in-practice", title: "Terraform in Practice", why: "Set up a customer's environment the same way every time." },
   { slug: "ansible-in-practice", title: "Ansible in Practice", why: "Configure many servers safely, and run it again." },
   { slug: "networking", title: "Networking, Hands On", why: "Debug the connection between your code and theirs." },
