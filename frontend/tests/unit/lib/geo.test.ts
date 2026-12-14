@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ABOUT_META_DESCRIPTION,
+  AUTHORITATIVE_REFERENCES,
   HOME_FAQS,
   buildAboutJsonLd,
   buildAiFaqJson,
@@ -9,6 +10,7 @@ import {
   buildHomeJsonLd,
   buildLlmsTxt,
   buildRssFeedXml,
+  currentIsoDate,
   discoveryCacheControl,
 } from "@/lib/geo";
 import { META_DESCRIPTION_MAX, META_DESCRIPTION_MIN } from "@/lib/seo";
@@ -57,6 +59,7 @@ describe("geo metadata & discovery helpers", () => {
     expect(types).toEqual(
       expect.arrayContaining([
         "WebSite",
+        "WebPage",
         "Organization",
         "EducationalOrganization",
         "SoftwareApplication",
@@ -66,6 +69,11 @@ describe("geo metadata & discovery helpers", () => {
       ]),
     );
 
+    const webPage = home["@graph"].find((node) => node["@type"] === "WebPage") as Record<string, unknown>;
+    expect(webPage.datePublished).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(webPage.dateModified).toBe(currentIsoDate());
+    expect(webPage.citation).toEqual(AUTHORITATIVE_REFERENCES.map((ref) => ref.url));
+
     const org = home["@graph"].find(
       (node) => Array.isArray(node["@type"]) && node["@type"].includes("Organization"),
     ) as Record<string, unknown>;
@@ -73,7 +81,20 @@ describe("geo metadata & discovery helpers", () => {
     expect(org.contactPoint).toMatchObject({ "@type": "ContactPoint", email: "support@edorax.com" });
 
     const about = buildAboutJsonLd();
-    expect(about["@graph"].some((n) => n["@type"] === "AboutPage")).toBe(true);
+    const aboutPage = about["@graph"].find((n) => n["@type"] === "AboutPage") as Record<string, unknown>;
+    expect(aboutPage).toBeDefined();
+    expect(aboutPage.dateModified).toBe(currentIsoDate());
+    expect(aboutPage.citation).toEqual(AUTHORITATIVE_REFERENCES.map((ref) => ref.url));
+  });
+
+  it("avoids hardcoded stale December 2026 strings and provides https:// authoritative citations", () => {
+    for (const [, answer] of HOME_FAQS) {
+      expect(answer).not.toContain("December 2026");
+    }
+    expect(AUTHORITATIVE_REFERENCES.length).toBeGreaterThanOrEqual(4);
+    for (const ref of AUTHORITATIVE_REFERENCES) {
+      expect(ref.url.startsWith("https://")).toBe(true);
+    }
   });
 
   it("renders /llms.txt and /ai/*.json payloads with live courses and FAQs", () => {
