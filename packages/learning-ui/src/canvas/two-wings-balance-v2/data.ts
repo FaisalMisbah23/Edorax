@@ -1,8 +1,10 @@
 import type { StateMachineSpec } from "../renderers/state-machine/types";
 
 // Steady Hearts course (faith-and-resilience), chapter 4.3 "Hope and fear in
-// balance" (version 2). Same states, edges, edge labels, layout and steps as
-// two-wings-balance; only text changes. Changes: step 2 no longer claims to
+// balance" (version 2). Same states, edges, layout and steps as
+// two-wings-balance; only text changes. Round 2: the three "so" edge labels
+// now name the day instead ("on Monday", "on Thursday", "this week"), so the
+// picture reads as Ahmad's example, not a rule that always gives one result. Changes: step 2 no longer claims to
 // know what the lost client means (we cannot know; do not decide it is a
 // punishment); step 3 cites only Quran 39:53, the verse the chapter teaches;
 // step 8 no longer says the outcome came from the wings; the tryThis lines are
@@ -10,9 +12,9 @@ import type { StateMachineSpec } from "../renderers/state-machine/types";
 export const twoWingsBalanceV2: StateMachineSpec = {
   kind: "state-machine",
   title: "Two wings: hope and fear",
-  purpose: "See how one missing wing breaks the balance, and how adding the missing wing brings a heart back to steady action.",
+  purpose: "Follow Ahmad's week with one wing missing, and then with the missing wing added.",
   summary:
-    "With only fear, Ahmad falls into despair and stops asking; with only hope, he becomes careless about an untruth to a client; adding hope to the first and fear to the second brings both to two wings, which leads to dua and honest work.",
+    "In Ahmad's week, with only fear he falls into despair and stops asking; with only hope he becomes careless about an untruth to a client; with hope added on Monday and care added on Thursday, he makes dua and does honest work.",
   states: [
     { id: "fear", name: "Only fear", sub: "one wing", col: 0, row: 0 },
     { id: "both", name: "Both wings", sub: "hope and fear", col: 1, row: 0 },
@@ -22,11 +24,11 @@ export const twoWingsBalanceV2: StateMachineSpec = {
     { id: "careless", name: "Careless", sub: "wrongs ignored", col: 2, row: 1 },
   ],
   edges: [
-    { from: "fear", to: "despair", label: "so" },
-    { from: "hope", to: "careless", label: "so" },
+    { from: "fear", to: "despair", label: "on Monday" },
+    { from: "hope", to: "careless", label: "on Thursday" },
     { from: "fear", to: "both", label: "add hope" },
     { from: "hope", to: "both", label: "add fear" },
-    { from: "both", to: "steady", label: "so" },
+    { from: "both", to: "steady", label: "this week" },
   ],
   steps: [
     {
@@ -75,7 +77,7 @@ export const twoWingsBalanceV2: StateMachineSpec = {
       state: "both",
       edge: 3,
       title: "Thursday, mended: add fear",
-      note: "The unease he feels about his message is the fear wing working. Fear here is about his own choice, not about events. He writes to the cafe owner with the truth and a real date: Sunday at noon.",
+      note: "He feels uneasy about his message. That unease is care about his own choice, not about events. He writes to the cafe owner with the truth and a real date: Sunday at noon.",
       chips: ["own choices, not events"],
     },
     {
@@ -84,7 +86,7 @@ export const twoWingsBalanceV2: StateMachineSpec = {
       tone: "good",
       outcome: "both wings",
       title: "Steady and acting",
-      note: "By the end of the week: one dua, one pitch sent, one honest correction and one menu delivered on Sunday at 11:00, an hour early. Hope kept him asking, and care kept him honest. The results were Allah's to give.",
+      note: "By the end of the week: one dua, one pitch sent, one honest correction and one menu delivered on Sunday at 11:00, an hour early. In Ahmad's example, hope goes with his dua and care goes with his correction. The results were Allah's to give.",
       chips: ["dua", "pitch sent", "truth told", "menu delivered"],
     },
   ],
@@ -93,5 +95,5 @@ export const twoWingsBalanceV2: StateMachineSpec = {
     "Compare steps 6 and 7. Each evening gets the wing it was missing, not more of the wing it had. If you wish, ask which wing you or Ahmad lose more often.",
   ],
   limits:
-    "The two wings are a picture from a scholar, used to make a Quranic balance easy to see; they are not a measurement, and the canvas does not score anyone's hope, fear or faith. Fear here means care about your own choices only; the canvas never reads a hardship as a punishment.",
+    "The two wings are a picture from a scholar, used to make a Quranic balance easy to see; they are not a measurement, and the canvas does not score anyone's hope, fear or faith. Fear here means the awareness that keeps you careful about your own choices; the canvas never reads a hardship as a punishment.",
 };

@@ -3,19 +3,20 @@ import type { StateMachineSpec } from "../renderers/state-machine/types";
 // Steady Hearts course (faith-and-resilience), chapter 3.2 "What sabr is, and
 // what it is not". Mariam's first days after a scholarship rejection: tears at
 // the first shock, right words, asking for help and a small step are all inside
-// sabr, and when sadness returns she steadies herself again; deciding to stop
-// for good is giving up. Rest is not giving up. See spec.md.
+// sabr, and when sadness returns she steadies herself again. Rest and a change
+// of plans are human; the road to watch for is despair of Allah's mercy
+// (Quran 12:87). See spec.md.
 export const sabrKeepsMovingV2: StateMachineSpec = {
   kind: "state-machine",
   title: "Sabr keeps moving",
   purpose: "Follow Mariam from the rejection email to her first small step, and see what sabr includes.",
   summary:
-    "After the rejection email, Mariam meets the first shock with tears, holds steady with right words and nothing against Allah, asks her mother and her mentor for help, and takes a small next step; when sadness returns, she steadies herself again. The other road, deciding to stop for good, is giving up. Quiet days and rest are human, and they are not giving up.",
+    "After the rejection email, Mariam meets the first shock with tears, holds steady with right words and nothing against Allah, asks her mother and her mentor for help, and takes a small next step; when sadness returns, she steadies herself again. Rest and a change of plans are human. The road to watch for is losing hope in Allah's relief and mercy (Quran 12:87).",
   states: [
     { id: "shock", name: "First shock", sub: "tears are allowed", col: 0, row: 0 },
     { id: "words", name: "Right words", sub: "nothing against Allah", col: 1, row: 0 },
     { id: "help", name: "Ask for help", sub: "mother and mentor", col: 2, row: 0 },
-    { id: "giveup", name: "Give up", sub: "stop for good", col: 0, row: 1 },
+    { id: "giveup", name: "Lose hope", sub: "despair", col: 0, row: 1 },
     { id: "again", name: "Sad day again", sub: "a friend's news", col: 1, row: 1 },
     { id: "step", name: "A small step", sub: "back to lessons", col: 2, row: 1 },
   ],
@@ -75,22 +76,22 @@ export const sabrKeepsMovingV2: StateMachineSpec = {
     {
       state: "giveup",
       edge: 5,
-      tone: "bad",
-      outcome: "giving up",
+      tone: "warn",
+      outcome: "the road to watch",
       title: "The other road",
-      note: "A few quiet days and some rest are human, and they are not giving up. Giving up would be deciding to stop for good: cancelling every lesson and never applying again. Sabr is not giving up.",
+      note: "A few quiet days, some rest, even a change of plans: these are human, and none of them shows a lack of patience. The road to watch for is losing hope in Allah's relief and mercy. Yaqub, peace be upon him, told his sons not to despair of it (Quran 12:87).",
     },
     {
       state: "step",
       tone: "good",
       outcome: "what sabr is",
       title: "Sabr is steadiness that keeps acting",
-      note: "Tears, right words, rest, asking for help and steadying yourself again can all sit inside sabr. Deciding to stop for good is the road on this map that is not sabr.",
+      note: "Tears, right words, rest, asking for help, changing plans and steadying yourself again can all sit inside sabr. And whenever hope feels far, Allah's relief and mercy are still there to turn to (Quran 12:87).",
     },
   ],
   tryThis: [
     "At step 6, check the prediction you made above the canvas: can patience grow in a person who keeps trying?",
-    "Compare step 4 with step 7. Both can look calm from outside. What is the difference you could see in a week?",
+    "Compare step 4 with step 7. What helps Mariam keep hope at step 4?",
   ],
   limits:
     "This is one person's first days after one loss, drawn as a simple map. Real grief does not move in a straight line: sad days come back, and a person may move between these states many times. The canvas shows what sabr includes and excludes; it does not measure anyone's faith or patience.",

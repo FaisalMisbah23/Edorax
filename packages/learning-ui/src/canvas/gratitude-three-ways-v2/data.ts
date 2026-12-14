@@ -5,8 +5,9 @@ import type { SequenceSpec } from "../renderers/sequence/types";
 // gratitude-three-ways; only text changes. Changes: step 6 now gives the
 // meaning of Sahih Muslim 2963 in the dossier's words (the old note added
 // "also" and "given less"), and the second tryThis line is optional and offers
-// Ahmad's case. Every fact (names, $105, 8 to 11 pieces, 23:00) matches the
-// chapter.
+// Ahmad's case. Round 2: step 1 no longer gives the $105 total (the chapter
+// does not), and step 3 adds the grading of Sunan Abi Dawud 4811. Every fact
+// (names, 8 to 11 pieces, 23:00) matches the chapter.
 export const gratitudeThreeWaysV2: SequenceSpec = {
   kind: "sequence",
   title: "Gratitude in three places",
@@ -25,7 +26,7 @@ export const gratitudeThreeWaysV2: SequenceSpec = {
       to: 0,
       label: "notices",
       title: "In the heart: notice",
-      note: "Ahmad does not feel grateful tonight, and he starts anyway. Before the data hour, he writes three blessings from this week: Yousef's data, two clients who paid $105 in total, and the falafel menu that customers ask about. He sees them as gifts from Allah, not luck. Whoever is grateful is grateful for his own good (Quran 31:12).",
+      note: "Ahmad does not feel grateful tonight, and he starts anyway. Before the data hour, he writes three blessings from this week: Yousef's data, two paying clients, and the falafel menu that customers ask about. He sees them as gifts from Allah, not luck. Whoever is grateful is grateful for his own good (Quran 31:12).",
       chips: ["three blessings", "Quran 31:12"],
     },
     {
@@ -41,7 +42,7 @@ export const gratitudeThreeWaysV2: SequenceSpec = {
       to: 3,
       label: "thank you, brother",
       title: "Thank the person who helped",
-      note: "At dinner he thanks Yousef specifically: for the data every night, which is how he reaches his clients, and for checking his portfolio every week. Whoever does not thank people does not thank Allah (Sunan Abi Dawud 4811).",
+      note: "At dinner he thanks Yousef specifically: for the data every night, which is how he reaches his clients, and for checking his portfolio every week. Whoever does not thank people does not thank Allah (Sunan Abi Dawud 4811, graded sahih by al-Albani).",
       chips: ["specific thanks", "Sunan Abi Dawud 4811"],
     },
     {

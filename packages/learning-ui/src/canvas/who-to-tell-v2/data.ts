@@ -20,7 +20,7 @@ export const whoToTellV2: StateMachineSpec = {
     { id: "mentor", name: "Your mentor", sub: "or the coordinator", col: 2, row: 0 },
     { id: "pro", name: "Doctor, counsellor", sub: "treatment", col: 2, row: 1 },
     { id: "plan", name: "A plan with care", sub: "rest, treat, pray", col: 1, row: 1 },
-    { id: "alone", name: "Carry it alone", sub: "it gets heavier", col: 0, row: 1 },
+    { id: "alone", name: "Carry it alone", sub: "still heavy", col: 0, row: 1 },
   ],
   edges: [
     { from: "heavy", to: "trust", label: "yes" },
@@ -40,7 +40,7 @@ export const whoToTellV2: StateMachineSpec = {
       state: "alone",
       edge: 1,
       tone: "bad",
-      outcome: "heavier",
+      outcome: "still heavy",
       title: "If she tells nobody",
       note: "She tells herself that everyone else has real problems, and that resting now would be lazy. The people who care about her do not know yet, so they cannot help. The weeks stay heavy, and she carries them alone.",
     },

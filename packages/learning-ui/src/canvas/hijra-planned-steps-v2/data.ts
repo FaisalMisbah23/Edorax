@@ -93,7 +93,7 @@ export const hijraPlannedStepsV2: SequenceSpec = {
     },
   ],
   tryThis: [
-    "Check your prediction at step 5: who did they hire as their guide, and why? Then count how many steps were planned before the cave.",
+    "Check your prediction at step 5: who did they hire as their guide, and why? Then notice the preparation and support before and during the stay in the cave.",
     "Step 8 holds the words of trust. What do the preparations and the words in the cave show together?",
   ],
   limits:

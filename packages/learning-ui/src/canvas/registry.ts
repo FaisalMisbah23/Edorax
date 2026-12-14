@@ -63,6 +63,7 @@ import { worryOrNextStepV2 } from "./worry-or-next-step-v2/data";
 import { aHardWeekTwoReadings } from "./a-hard-week-two-readings/data";
 import { actNotIfOnly } from "./act-not-if-only/data";
 import { birdsGoOut } from "./birds-go-out/data";
+import { birdsGoOutV2 } from "./birds-go-out-v2/data";
 import { interviewPowerPlan } from "./interview-power-plan/data";
 import { interviewPowerPlanV2 } from "./interview-power-plan-v2/data";
 import { hijraPlannedSteps } from "./hijra-planned-steps/data";
@@ -72,6 +73,7 @@ import { sabrKeepsMovingV2 } from "./sabr-keeps-moving-v2/data";
 import { wordsForTheDay } from "./words-for-the-day/data";
 import { wordsForTheDayV2 } from "./words-for-the-day-v2/data";
 import { yusufWaitingWell } from "./yusuf-waiting-well/data";
+import { yusufWaitingWellV2 } from "./yusuf-waiting-well-v2/data";
 import { gratitudeThreeWays } from "./gratitude-three-ways/data";
 import { gratitudeThreeWaysV2 } from "./gratitude-three-ways-v2/data";
 import { twoWingsBalance } from "./two-wings-balance/data";
@@ -1236,6 +1238,7 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "a-hard-week-two-readings": aHardWeekTwoReadings,
   "act-not-if-only": actNotIfOnly,
   "birds-go-out": birdsGoOut,
+  "birds-go-out-v2": birdsGoOutV2,
   "interview-power-plan": interviewPowerPlan,
   "interview-power-plan-v2": interviewPowerPlanV2,
   "hijra-planned-steps": hijraPlannedSteps,
@@ -1245,6 +1248,7 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "words-for-the-day": wordsForTheDay,
   "words-for-the-day-v2": wordsForTheDayV2,
   "yusuf-waiting-well": yusufWaitingWell,
+  "yusuf-waiting-well-v2": yusufWaitingWellV2,
   "gratitude-three-ways": gratitudeThreeWays,
   "gratitude-three-ways-v2": gratitudeThreeWaysV2,
   "two-wings-balance": twoWingsBalance,

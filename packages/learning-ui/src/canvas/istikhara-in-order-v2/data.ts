@@ -89,7 +89,7 @@ export const istikharaInOrderV2: StateMachineSpec = {
       tone: "good",
       outcome: "contract sent",
       title: "Watch whether the way opens, and trust Allah",
-      note: "By Wednesday the startup agrees to the call times and sends the contract. This is Rania's story; it does not tell us how Allah answered her du'a, and it is not a promise about anyone's outcome. If a step meets an obstacle, that is a reason to check the facts and the plan again, not a verdict from Allah. Scholars differ on how much weight to give a feeling in the heart; ask a scholar you trust. You may repeat istikhara. Once you have decided, put your trust in Allah (Quran 3:159).",
+      note: "By Wednesday the startup agrees to the call times and sends the contract. This is Rania's story; it does not tell us how Allah answered her du'a, and it is not a promise about anyone's outcome. If a step meets an obstacle, check the facts and the plan again; do not decide on your own that Allah has said no. Scholars differ on how much weight to give a feeling in the heart; ask a scholar you trust. You may repeat istikhara. Once you have decided, put your trust in Allah (Quran 3:159).",
     },
   ],
   tryThis: [

@@ -3,20 +3,21 @@ import type { StateMachineSpec } from "../renderers/state-machine/types";
 // Steady Hearts course (faith-and-resilience), chapter 6.4 "After a failure".
 // Tariq's steps after delivering nine days late without a message and losing
 // the client: name it honestly (a lost client is not a sin; the silence was a
-// wrong), put it right with the client, learn so it does not happen twice
+// wrong), put it right with the client, learn what may help next time
 // (Sahih al-Bukhari 6133), turn back to Allah where he did wrong (Quran 7:23,
 // 3:135, Sahih Muslim 2749), and start again. "If only" is drawn as a refused
 // move that leaves him where he was (Sahih Muslim 2664). See spec.md.
 // Version 2: same states, edges, edge labels and layout as starting-again-steps;
 // only text changes. After the round 1 critiques (qa/v2-merge-m06.md): the owner's
 // reply is no longer told (the chapter does not know it), Sahih Muslim 2749 is
-// given as its own words, and the last try-this asks what "might have helped".
+// given as its own words, and the last try-this asks what "might have helped". Round 2: no
+// fee amount (6.1 no longer gives one), and learning is "what may help next time".
 export const startingAgainStepsV2: StateMachineSpec = {
   kind: "state-machine",
   title: "Starting again, one step at a time",
   purpose: "Follow Tariq from a lost client to a fresh start, and see why 'if only' leads nowhere.",
   summary:
-    "After a setback, Tariq names what happened honestly, keeping the lost client (not a sin) apart from his silence (a wrong). He puts it right with the client, learns what to change so it does not happen twice, turns back to Allah for the wrong he did, and starts again the next morning. Saying 'if only' leaves him stuck where he started.",
+    "After a setback, Tariq names what happened honestly, keeping the lost client (not a sin) apart from his silence (a wrong). He puts it right with the client, learns what to change so it is less likely to happen again, turns back to Allah for the wrong he did, and starts again the next morning. Saying 'if only' leaves him stuck where he started.",
   states: [
     { id: "setback", name: "Setback", sub: "nine days late", col: 0, row: 0 },
     { id: "name", name: "Name it", sub: "honestly", col: 1, row: 0 },
@@ -37,7 +38,7 @@ export const startingAgainStepsV2: StateMachineSpec = {
     {
       state: "setback",
       title: "The setback",
-      note: "Tariq delivered the travel agency's booking site nine days late, with two bugs, and without a message while he was late. The owner did not pay the second $600 and ended the contract.",
+      note: "Tariq delivered the travel agency's booking site nine days late, with two bugs, and without a message while he was late. The owner did not pay the rest of the fee and ended the contract.",
       chips: ["9 days late", "no message", "client lost"],
     },
     {
@@ -66,7 +67,7 @@ export const startingAgainStepsV2: StateMachineSpec = {
     {
       state: "learn",
       edge: 2,
-      title: "Learn so it does not happen twice",
+      title: "Learn what may help next time",
       note: "A believer is not stung from the same hole twice (Sahih al-Bukhari 6133). He changes the causes: at most two projects at once, three spare days in every estimate, and a message to the client on the first day he sees a delay.",
       chips: ["two projects at most", "3 spare days", "tell on day one"],
     },
