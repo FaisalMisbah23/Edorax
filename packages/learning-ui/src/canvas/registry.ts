@@ -65,6 +65,7 @@ import { actNotIfOnly } from "./act-not-if-only/data";
 import { birdsGoOut } from "./birds-go-out/data";
 import { interviewPowerPlan } from "./interview-power-plan/data";
 import { hijraPlannedSteps } from "./hijra-planned-steps/data";
+import { hijraPlannedStepsV2 } from "./hijra-planned-steps-v2/data";
 import { sabrKeepsMoving } from "./sabr-keeps-moving/data";
 import { sabrKeepsMovingV2 } from "./sabr-keeps-moving-v2/data";
 import { wordsForTheDay } from "./words-for-the-day/data";
@@ -79,6 +80,7 @@ import { littleAndOften } from "./little-and-often/data";
 import { startingAgainSteps } from "./starting-again-steps/data";
 import { helpPassesOn } from "./help-passes-on/data";
 import { whoToTell } from "./who-to-tell/data";
+import { whoToTellV2 } from "./who-to-tell-v2/data";
 import { aiMissingContext } from "./ai-missing-context/data";
 import { whoMakesTheCall } from "./who-makes-the-call/data";
 import { answersOrHints } from "./answers-or-hints/data";
@@ -1228,6 +1230,7 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "birds-go-out": birdsGoOut,
   "interview-power-plan": interviewPowerPlan,
   "hijra-planned-steps": hijraPlannedSteps,
+  "hijra-planned-steps-v2": hijraPlannedStepsV2,
   "sabr-keeps-moving": sabrKeepsMoving,
   "sabr-keeps-moving-v2": sabrKeepsMovingV2,
   "words-for-the-day": wordsForTheDay,
@@ -1242,6 +1245,7 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "starting-again-steps": startingAgainSteps,
   "help-passes-on": helpPassesOn,
   "who-to-tell": whoToTell,
+  "who-to-tell-v2": whoToTellV2,
   "ai-missing-context": aiMissingContext,
   "who-makes-the-call": whoMakesTheCall,
   "answers-or-hints": answersOrHints,
