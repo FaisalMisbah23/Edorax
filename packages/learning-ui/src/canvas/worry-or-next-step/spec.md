@@ -3,7 +3,7 @@ artifact: canvas-spec
 course: faith-and-resilience
 chapter: 01.02-what-only-allah-knows
 slug: worry-or-next-step
-version: 1
+version: 2
 owner: interaction-designer
 renderer: state-machine (HTML controls, inline SVG states)
 ---
@@ -22,7 +22,7 @@ The chapter tells the sort in prose. Stepping through it one move at a time lets
 - Inputs: none beyond the shared step controls (Back, Next, Play, step chips).
 - Outputs: the highlighted state, the active edge, the step note and chips.
 - Rule: six states in a fixed snake (loop, list, only Allah knows, mine to do, today's step, step taken); five edges; seven steps, the last revisiting the loop as the outcome of skipping the sort.
-- Facts from chapter 1.2: the client has been silent for 7 days; about 6 hours of power a day; six questions, five of them about the unseen; the follow-up is sent at 10:00; two proposals the next day. Sources named in notes: Quran 6:59.
+- Facts from chapter 1.2 (version 2 voice, 2026-12-14): Sunday, a week since the draft; a kind follow-up already sent on Wednesday; six questions, five of them about the unseen (no payment amount is named); today's step is two proposals for new work at 10:00; interview notes the next day. Sources named in notes: Quran 6:59, and Abu Hurairah's du'a for his mother (Sahih Muslim 2491) by name only.
 - Assumptions: one person, one week, one step chosen for today.
 - Limitations: real questions can be partly known; some steps take more than a day. The canvas measures nothing about faith or decree; it models the learner's own sorting and steps.
 
