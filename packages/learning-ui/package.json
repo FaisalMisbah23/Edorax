@@ -452,6 +452,7 @@
     "./canvas/who-to-tell/data": "./src/canvas/who-to-tell/data.ts",
     "./canvas/words-for-the-day/data": "./src/canvas/words-for-the-day/data.ts",
     "./canvas/worry-or-next-step/data": "./src/canvas/worry-or-next-step/data.ts",
+    "./canvas/worry-or-next-step-v2/data": "./src/canvas/worry-or-next-step-v2/data.ts",
     "./canvas/yusuf-waiting-well/data": "./src/canvas/yusuf-waiting-well/data.ts",
     "./canvas/prefill-decode-steps/data": "./src/canvas/prefill-decode-steps/data.ts",
     "./canvas/kv-cache-per-token/data": "./src/canvas/kv-cache-per-token/data.ts",

@@ -58,6 +58,7 @@ export const CANVAS_SLUGS = [
   "weak-strong-fixes",
   "who-got-the-survey",
   "worry-or-next-step",
+  "worry-or-next-step-v2",
   "a-hard-week-two-readings",
   "act-not-if-only",
   "birds-go-out",

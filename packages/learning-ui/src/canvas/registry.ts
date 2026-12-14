@@ -59,6 +59,7 @@ import { targetLooksGood } from "./target-looks-good/data";
 import { weakStrongFixes } from "./weak-strong-fixes/data";
 import { whoGotTheSurvey } from "./who-got-the-survey/data";
 import { worryOrNextStep } from "./worry-or-next-step/data";
+import { worryOrNextStepV2 } from "./worry-or-next-step-v2/data";
 import { aHardWeekTwoReadings } from "./a-hard-week-two-readings/data";
 import { actNotIfOnly } from "./act-not-if-only/data";
 import { birdsGoOut } from "./birds-go-out/data";
@@ -1220,6 +1221,7 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "weak-strong-fixes": weakStrongFixes,
   "who-got-the-survey": whoGotTheSurvey,
   "worry-or-next-step": worryOrNextStep,
+  "worry-or-next-step-v2": worryOrNextStepV2,
   "a-hard-week-two-readings": aHardWeekTwoReadings,
   "act-not-if-only": actNotIfOnly,
   "birds-go-out": birdsGoOut,
