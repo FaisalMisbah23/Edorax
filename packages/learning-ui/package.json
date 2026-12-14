@@ -426,6 +426,7 @@
     "./canvas/rania-two-offers/data": "./src/canvas/rania-two-offers/data.ts",
     "./canvas/reuse-open-source-safely/data": "./src/canvas/reuse-open-source-safely/data.ts",
     "./canvas/sabr-keeps-moving/data": "./src/canvas/sabr-keeps-moving/data.ts",
+    "./canvas/sabr-keeps-moving-v2/data": "./src/canvas/sabr-keeps-moving-v2/data.ts",
     "./canvas/same-work-two-intentions/data": "./src/canvas/same-work-two-intentions/data.ts",
     "./canvas/six-month-hours-split/data": "./src/canvas/six-month-hours-split/data.ts",
     "./canvas/skill-slot-block-claims/data": "./src/canvas/skill-slot-block-claims/data.ts",

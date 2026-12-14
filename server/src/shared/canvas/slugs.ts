@@ -65,6 +65,7 @@ export const CANVAS_SLUGS = [
   "interview-power-plan",
   "hijra-planned-steps",
   "sabr-keeps-moving",
+  "sabr-keeps-moving-v2",
   "words-for-the-day",
   "yusuf-waiting-well",
   "gratitude-three-ways",

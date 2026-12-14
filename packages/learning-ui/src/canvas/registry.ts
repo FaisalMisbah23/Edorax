@@ -66,6 +66,7 @@ import { birdsGoOut } from "./birds-go-out/data";
 import { interviewPowerPlan } from "./interview-power-plan/data";
 import { hijraPlannedSteps } from "./hijra-planned-steps/data";
 import { sabrKeepsMoving } from "./sabr-keeps-moving/data";
+import { sabrKeepsMovingV2 } from "./sabr-keeps-moving-v2/data";
 import { wordsForTheDay } from "./words-for-the-day/data";
 import { yusufWaitingWell } from "./yusuf-waiting-well/data";
 import { gratitudeThreeWays } from "./gratitude-three-ways/data";
@@ -1228,6 +1229,7 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "interview-power-plan": interviewPowerPlan,
   "hijra-planned-steps": hijraPlannedSteps,
   "sabr-keeps-moving": sabrKeepsMoving,
+  "sabr-keeps-moving-v2": sabrKeepsMovingV2,
   "words-for-the-day": wordsForTheDay,
   "yusuf-waiting-well": yusufWaitingWell,
   "gratitude-three-ways": gratitudeThreeWays,
