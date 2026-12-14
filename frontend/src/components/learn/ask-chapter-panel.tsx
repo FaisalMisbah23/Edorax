@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { SafeMarkdown } from "@/components/learn/safe-markdown";
 import { PracticeQuizPanel } from "@/components/learn/practice-quiz-panel";
+import { VoiceAiWidget } from "@/components/voice/VoiceAiWidget";
 import { useAskChapter } from "@/components/learn/ask-chapter-context";
 import { QUESTION_MAX, isAskable, remainingLabel, showCounter } from "@/lib/chapter-question";
 import { markdownToPlainText } from "@/lib/safe-markdown";
@@ -16,10 +17,11 @@ import { cn } from "@/lib/utils";
  * questions. The inline card and the floating window both render this, so they behave the same.
  */
 export function AskChapterBody({ className }: { className?: string }) {
-  const { ask: chapter, tab, setTab } = useAskChapter();
+  const { chapterId, ask: chapter, tab, setTab } = useAskChapter();
   const ids = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [voiceMode, setVoiceMode] = useState<"learn-new" | "recall">("learn-new");
   const { status, question, setQuestion, asked, answer, error, asking, followUp, setFollowUp, earlier, copied, starters, locked, finished } = chapter;
   if (!status) return null;
 
@@ -29,18 +31,18 @@ export function AskChapterBody({ className }: { className?: string }) {
   const live = asking ? "Working on your answer." : (error ?? (finished ? `Answer: ${markdownToPlainText(answer)}` : ""));
 
   const modeTabs = (
-    <div role="tablist" aria-label="AI study mode" className="grid grid-cols-2 gap-1 rounded-lg bg-secondary p-1">
+    <div role="tablist" aria-label="AI study mode" className="grid grid-cols-3 gap-1 rounded-lg bg-secondary p-1">
       <button
         type="button"
         role="tab"
         aria-selected={tab === "ask"}
         onClick={() => setTab("ask")}
         className={cn(
-          "min-h-9 rounded-md px-3 text-sm font-semibold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
+          "min-h-9 rounded-md px-2.5 text-sm font-semibold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
           tab === "ask" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
         )}
       >
-        Ask a question
+        Ask
       </button>
       <button
         type="button"
@@ -48,11 +50,23 @@ export function AskChapterBody({ className }: { className?: string }) {
         aria-selected={tab === "quiz"}
         onClick={() => setTab("quiz")}
         className={cn(
-          "min-h-9 rounded-md px-3 text-sm font-semibold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
+          "min-h-9 rounded-md px-2.5 text-sm font-semibold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
           tab === "quiz" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
         )}
       >
-        Practice quiz
+        Quiz
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "voice"}
+        onClick={() => setTab("voice")}
+        className={cn(
+          "min-h-9 rounded-md px-2.5 text-sm font-semibold transition-colors outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow",
+          tab === "voice" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+        )}
+      >
+        Voice
       </button>
     </div>
   );
@@ -62,6 +76,48 @@ export function AskChapterBody({ className }: { className?: string }) {
       <div className={cn("space-y-4", className)}>
         {modeTabs}
         <PracticeQuizPanel />
+      </div>
+    );
+  }
+
+  if (tab === "voice") {
+    return (
+      <div className={cn("space-y-3", className)}>
+        {modeTabs}
+        <div role="group" aria-label="Voice study mode" className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setVoiceMode("learn-new")}
+            aria-pressed={voiceMode === "learn-new"}
+            className={cn(
+              "min-h-10 flex-1 border px-3 text-xs font-bold uppercase tracking-wider transition-colors",
+              voiceMode === "learn-new"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-background text-foreground hover:border-foreground"
+            )}
+          >
+            Learn new
+          </button>
+          <button
+            type="button"
+            onClick={() => setVoiceMode("recall")}
+            aria-pressed={voiceMode === "recall"}
+            className={cn(
+              "min-h-10 flex-1 border px-3 text-xs font-bold uppercase tracking-wider transition-colors",
+              voiceMode === "recall"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-background text-foreground hover:border-foreground"
+            )}
+          >
+            Recall drill
+          </button>
+        </div>
+        <VoiceAiWidget
+          mode={voiceMode}
+          variant="drawer"
+          chapterId={chapterId}
+          title={voiceMode === "recall" ? "Recall this chapter from memory" : "Talk through this chapter"}
+        />
       </div>
     );
   }
@@ -263,7 +319,7 @@ export function AskChapterPanel() {
         <span className="min-w-0 flex-1">
           <span className="block text-base font-bold text-foreground">Ask about this chapter</span>
           <span className="mt-0.5 block text-sm text-muted-foreground">
-            {outOfQuestions ? "You have used today's questions. They come back tomorrow." : "Quick questions and practice quizzes."}
+            {outOfQuestions ? "You have used today's questions. They come back tomorrow." : "Quick questions, practice quizzes, and voice study."}
           </span>
         </span>
         <ChevronDown className={cn("size-5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden />

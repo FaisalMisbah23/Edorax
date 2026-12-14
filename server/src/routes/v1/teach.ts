@@ -1,4 +1,5 @@
 import { requireInstructorWithdrawals } from "../../middlewares/instructor-withdrawals.js";
+import { loadCoursesOverview } from "../../services/teach/courses-overview.js";
 import { raw, Router } from "express";
 import { ok } from "../../utils/responses.js";
 import { loadTeachCourseScoreReport } from "../../services/courses/score-reports.js";
@@ -24,6 +25,10 @@ import {
   campaignIdParams,
   chapterDraftBody,
   courseInstructorInviteBody,
+  courseTransferOrganizationBody,
+  courseTransferEmailBody,
+  courseTransferParams,
+  courseTransferTokenParams,
   courseInstructorInviteParams,
   courseInstructorMemberParams,
   courseInstructorPendingInviteParams,
@@ -39,8 +44,11 @@ import {
   createModuleBody,
   deleteCourseBody,
   enrollmentIdParams,
+  learnerUserIdParams,
   helpInboxQuery,
   nudgeManyBody,
+  sendLearnerMessagesBody,
+  giveKudosBody,
   acceptAiDraftsBody,
   aiGradingBody,
   bulkCourseSettingsBody,
@@ -54,6 +62,7 @@ import {
   renameModuleBody,
   removeChapterBody,
   reportsQuery,
+  diagnosticsQuery,
   requestWithdrawalBody,
   responseIdParams,
   reviewQueueQuery,
@@ -83,6 +92,7 @@ const router = Router();
 router.use(authenticate, requireVerified, requireInstructor);
 
 router.get("/workspace", teach.getWorkspace);
+router.get("/dashboard", teach.getDashboard);
 router.get("/wallet", teach.getWallet);
 router.post("/wallet/withdraw", requireInstructorWithdrawals, validateBody(requestWithdrawalBody), teach.requestWithdrawal);
 router.get("/campaigns", teach.getCampaigns);
@@ -104,6 +114,10 @@ router.patch("/audiobooks/:audiobookId/tracks/:trackId", validate({ params: audi
 router.delete("/audiobooks/:audiobookId/tracks/:trackId", validateParams(audiobookTrackParams), audiobooks.teachRemoveTrack);
 
 router.get("/courses", teach.listCourses);
+// Every course with learner numbers and the private 1 to 10 scores, for the Courses overview page.
+router.get("/courses/overview", async (req, res) => {
+  ok(res, await loadCoursesOverview(req.user!));
+});
 router.post(
   "/courses/import",
   requireZipImport,
@@ -138,6 +152,11 @@ router.post("/courses/:courseId/announcements/test", validate({ params: courseId
 router.post("/courses/:courseId/announcements", validate({ params: courseIdParams, body: announcementSendBody }), teach.sendAnnouncement);
 router.post("/courses/:courseId/media/:purpose", raw({ type: "image/*", limit: "8mb" }), media.upload);
 router.post("/courses/:courseId/instructor-invites", validate({ params: courseIdParams, body: courseInstructorInviteBody }), teach.inviteCourseInstructor);
+router.get("/courses/:courseId/transfer", validateParams(courseIdParams), teach.getCourseTransferOptions);
+router.post("/courses/:courseId/transfer/organization", validate({ params: courseIdParams, body: courseTransferOrganizationBody }), teach.transferCourseToOrganization);
+router.post("/courses/:courseId/transfer/email", validate({ params: courseIdParams, body: courseTransferEmailBody }), teach.inviteCourseTransfer);
+router.delete("/courses/:courseId/transfer/:transferId", validateParams(courseTransferParams), teach.revokeCourseTransfer);
+router.post("/course-transfers/:token/accept", validateParams(courseTransferTokenParams), teach.acceptCourseTransfer);
 router.post("/instructor-invites/:token/accept", validateParams(courseInstructorInviteParams), teach.acceptCourseInstructorInvite);
 router.delete("/courses/:courseId/instructors/:userId", validateParams(courseInstructorMemberParams), teach.removeCourseInstructor);
 router.delete("/courses/:courseId/instructor-invites/:inviteId", validateParams(courseInstructorPendingInviteParams), teach.revokeCourseInstructorInvite);
@@ -164,6 +183,7 @@ router.post("/chapters/:chapterId/publish", validateParams(chapterIdParams), tea
 router.delete("/chapters/:chapterId", validate({ params: chapterIdParams, body: removeChapterBody }), teach.removeChapter);
 
 router.get("/mentees", teach.listAllMentees);
+router.get("/learners/:userId/monitor", validateParams(learnerUserIdParams), teach.getLearnerMonitor);
 router.get("/courses/:courseSlug/mentees", validateParams(courseSlugParams), teach.listMentees);
 router.get("/courses/:courseSlug/mentees/:enrollmentId", validateParams(menteeParams), teach.getMenteeEvaluation);
 router.get("/courses/:courseSlug/mentees/:enrollmentId/integrity", validateParams(menteeParams), integrity.menteeIntegrity);
@@ -172,10 +192,15 @@ router.post("/courses/:courseId/invites/assign", validate({ params: courseIdPara
 router.post("/courses/:courseId/invites/link", validateParams(courseIdParams), teach.createInviteLink);
 router.delete("/courses/:courseId/invites/:inviteId", validateParams(inviteParams), teach.revokeInvite);
 router.post("/enrollments/nudge", validate({ body: nudgeManyBody }), teach.nudgeMany);
+// One private message to each learner, in their conversation with you.
+router.post("/messages", validate({ body: sendLearnerMessagesBody }), teach.sendMessages);
+// One-click kudos with an optional note, to one learner or many.
+router.post("/kudos", validate({ body: giveKudosBody }), teach.giveKudos);
 router.post("/enrollments/:enrollmentId/nudge", validateParams(enrollmentIdParams), teach.nudgeMentee);
 router.post("/enrollments/:enrollmentId/repair-progress", validateParams(enrollmentIdParams), teach.repairProgress);
 
 router.get("/courses/:courseSlug/reports", validate({ params: courseSlugParams, query: reportsQuery }), teach.getCourseReport);
+router.get("/courses/:courseSlug/diagnostics", validate({ params: courseSlugParams, query: diagnosticsQuery }), teach.getCourseDiagnostics);
 router.get("/courses/:courseSlug/reports/export", validateParams(courseSlugParams), teach.exportCourseReport);
 router.get("/courses/:courseSlug/activity", validateParams(courseSlugParams), teach.getCourseActivity);
 // What learners privately scored: the course, each chapter and the written reasons.

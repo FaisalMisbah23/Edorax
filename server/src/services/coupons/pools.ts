@@ -10,6 +10,7 @@ export type CreateCouponPoolInput = {
   code?: string | null;
   percentOff?: number;
   maxRedemptions: number;
+  maxSpendCents?: number | null;
   expiresAt?: Date | null;
 };
 
@@ -62,6 +63,7 @@ export async function createCouponPool(input: CreateCouponPoolInput) {
       code: normalizeCode(input.code),
       percentOff,
       maxRedemptions: input.maxRedemptions,
+      maxSpendCents: input.maxSpendCents ?? null,
       expiresAt: input.expiresAt ?? null,
     },
   });
@@ -93,6 +95,8 @@ export async function listCouponPools(organizationId: string) {
     code: pool.code,
     percentOff: pool.percentOff,
     maxRedemptions: pool.maxRedemptions,
+    maxSpendCents: pool.maxSpendCents,
+    spentCents: pool.spentCents,
     redemptionCount: pool.redemptionCount,
     reservedCount: countByPool.get(pool.id)?.reserved ?? 0,
     redeemedCount: countByPool.get(pool.id)?.redeemed ?? 0,

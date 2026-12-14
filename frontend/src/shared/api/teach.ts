@@ -55,7 +55,10 @@ export type MentorSidebarCourse = {
   id: string;
   slug: string;
   title: string;
+  coverUrl?: string | null;
   status: CourseStatus;
+  /** True when the course belongs to an organization; its admins manage pricing, discounts and earnings. */
+  organizationOwned?: boolean;
   chapterCount: number;
   learnerCount: number;
   pendingReviews: number;
@@ -141,6 +144,7 @@ export type CourseBuilderModule = {
 
 export type CourseBuilderCourse = {
   id: string;
+  organizationId: string | null;
   slug: string;
   title: string;
   description: string | null;
@@ -174,6 +178,10 @@ export type CourseSettingsView = Pick<CourseBuilderCourse,
   "estimatedHours" | "category" | "subcategory" | "tags" | "sequential" | "lockScope" | "coverUrl" | "status" | "pricingType" |
   "priceCents" | "currency" | "integrityMode"
 > & {
+  /** Set for an organization course. Its pricing and discounts belong to the organization's admins. */
+  organizationId: string | null;
+  /** True when the viewer may not change the price: an organization course and they are not an organization admin. */
+  pricingManagedByOrganization: boolean;
   /** What applies to this course today (its own value or the owner's default). */
   autoGradeOpenQuestions: boolean;
   /** AI grading as set on the AI grading page. Missing from an older API. */
@@ -323,6 +331,8 @@ export type CourseMenteesView = {
     openHelpRequests: number;
     inactive: number;
   };
+  /** Set when the request asked for a list (any filter, sort or page): one page of people. */
+  list?: MenteeListPage;
 };
 
 /** GET /api/v1/teach/mentees: every learner across the courses this instructor runs. */
@@ -335,6 +345,118 @@ export type AllMenteesView = {
   mentees: MenteeRosterItem[];
   attentionMentees: MenteeRosterItem[];
   summary: CourseMenteesView["summary"];
+  /** Set when the request asked for a list (any filter, sort or page): one page of people. */
+  list?: MenteeListPage;
+};
+
+// ---------------------------------------------------------------------------
+// Learner list query (filters, sort and pages done on the server)
+//
+// GET /api/v1/teach/mentees and /teach/courses/:slug/mentees take these as query parameters.
+// Without any of them the endpoints answer as before (every row, no `list`), so an older web
+// app keeps working while the API is ahead of it.
+
+export const MENTEE_LIST_ACTIVITY = ["today", "week", "inactive7", "inactive30", "never"] as const;
+export type MenteeListActivity = (typeof MENTEE_LIST_ACTIVITY)[number];
+
+export const MENTEE_LIST_ATTENTION = ["any", "none", "review", "help", "revision", "inactive", "stalled"] as const;
+export type MenteeListAttention = (typeof MENTEE_LIST_ATTENTION)[number];
+
+export const MENTEE_LIST_STATUS = ["ASSIGNED", "IN_PROGRESS", "COMPLETED", "DROPPED"] as const;
+export type MenteeListStatus = (typeof MENTEE_LIST_STATUS)[number];
+
+export const MENTEE_LIST_SORTS = ["attention", "lastActive", "percent", "chapters", "study", "pendingReviews", "name"] as const;
+export type MenteeListSort = (typeof MENTEE_LIST_SORTS)[number];
+
+/** Most useful first: newest, most done, most waiting; names A to Z; attention most urgent first. */
+export function defaultMenteeListDir(sort: MenteeListSort): "asc" | "desc" {
+  return sort === "name" || sort === "attention" ? "asc" : "desc";
+}
+
+export const MENTEE_LIST_PAGE_SIZES = [25, 50, 100] as const;
+export const MENTEE_LIST_DEFAULT_PAGE_SIZE = 25;
+/** The most enrollment ids a list returns for "select every match" bulk actions. */
+export const MENTEE_LIST_MAX_SELECTION = 2000;
+
+export const MENTEE_LIST_ACTIVITY_LABELS: Record<MenteeListActivity, string> = {
+  today: "Active today",
+  week: "Active this week",
+  inactive7: "Inactive 7+ days",
+  inactive30: "Inactive 30+ days",
+  never: "Not started",
+};
+
+export const MENTEE_LIST_ATTENTION_LABELS: Record<MenteeListAttention, string> = {
+  any: "Needs attention",
+  none: "Nothing waiting",
+  review: "Answers to check",
+  help: "Open questions",
+  revision: "Revision due",
+  inactive: "Gone quiet",
+  stalled: "Long-running chapter",
+};
+
+export const MENTEE_LIST_STATUS_LABELS: Record<MenteeListStatus, string> = {
+  ASSIGNED: "Assigned",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  DROPPED: "Dropped",
+};
+
+export const MENTEE_LIST_SORT_LABELS: Record<MenteeListSort, string> = {
+  attention: "Needs you first",
+  lastActive: "Last activity",
+  percent: "Percent complete",
+  chapters: "Chapters completed",
+  study: "Study time",
+  pendingReviews: "Answers to check",
+  name: "Name",
+};
+
+export type MenteeListQuery = {
+  q?: string;
+  status?: MenteeListStatus;
+  activity?: MenteeListActivity;
+  attention?: MenteeListAttention;
+  sort?: MenteeListSort;
+  dir?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+};
+
+/** One person on the list, with their enrollments that match the filters. */
+export type MenteeListPerson = {
+  userId: string;
+  name: string;
+  email: string | null;
+  image: string | null;
+  enrollments: MenteeRosterItem[];
+  /** Enrollments in the instructor's other courses that the filters left out. */
+  otherCourses: number;
+  averagePercent: number;
+  chaptersCompleted: number;
+  studySeconds: number;
+  pendingReviews: number;
+  openHelpRequests: number;
+  lastActiveAt: string | null;
+  lastActiveLabel: string;
+};
+
+export type MenteeListPage = {
+  query: Required<Pick<MenteeListQuery, "sort" | "dir" | "page" | "pageSize">> & Omit<MenteeListQuery, "sort" | "dir" | "page" | "pageSize">;
+  people: MenteeListPerson[];
+  /** People matching the filters, across every page. */
+  total: number;
+  totalPages: number;
+  /** Every matching enrollment id (up to MENTEE_LIST_MAX_SELECTION), for "select all" bulk actions. */
+  matchingEnrollmentIds: string[];
+  matchingTruncated: boolean;
+  /** People per filter value, counted after the course and search filters only. */
+  facets: {
+    activity: Record<MenteeListActivity, number>;
+    attention: Record<MenteeListAttention, number>;
+    status: Record<MenteeListStatus, number>;
+  };
 };
 
 export type AssignByEmailsResult = {
@@ -712,7 +834,7 @@ export type AiReviewDraftResult = { draft: AiReviewDraft; model: string; costUsd
 export type MentorHelpInboxThread = TeachLinks & {
   id: string;
   status: HelpThreadStatus;
-  kind: "QUESTION" | "LESSON_REPORT" | "COURSE_RATING";
+  kind: "QUESTION" | "LESSON_REPORT" | "COURSE_RATING" | "MESSAGE";
   category: "ERROR" | "TYPO" | "CONFUSING" | "BROKEN_LINK" | "SUGGESTION" | "OTHER" | null;
   quote: string | null;
   menteeLabel: string;
@@ -726,8 +848,28 @@ export type MentorHelpInboxThread = TeachLinks & {
   /** True when the learner wrote last, so the thread is waiting on the mentor. */
   needsReply: boolean;
   /** The latest messages, oldest first, so the mentor can read and answer from the list. */
-  messages: Array<{ id: string; body: string; fromLearner: boolean; authorName: string; createdAt: string }>;
+  messages: Array<{
+    id: string;
+    body: string;
+    fromLearner: boolean;
+    authorName: string;
+    createdAt: string;
+    /** Screenshots sent with the message (absent from an API older than this field). */
+    attachments?: Array<{ id: string; url: string; contentType: string }>;
+  }>;
   messageCount: number;
+  /** Screenshots anywhere in the conversation, including messages older than the ones shown. */
+  attachmentCount?: number;
+};
+
+/** POST /api/v1/teach/messages: one private message to each learner, in their MESSAGE thread. */
+export const MESSAGE_RECIPIENTS_PER_REQUEST = 100;
+export type SendLearnerMessagesInput = { enrollmentIds: string[]; body: string; attachmentIds?: string[] };
+export type SendLearnerMessagesResult = {
+  sent: Array<{ enrollmentId: string; threadId: string }>;
+  skipped: Array<{ enrollmentId: string; reason: "not_found" | "not_your_course" | "yourself" }>;
+  /** Could not be sent (an error for that learner only); safe to send again to just these. */
+  failed: Array<{ enrollmentId: string }>;
 };
 
 /** Claude's suggested reply to a learner question, for the mentor to edit and send. */
@@ -919,4 +1061,58 @@ export type InstructorCampaignItem = {
 export type InstructorCampaignsView = {
   campaigns: InstructorCampaignItem[];
   courses: InstructorCampaignCourse[];
+};
+
+export type CourseTransferOptions = {
+  /** Only the course owner may hand it over, and only while it is an individual course. */
+  canTransfer: boolean;
+  /** Why it cannot be handed over right now, in plain words. */
+  blockedReason: string | null;
+  /** Organizations the owner can move the course into (they are an admin or mentor there). */
+  organizations: Array<{ id: string; name: string }>;
+  pending: Array<{ id: string; email: string; expiresAt: string; url: string }>;
+};
+
+export type CourseTransferResult = { url: string; emailSent: boolean };
+
+export type CourseTransferAcceptance = { courseSlug: string };
+
+// ---------------------------------------------------------------------------
+// Courses overview: every course the instructor teaches, with learner numbers and the private
+// 1 to 10 scores (GET /api/v1/teach/courses/overview).
+
+export type CourseOverviewWeakChapter = {
+  chapterId: string;
+  title: string;
+  /** Average 1 to 10 score; every pair score counts for both of its chapters. */
+  average: number;
+  count: number;
+};
+
+export type CourseOverviewRow = {
+  id: string;
+  slug: string;
+  title: string;
+  status: CourseStatus;
+  enrolled: number;
+  /** Active in the last 7 days. */
+  active: number;
+  completions: number;
+  certificates: number;
+  /** Average percent complete across enrolled learners. */
+  averagePercent: number;
+  pendingReviews: number;
+  openQuestions: number;
+  courseScore: { average: number | null; count: number };
+  chapterScore: { average: number | null; count: number };
+  readiness: "NOT_RATED" | "EARLY" | "NEEDS_WORK" | "READY";
+  /** Lowest scored chapters first, up to three. */
+  weakestChapters: CourseOverviewWeakChapter[];
+  links: { learners: string; scores: string; reports: string };
+};
+
+export type CoursesOverviewView = {
+  courses: CourseOverviewRow[];
+  totals: { enrolled: number; active: number; completions: number; certificates: number; courseScoreAverage: number | null; courseScoreCount: number };
+  thresholds: { attentionBelow: number; readyMinScores: number; readyMinAverage: number };
 };

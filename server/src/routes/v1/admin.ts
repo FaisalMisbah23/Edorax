@@ -28,6 +28,7 @@ import {
   courseOrgAccessBulkBody,
   courseOrgAccessParams,
   courseStatusBody,
+  courseOrgAssignableBody,
   desktopUpdatesBody,
   createDiscountCampaignBody,
   discountCampaignParams,
@@ -37,6 +38,10 @@ import {
   couponPoolParams,
   createCouponPoolBody,
   createOrganizationBody,
+  addOrganizationAdminBody,
+  organizationMemberRoleBody,
+  organizationTypeBody,
+  organizationMemberParams,
   grantAdminBody,
   grantInstructorBody,
   instructorAccessBody,
@@ -192,11 +197,16 @@ router.patch("/discount-campaigns/:campaignId/slots", validate({ params: discoun
   ok(res, await discounts.setDiscountCampaignSlots(req.user!, req.params.campaignId as string, req.body.maxRedemptions));
 });
 router.post("/courses/:courseId/status", validate({ params: courseIdParams, body: courseStatusBody }), admin.setCourseStatus);
+router.post("/courses/:courseId/org-assignable", validate({ params: courseIdParams, body: courseOrgAssignableBody }), admin.setCourseOrgAssignable);
 router.get("/courses/export", validateQuery(listCoursesQuery), admin.exportCoursesCsv);
 
 router.get("/organizations", validateQuery(listOrganizationsQuery), admin.listOrganizations);
 router.post("/organizations", validateBody(createOrganizationBody), admin.createOrganization);
 router.get("/organizations/:orgId", validateParams(orgIdParams), admin.getOrganization);
+router.patch("/organizations/:orgId/type", validate({ params: orgIdParams, body: organizationTypeBody }), admin.setOrganizationType);
+router.post("/organizations/:orgId/admins", validate({ params: orgIdParams, body: addOrganizationAdminBody }), admin.addOrganizationAdmin);
+router.patch("/organizations/:orgId/members/:userId/role", validate({ params: organizationMemberParams, body: organizationMemberRoleBody }), admin.updateOrganizationMemberRole);
+router.delete("/organizations/:orgId/members/:userId", validateParams(organizationMemberParams), admin.removeOrganizationMember);
 router.post("/organizations/:orgId/credentials/rotate", validateParams(orgIdParams), admin.rotateCredential);
 router.put("/organizations/:orgId/allocations", validate({ params: orgIdParams, body: allocationsBody }), admin.upsertAllocations);
 router.patch(

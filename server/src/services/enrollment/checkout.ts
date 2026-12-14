@@ -1,6 +1,7 @@
 import type { Checkout } from "../../shared/api/catalog.js";
 import { prisma } from "../../db/prisma.js";
 import { NotFoundError } from "../../utils/errors.js";
+import { priceForLearner } from "./course-price.js";
 import { enrollmentGrantsContentAccess } from "./lifecycle.js";
 
 export async function loadCheckout(courseSlug: string, userId: string): Promise<Checkout> {
@@ -20,12 +21,18 @@ export async function loadCheckout(courseSlug: string, userId: string): Promise<
       currency: true,
       status: true,
       mentorId: true,
+      organizationId: true,
+      visibility: true,
+      internalPricingType: true,
+      internalPriceCents: true,
       mentor: { select: { name: true } },
     },
   });
   if (!course || course.status !== "PUBLISHED") throw new NotFoundError("Course not found");
-  const { status: _status, mentor, mentorId, ...rest } = course;
-  const courseFields = { ...rest, instructorName: mentor.name };
+  const { status: _status, mentor, mentorId, organizationId, visibility, internalPricingType, internalPriceCents, ...rest } = course;
+  // The page shows the price this learner pays: the internal one for members of the owning organization.
+  const learnerPrice = await priceForLearner(prisma, { organizationId, visibility, pricingType: course.pricingType, priceCents: course.priceCents, internalPricingType, internalPriceCents }, userId);
+  const courseFields = { ...rest, pricingType: learnerPrice.pricingType, priceCents: learnerPrice.priceCents, instructorName: mentor.name };
 
   // The instructor never pays for their own course; the checkout page sends them to the course.
   if (mentorId === userId) {
@@ -38,7 +45,7 @@ export async function loadCheckout(courseSlug: string, userId: string): Promise<
   });
   const enrollmentView = enrollment ? { id: enrollment.id, lifecycle: enrollment.lifecycle } : null;
   const activeOrganizationCoupon = enrollment?.couponUsage && enrollment.couponUsage.status !== "CANCELLED" ? enrollment.couponUsage : null;
-  const automaticCoupon = (!activeOrganizationCoupon && (!enrollment || (enrollment.lifecycle === "PAYMENT_REQUIRED" && !enrollment.instructorCouponRedemption))) && course.pricingType === "PAID"
+  const automaticCoupon = (!activeOrganizationCoupon && (!enrollment || (enrollment.lifecycle === "PAYMENT_REQUIRED" && !enrollment.instructorCouponRedemption))) && learnerPrice.pricingType === "PAID"
     ? await prisma.instructorCoupon.findMany({
         where: { courseId: course.id, active: true, autoApply: true, redemptionCount: { lt: 1000000 }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
         orderBy: [{ percentOff: "desc" }, { createdAt: "asc" }],
@@ -49,8 +56,8 @@ export async function loadCheckout(courseSlug: string, userId: string): Promise<
       })
     : null;
   const amountDueCents = activeOrganizationCoupon
-    ? enrollment?.payment?.amountCents ?? Math.max(0, Math.round(course.priceCents * (100 - activeOrganizationCoupon.percentOff) / 100))
-    : enrollment?.payment?.amountCents ?? (automaticCoupon ? Math.round(course.priceCents * (100 - automaticCoupon.percentOff) / 100) : course.priceCents);
+    ? enrollment?.payment?.amountCents ?? Math.max(0, Math.round(learnerPrice.priceCents * (100 - activeOrganizationCoupon.percentOff) / 100))
+    : enrollment?.payment?.amountCents ?? (automaticCoupon ? Math.round(learnerPrice.priceCents * (100 - automaticCoupon.percentOff) / 100) : learnerPrice.priceCents);
   const organizationDiscount = activeOrganizationCoupon ? {
     percentOff: activeOrganizationCoupon.percentOff,
     label: activeOrganizationCoupon.displayLabel,

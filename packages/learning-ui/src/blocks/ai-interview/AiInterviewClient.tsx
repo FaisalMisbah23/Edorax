@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AiInterviewInitialState, AiInterviewSessionView } from "../../shared/api/ai";
 import type { SanitizedAiInterviewConfig } from "../../shared/blocks/ai-interview/schema";
 import { fireMiniConfetti } from "../../components/learn/mini-confetti";
 import { checkpointAttrs } from "../../components/learn/checkpoint-marker";
+import { useVoiceSpeaker, type VoiceTtsFetcher } from "../../lib/use-voice-speaker";
 import { AiInterviewView, type InterviewBusy } from "./AiInterviewView";
 import { friendlyError, type ContextDrafts } from "./interview-model";
 
@@ -18,6 +19,7 @@ export function AiInterviewClient({
   request,
   onComplete,
   onFeedback,
+  fetchTtsAudio,
 }: {
   id?: string;
   config: SanitizedAiInterviewConfig;
@@ -25,6 +27,7 @@ export function AiInterviewClient({
   request: (action: "start" | "answer" | "finish" | "abandon", json: unknown) => Promise<AiInterviewSessionView>;
   onComplete?: () => void;
   onFeedback?: (kind: "success" | "error") => void;
+  fetchTtsAudio?: VoiceTtsFetcher;
 }) {
   const [session, setSession] = useState<AiInterviewSessionView | null>(initialState.session);
   const [hasKey, setHasKey] = useState(initialState.hasKey);
@@ -35,7 +38,37 @@ export function AiInterviewClient({
   const [answerDraft, setAnswerDraft] = useState("");
   const [busy, setBusy] = useState<InterviewBusy>(null);
   const [error, setError] = useState<string | null>(null);
+  const [voiceMode, setVoiceMode] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const lastSpokenRef = useRef<string | null>(null);
+  const speaker = useVoiceSpeaker({ fetchAudio: fetchTtsAudio });
+
+  useEffect(() => {
+    if (!voiceMode || !session || session.status !== "ACTIVE") {
+      speaker.stop();
+      return;
+    }
+    const lastIdx = session.transcript.length - 1;
+    if (lastIdx < 0) return;
+    const latest = session.transcript[lastIdx];
+    if (latest.role !== "interviewer") return;
+    const key = `${session.id}:${lastIdx}`;
+    if (lastSpokenRef.current === key) return;
+    lastSpokenRef.current = key;
+    speaker.speakNow(latest.content);
+  }, [session, speaker, voiceMode]);
+
+  function toggleVoiceMode() {
+    setVoiceMode((prev) => {
+      const next = !prev;
+      if (!next) {
+        speaker.stop();
+      } else {
+        lastSpokenRef.current = null;
+      }
+      return next;
+    });
+  }
 
   async function call(kind: Exclude<InterviewBusy, null>, path: string, json: unknown): Promise<AiInterviewSessionView | null> {
     setBusy(kind);
@@ -116,9 +149,14 @@ export function AiInterviewClient({
         onFinish={finish}
         onStartOver={startOver}
         onPracticeAgain={() => {
+          speaker.stop();
           setSession(null);
           setError(null);
         }}
+        voiceMode={voiceMode}
+        voiceSpeaking={speaker.speaking}
+        onToggleVoiceMode={toggleVoiceMode}
+        onStopSpeaking={speaker.stop}
       />
     </div>
   );

@@ -1,5 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import type { SessionUser } from "../../types/auth.js";
+import type { Prisma } from "../../generated/prisma/index.js";
+import { requireOrganizationAdmin } from "../organizations/members.js";
 import { ConflictError, NotFoundError, UnprocessableError } from "../../utils/errors.js";
 
 function isCourseEligibleForCampaign(
@@ -21,7 +23,18 @@ function isCourseEligibleForCampaign(
   }
 }
 
-export async function listInstructorCampaigns(user: SessionUser) {
+/** Courses an instructor runs themselves. Organization courses are managed by their organization, not by the instructor. */
+const instructorOwner = (user: SessionUser): Prisma.CourseWhereInput => ({ mentorId: user.id, organizationId: null });
+
+export const listInstructorCampaigns = (user: SessionUser) => listCampaignsFor(instructorOwner(user));
+
+/** Platform campaigns as the organization's admins see them, for the organization's own courses. */
+export async function listOrganizationCampaigns(user: SessionUser, organizationId: string) {
+  await requireOrganizationAdmin(user, organizationId);
+  return listCampaignsFor({ organizationId });
+}
+
+async function listCampaignsFor(owner: Prisma.CourseWhereInput) {
   const [campaigns, instructorCourses] = await Promise.all([
     prisma.courseDiscountCampaign.findMany({
       where: {
@@ -32,7 +45,7 @@ export async function listInstructorCampaigns(user: SessionUser) {
       include: {
         coupons: {
           where: {
-            course: { mentorId: user.id },
+            course: owner,
             active: true,
           },
           select: { courseId: true },
@@ -41,7 +54,7 @@ export async function listInstructorCampaigns(user: SessionUser) {
     }),
     prisma.course.findMany({
       where: {
-        mentorId: user.id,
+        ...owner,
         status: "PUBLISHED",
         pricingType: "PAID",
       },
@@ -85,8 +98,17 @@ export async function listInstructorCampaigns(user: SessionUser) {
   };
 }
 
-export async function setInstructorCampaignParticipation(
+export const setInstructorCampaignParticipation = (user: SessionUser, campaignId: string, selectedCourseIds: string[]) =>
+  setParticipationFor(user, instructorOwner(user), campaignId, selectedCourseIds);
+
+export async function setOrganizationCampaignParticipation(user: SessionUser, organizationId: string, campaignId: string, selectedCourseIds: string[]) {
+  await requireOrganizationAdmin(user, organizationId);
+  return setParticipationFor(user, { organizationId }, campaignId, selectedCourseIds);
+}
+
+async function setParticipationFor(
   user: SessionUser,
+  owner: Prisma.CourseWhereInput,
   campaignId: string,
   selectedCourseIds: string[]
 ) {
@@ -102,7 +124,7 @@ export async function setInstructorCampaignParticipation(
   const instructorCourses = await prisma.course.findMany({
     where: {
       id: { in: selectedCourseIds },
-      mentorId: user.id,
+      ...owner,
       status: "PUBLISHED",
       pricingType: "PAID",
     },
@@ -137,7 +159,7 @@ export async function setInstructorCampaignParticipation(
     const existingCoupons = await tx.instructorCoupon.findMany({
       where: {
         campaignId: campaign.id,
-        course: { mentorId: user.id },
+        course: owner,
       },
     });
 

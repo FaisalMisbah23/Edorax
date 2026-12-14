@@ -4,6 +4,8 @@ import type { CourseSettingsView, CourseTeamView } from "@/shared/api/teach";
 import { requireTeachSurface } from "@/server/auth/guards";
 import { serverApiFetchOrNotFound } from "@/lib/api-server";
 import { CourseSettingsTabs } from "@/components/teach/course-cms/course-settings-tabs";
+import { CourseTransferPanel } from "@/components/teach/course-cms/course-transfer-panel";
+import type { CourseTransferOptions } from "@/shared/api/teach";
 import { CourseTeamPanel } from "@/components/teach/course-cms/course-team-panel";
 import { CourseCouponsPanel } from "@/components/teach/course-cms/course-coupons-panel";
 import type { CourseCouponRow } from "@/server/actions/course-coupons";
@@ -22,17 +24,22 @@ export default async function CourseSettingsPage({
 }) {
   const { courseSlug } = await params;
   await requireTeachSurface();
-  const [course, team, coupons] = await Promise.all([
+  const [course, team] = await Promise.all([
     serverApiFetchOrNotFound<CourseSettingsView>(
       `/api/v1/teach/courses/${encodeURIComponent(courseSlug)}/settings`,
     ),
     serverApiFetchOrNotFound<CourseTeamView>(
       `/api/v1/teach/courses/${encodeURIComponent(courseSlug)}/team`,
     ),
-    serverApiFetchOrNotFound<CourseCouponRow[]>(
-      `/api/v1/teach/courses/${encodeURIComponent(courseSlug)}/coupons`,
-    ),
   ]);
+  const transfer = course.organizationId
+    ? null
+    : await serverApiFetchOrNotFound<CourseTransferOptions>(`/api/v1/teach/courses/${encodeURIComponent(course.id)}/transfer`);
+
+  // Discounts on an organization's course are run by its admins in the organization workspace, so instructors never see them here.
+  const coupons = course.organizationId
+    ? []
+    : await serverApiFetchOrNotFound<CourseCouponRow[]>(`/api/v1/teach/courses/${encodeURIComponent(courseSlug)}/coupons`);
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-7 pb-16">
@@ -102,8 +109,8 @@ export default async function CourseSettingsPage({
         course={course}
         certificate={<CourseCertificatePanel courseId={course.id} template={course.certificateTemplate} />}
         integrity={<CourseIntegritySettings courseId={course.id} integritySnapshots={course.integritySnapshots} integrityMode={course.integrityMode} />}
-        coupons={course.pricingType === "PAID" ? <CourseCouponsPanel courseId={course.id} courseSlug={course.slug} coupons={coupons} /> : null}
-        team={<div id="course-team" className="scroll-mt-24"><CourseTeamPanel courseId={course.id} courseSlug={course.slug} team={team} /></div>}
+        coupons={course.pricingType === "PAID" && !course.organizationId ? <CourseCouponsPanel courseId={course.id} courseSlug={course.slug} coupons={coupons} /> : null}
+        team={<div id="course-team" className="scroll-mt-24 space-y-6"><CourseTeamPanel courseId={course.id} courseSlug={course.slug} team={team} />{transfer && (transfer.canTransfer || transfer.blockedReason?.startsWith("This course has earnings") || transfer.pending.length > 0) ? <CourseTransferPanel courseId={course.id} courseSlug={course.slug} options={transfer} /> : null}</div>}
       />
     </main>
   );

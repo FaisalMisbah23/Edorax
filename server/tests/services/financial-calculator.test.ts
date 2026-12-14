@@ -3,6 +3,7 @@ import { calculateFinancialBreakdown } from "../../src/services/financials/calcu
 
 describe("calculateFinancialBreakdown", () => {
   it("splits a partial organization contribution from the original price", () => {
+    // PLATFORM_FEE_PERCENT defaults to 40, so the seller gets 60% of the original price.
     expect(calculateFinancialBreakdown({
       originalAmountCents: 1000,
       pricingType: "PAID",
@@ -12,9 +13,29 @@ describe("calculateFinancialBreakdown", () => {
     })).toMatchObject({
       organizationContributionCents: 200,
       learnerAmountCents: 800,
-      instructorShareCents: 700,
-      platformRevenueCents: 300,
+      instructorShareCents: 600,
+      platformRevenueCents: 400,
     });
+  });
+
+  it("gives the seller 100 minus the platform fee, whatever the course's own payout percent is", () => {
+    for (const coursePercent of [70, 55, 90]) {
+      expect(calculateFinancialBreakdown({
+        originalAmountCents: 1000,
+        pricingType: "PAID",
+        fundingSource: "manual",
+        instructorPayoutPercent: coursePercent,
+      }).instructorPayoutPercent).toBe(60);
+    }
+  });
+
+  it("pays the seller nothing on a seat with no seller payout (course payout 0)", () => {
+    expect(calculateFinancialBreakdown({
+      originalAmountCents: 1000,
+      pricingType: "PAID",
+      fundingSource: "manual",
+      instructorPayoutPercent: 0,
+    })).toMatchObject({ instructorPayoutPercent: 0, instructorShareCents: 0, platformRevenueCents: 1000 });
   });
 
   it("records the 50% campaign rate but does not create earnings for a fully discounted enrollment", () => {

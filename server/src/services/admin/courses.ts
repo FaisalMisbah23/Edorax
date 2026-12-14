@@ -36,3 +36,19 @@ export async function setCourseStatus(actor: AdminActor, courseId: string, statu
     });
   });
 }
+
+/** Platform admin: whether organizations may buy or assign seats for an external course. Organization-owned courses are not affected. */
+export async function setCourseOrgAssignable(actor: AdminActor, courseId: string, assignable: boolean): Promise<void> {
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { id: true, title: true, organizationId: true, orgAssignable: true } });
+  if (!course) throw new NotFoundError("Course not found");
+  if (course.organizationId) throw new ConflictError("Assignability is set by the platform for external courses only.", "COURSE_IS_INTERNAL");
+  if (course.orgAssignable === assignable) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.course.update({ where: { id: courseId }, data: { orgAssignable: assignable } });
+    await recordAdminAction(tx, {
+      actor, action: ADMIN_AUDIT_ACTIONS.COURSE_SET_ORG_ASSIGNABLE, targetType: "Course", targetId: courseId,
+      summary: `Set ${course.title} to ${assignable ? "assignable" : "not assignable"} by organizations`,
+      metadata: { assignable },
+    });
+  });
+}

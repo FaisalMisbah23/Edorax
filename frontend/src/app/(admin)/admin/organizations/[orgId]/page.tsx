@@ -29,6 +29,10 @@ import {
   setCoursesFreeForOrganizationAction,
 } from "@/server/actions/admin/course-org-access";
 import {
+  addOrganizationAdminAction,
+  updateOrganizationMemberRoleAction,
+  setOrganizationTypeAction,
+  removeOrganizationMemberAction,
   createOrganizationCouponPoolAction,
   grantOrganizationCreditsAction,
   rotateOrganizationCredentialFormAction,
@@ -69,7 +73,7 @@ export default async function AdminOrganizationDetailPage({
   const { orgId } = await params;
   const query = await searchParams;
 
-  const { organization: org, credentials, allocations, couponPools, creditTransactions, pendingRequests, publishedCourses } =
+  const { organization: org, members = [], credentials, allocations, couponPools, creditTransactions, pendingRequests, publishedCourses } =
     await serverApiFetchOrNotFound<AdminOrganizationDetail>(`/api/v1/admin/organizations/${encodeURIComponent(orgId)}`);
 
   const allocationByCourseId = new Map(
@@ -84,6 +88,7 @@ export default async function AdminOrganizationDetailPage({
       id: course.id,
       title: course.title,
       slug: course.slug,
+      sourceLabel: course.sourceLabel,
       allocated: Boolean(allocation),
       pendingRequest: pendingRequestCourseIds.has(course.id),
       maxEnrollments: allocation?.maxEnrollments ?? 100,
@@ -141,6 +146,8 @@ export default async function AdminOrganizationDetailPage({
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-mono text-xs">{org.slug}</span>
             <span aria-hidden>·</span>
+            <Badge variant="outline">{org.type === "COMPANY" ? "Company" : "Education"}</Badge>
+            <span aria-hidden>·</span>
             <span>
               {org.enrollmentCount} integration enrollment{org.enrollmentCount === 1 ? "" : "s"}
             </span>
@@ -168,6 +175,43 @@ export default async function AdminOrganizationDetailPage({
       />
 
       {query.accessKey && query.secret ? <CredentialReveal accessKey={query.accessKey} secret={query.secret} /> : null}
+
+      <AdminPanel className="space-y-3">
+        <div><h2 className="font-semibold">Organization type</h2><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Education organizations teach their own students and may sell courses to the public, with earnings and discounts. Company organizations are internal training only and pay per seat. Moving to Company makes every course internal only.</p></div>
+        <AdminActionForm action={setOrganizationTypeAction} submitLabel="Save type" pendingLabel="Saving…" variant="outline" className="flex flex-wrap items-center gap-2" confirm={{ question: `Change the type of ${org.name}?`, description: "Switching to Company closes the public side of its courses. Switching to Education opens selling and payouts again.", confirmLabel: "Change type" }}>
+          <input type="hidden" name="organizationId" value={org.id} />
+          <select name="type" defaultValue={org.type} aria-label="Organization type" className={adminSelectClassName}><option value="EDUCATION">Education (b2b2c)</option><option value="COMPANY">Company (internal training)</option></select>
+        </AdminActionForm>
+      </AdminPanel>
+
+      <AdminPanel className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-5">
+          <div><h2 className="font-semibold">Organization access</h2><p className="mt-1 text-sm text-muted-foreground">Assign administrators, change member roles, or remove access.</p></div>
+          <AdminActionForm action={addOrganizationAdminAction} submitLabel="Assign admin" pendingLabel="Assigning…" className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="organizationId" value={org.id} />
+            <label className="space-y-1 text-xs font-medium"><span>Existing account email</span><input name="email" type="email" required placeholder="admin@company.com" className="block h-10 w-64 rounded-lg border border-input bg-background px-3 text-sm" /></label>
+          </AdminActionForm>
+        </div>
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full min-w-[800px] table-fixed text-left text-sm"><colgroup><col className="w-[26%]" /><col className="w-[12%]" /><col className="w-[62%]" /></colgroup><thead className="bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-4 py-3">Member</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Manage access</th></tr></thead>
+            <tbody className="divide-y">
+              {members.map((member) => <tr key={member.userId}>
+                <td className="px-4 py-3"><div className="font-medium">{member.name || member.email}</div><div className="text-xs text-muted-foreground">{member.email}</div></td>
+                <td className="px-4 py-3">{member.role}</td>
+                <td className="px-4 py-3"><div className="flex items-center gap-2 whitespace-nowrap">
+                  <AdminActionForm action={updateOrganizationMemberRoleAction} submitLabel="Update role" pendingLabel="Updating…" variant="outline" className="flex flex-nowrap items-center gap-2">
+                    <input type="hidden" name="organizationId" value={org.id} /><input type="hidden" name="userId" value={member.userId} />
+                    <select name="role" defaultValue={member.role} aria-label={`Role for ${member.email}`} className={adminSelectClassName}>{["ADMIN", "MENTOR", "LEARNER"].map((role) => <option key={role} value={role}>{role}</option>)}</select>
+                  </AdminActionForm>
+                  <AdminActionForm action={removeOrganizationMemberAction} submitLabel="Remove" pendingLabel="Removing…" variant="destructive" confirm={{ question: `Remove ${member.email} from ${org.name}?`, description: "This revokes their organization access and membership.", confirmLabel: "Remove member" }}>
+                    <input type="hidden" name="organizationId" value={org.id} /><input type="hidden" name="userId" value={member.userId} />
+                  </AdminActionForm>
+                </div></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </AdminPanel>
 
       {pendingRequests.length > 0 ? (
         <AdminPanel className="border-amber-500/30 bg-amber-500/[0.06] p-0">
@@ -323,6 +367,7 @@ export default async function AdminOrganizationDetailPage({
                                   </AdminTableCell>
                                   <AdminTableCell>
                                     <span className="font-medium">{row.course.title}</span>
+                                    <span className="mt-1 block"><Badge variant="outline">{row.course.sourceLabel}</Badge></span>
                                     <span className="mt-0.5 block font-mono text-xs text-muted-foreground">{row.course.slug}</span>
                                   </AdminTableCell>
                                   <AdminTableCell align="right" className="tabular-nums">

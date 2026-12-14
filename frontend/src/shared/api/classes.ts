@@ -1,5 +1,6 @@
 // GENERATED from server/src/shared — do not edit here. Run `pnpm sync-shared` in server/.
 import type { CoursePricingType } from "../domain/enums";
+import type { OrganizationType } from "./organizations";
 
 // Wire contract for classes: a teacher's named group of learners who join with a
 // code and follow the same courses. Teacher routes live under /api/v1/teach/classes,
@@ -7,6 +8,7 @@ import type { CoursePricingType } from "../domain/enums";
 
 export type ClassCourseRef = {
   id: string;
+  organizationId: string | null;
   slug: string;
   title: string;
   pricingType: CoursePricingType;
@@ -133,6 +135,7 @@ export type MyClass = {
   id: string;
   name: string;
   teacherName: string | null;
+  organization?: { id: string; name: string; type: OrganizationType } | null;
   startsAt: string | null;
   endsAt: string | null;
   joinedAt: string;

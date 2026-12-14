@@ -9,6 +9,7 @@ import {
   surfaceHomeRoute,
 } from "./access-rules";
 import { getActiveSurface } from "./surface";
+import { serverApiFetch } from "@/lib/api-server";
 
 export { getSessionUser } from "./session";
 export type { SessionUser } from "./session";
@@ -65,10 +66,13 @@ export async function requireLearnSurface() {
 /** Instructor workspace — requires instructor capability and teach surface. */
 export async function requireTeachSurface() {
   const user = await requireVerifiedUser();
-  if (!canAccessTeachSurface(user)) {
+  const organizationMentor = !canAccessTeachSurface(user)
+    ? await serverApiFetch<{ canTeach: boolean }>("/api/v1/organizations/teaching-access").then((value) => value.canTeach).catch(() => false)
+    : false;
+  if (!canAccessTeachSurface(user) && !organizationMentor) {
     redirect(surfaceHomeRoute("learn"));
   }
-  const surface = await getActiveSurface(user.role);
+  const surface = organizationMentor ? "teach" : await getActiveSurface(user.role);
   if (surface !== "teach") {
     redirect(surfaceHomeRoute("learn"));
   }

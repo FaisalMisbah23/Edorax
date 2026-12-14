@@ -13,8 +13,8 @@ export async function listTeacherClasses(req: Request, res: Response) {
 }
 
 // GET /api/v1/teach/classes/course-options
-export async function listCourseOptions(_req: Request, res: Response) {
-  ok(res, await classes.listClassCourseOptions());
+export async function listCourseOptions(req: Request, res: Response) {
+  ok(res, await classes.listClassCourseOptions(req.user!));
 }
 
 // POST /api/v1/teach/classes

@@ -19,6 +19,10 @@ import { CourseCertificateLink } from "@/components/learn/course-certificate-lin
 import { WeeklyGoalEditor } from "@/components/learn/dashboard/weekly-goal-editor";
 import { WeeklyQuests } from "@/components/learn/dashboard/weekly-quests";
 import { UnclaimedAchievementsBanner } from "@/components/learn/dashboard/unclaimed-achievements-banner";
+import { LearnerKudosCard } from "@/components/learn/dashboard/learner-kudos-card";
+import { OrgTrainingBanner } from "@/components/learn/org-training-banner";
+import type { LearnerKudosView } from "@/shared/api/kudos";
+import type { LearnerOrgTrainingView } from "@/shared/api/learner-org-training";
 import { LeagueGoalCard } from "@/components/learn/dashboard/league-goal-card";
 import { WeeklyLeagueCelebration } from "@/components/learn/leaderboard/weekly-league-celebration";
 import { CourseStageLine, LearningMomentum } from "@/components/learn/dashboard/gamification";
@@ -517,9 +521,14 @@ function RecentEvents({ events }: { events: DashboardEvent[] }) {
 export function MenteeDashboard({
   model,
   starterCourses = [],
+  kudos = null,
+  orgTraining = null,
 }: {
   model: MenteeDashboardViewModel;
   starterCourses?: CatalogCourseSummary[];
+  /** Kudos from instructors and milestones; null when there are none or the API is older. */
+  kudos?: LearnerKudosView | null;
+  orgTraining?: LearnerOrgTrainingView | null;
 }) {
   const stage = getLearnerOnboardingStage(model);
   const visibility = dashboardVisibility(stage);
@@ -535,22 +544,27 @@ export function MenteeDashboard({
       <DashboardHeader model={model} stage={stage} showGoalEditor={showGoalEditor} />
 
       {stage === "choose_course" ? (
-        <div className="mt-8">
+        <div className="mt-8 space-y-6">
+          <OrgTrainingBanner orgTraining={orgTraining} />
           <StarterOnboarding name={model.learner.name} courses={starterCourses} />
         </div>
       ) : stage === "first_lesson" ? (
         <div className="mt-6 space-y-6">
+          <OrgTrainingBanner orgTraining={orgTraining} />
           {model.primaryCourse ? <ContinueLearning course={model.primaryCourse} firstLesson /> : null}
+          <LearnerKudosCard kudos={kudos} />
           {model.courses.length > 1 ? <CourseListPreview courses={model.courses} /> : null}
         </div>
       ) : (
         <div className="mt-6 space-y-6">
           {model.activity.runningSession ? <ResumeBanner session={model.activity.runningSession} /> : null}
+          <OrgTrainingBanner orgTraining={orgTraining} />
           {/* Primary learning always sits first above the fold; habit & competition follow underneath. */}
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
             {model.primaryCourse ? <ContinueLearning course={model.primaryCourse} /> : null}
             {visibility.showWeeklySnapshot ? <WeeklySnapshot model={model} /> : null}
           </div>
+          <LearnerKudosCard kudos={kudos} />
           {visibility.showQuickGoalNudge && !hasGoal && model.overview.chaptersCompleted > 0 ? (
             <QuickGoalNudge />
           ) : null}

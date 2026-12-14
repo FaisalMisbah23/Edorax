@@ -3,19 +3,26 @@ import * as courseImport from "../services/teach/course-import.js";
 import type { Request, Response } from "express";
 import { created, noContent, ok } from "../utils/responses.js";
 import * as workspace from "../services/teach/workspace.js";
+import * as dashboard from "../services/teach/dashboard.js";
 import * as courses from "../services/teach/courses.js";
 import * as modules from "../services/teach/modules.js";
 import * as chapters from "../services/teach/chapters.js";
 import * as mentees from "../services/teach/mentees.js";
+import * as learnerMonitor from "../services/teach/learner-monitor.js";
+import { parseMenteeListQuery, wantsMenteeList } from "../services/teach/mentee-list.js";
+import { sendLearnerMessages } from "../services/help/messages.js";
+import * as kudos from "../services/kudos/service.js";
 import * as invites from "../services/teach/invites.js";
 import * as enrollments from "../services/teach/enrollments.js";
 import * as reports from "../services/teach/reports.js";
+import * as diagnostics from "../services/teach/diagnostics.js";
 import * as reviews from "../services/teach/reviews.js";
 import * as helpInbox from "../services/teach/help-inbox.js";
 import * as feedback from "../services/teach/feedback.js";
 import * as aiGrading from "../services/teach/ai-grading.js";
 import * as helpReplyDraft from "../services/teach/ai/help-reply-draft.js";
 import * as courseTeam from "../services/teach/course-team.js";
+import * as courseTransfer from "../services/teach/course-transfer.js";
 import * as announcements from "../services/teach/announcements.js";
 import type {
   ChapterSettingsBody,
@@ -28,6 +35,8 @@ import type {
   MoveDirection,
   SubmitReviewBody,
   courseInstructorInviteBody,
+  courseTransferOrganizationBody,
+  courseTransferEmailBody,
   CreateInstructorCouponBody,
 } from "../validations/teach.js";
 
@@ -39,6 +48,11 @@ const param = (req: Request, name: string) => req.params[name] as string;
 // GET /api/v1/teach/workspace
 export async function getWorkspace(req: Request, res: Response) {
   ok(res, await workspace.loadTeachWorkspace(req.user!));
+}
+
+// GET /api/v1/teach/dashboard
+export async function getDashboard(req: Request, res: Response) {
+  ok(res, await dashboard.loadTeachDashboard(req.user!));
 }
 
 // GET /api/v1/teach/courses
@@ -217,12 +231,19 @@ export async function removeChapter(req: Request, res: Response) {
 export async function listAllMentees(req: Request, res: Response) {
   const courseId = typeof req.query.courseId === "string" && req.query.courseId.trim() ? req.query.courseId.trim().slice(0, 64) : null;
   const learnerId = typeof req.query.learnerId === "string" && req.query.learnerId.trim() ? req.query.learnerId.trim().slice(0, 64) : null;
-  ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId));
+  const list = wantsMenteeList(req.query) ? parseMenteeListQuery(req.query) : undefined;
+  ok(res, await mentees.loadAllMentees(req.user!, courseId, learnerId, list));
+}
+
+// GET /api/v1/teach/learners/:userId/monitor
+export async function getLearnerMonitor(req: Request, res: Response) {
+  ok(res, await learnerMonitor.loadLearnerMonitor(req.user!, param(req, "userId")));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/mentees
 export async function listMentees(req: Request, res: Response) {
-  ok(res, await mentees.loadCourseMentees(req.user!, param(req, "courseSlug")));
+  const list = wantsMenteeList(req.query) ? parseMenteeListQuery(req.query) : undefined;
+  ok(res, await mentees.loadCourseMentees(req.user!, param(req, "courseSlug"), list));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/mentees/:enrollmentId
@@ -265,6 +286,12 @@ export async function repairProgress(req: Request, res: Response) {
 export async function getCourseReport(req: Request, res: Response) {
   const { chapterId } = req.query as { chapterId?: string };
   ok(res, await reports.loadCourseReport(req.user!, param(req, "courseSlug"), chapterId));
+}
+
+// GET /api/v1/teach/courses/:courseSlug/diagnostics?classId=
+export async function getCourseDiagnostics(req: Request, res: Response) {
+  const { classId } = req.query as { classId?: string };
+  ok(res, await diagnostics.loadCourseDiagnostics(req.user!, param(req, "courseSlug"), classId));
 }
 
 // GET /api/v1/teach/courses/:courseSlug/reports/export — CSV download, not the JSON envelope
@@ -414,4 +441,36 @@ export async function participateCampaign(req: Request, res: Response) {
   const { setInstructorCampaignParticipation } = await import("../services/teach/campaigns.js");
   const { courseIds } = req.body as { courseIds: string[] };
   ok(res, await setInstructorCampaignParticipation(req.user!, param(req, "campaignId"), courseIds));
+}
+
+export async function getCourseTransferOptions(req: Request, res: Response) {
+  ok(res, await courseTransfer.loadCourseTransferOptions(req.user!, param(req, "courseId")));
+}
+
+export async function transferCourseToOrganization(req: Request, res: Response) {
+  await courseTransfer.transferCourseToOrganization(req.user!, param(req, "courseId"), (req.body as typeof courseTransferOrganizationBody._output).organizationId);
+  noContent(res);
+}
+
+export async function inviteCourseTransfer(req: Request, res: Response) {
+  created(res, await courseTransfer.inviteCourseTransfer(req.user!, param(req, "courseId"), (req.body as typeof courseTransferEmailBody._output).email));
+}
+
+export async function revokeCourseTransfer(req: Request, res: Response) {
+  await courseTransfer.revokeCourseTransfer(req.user!, param(req, "courseId"), param(req, "transferId"));
+  noContent(res);
+}
+
+export async function acceptCourseTransfer(req: Request, res: Response) {
+  ok(res, await courseTransfer.acceptCourseTransfer(req.user!, param(req, "token")));
+}
+
+// POST /api/v1/teach/messages
+export async function sendMessages(req: Request, res: Response) {
+  ok(res, await sendLearnerMessages(req.user!, req.body as { enrollmentIds: string[]; body: string; attachmentIds?: string[] }));
+}
+
+// POST /api/v1/teach/kudos
+export async function giveKudos(req: Request, res: Response) {
+  ok(res, await kudos.giveKudos(req.user!, req.body as { enrollmentIds: string[]; note?: string }));
 }

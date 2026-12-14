@@ -524,9 +524,17 @@ export function ChapterReaderShell({
               ) : null}
 
               <div className="mx-auto max-w-[40rem]">
-                {/* Outside the header so it can stay pinned to the top while the chapter scrolls. */}
+                {/* Outside the header so its small player can stay pinned while the chapter scrolls. */}
                 {narration && readerMode !== "QUIZ" ? (
-                  <ChapterAudio className="-mt-4 mb-8" src={narration.src} minutes={narration.minutes} bytes={narration.bytes} title={chapterTitle} />
+                  <ChapterAudio
+                    className="-mt-4 mb-8"
+                    src={narration.src}
+                    minutes={narration.minutes}
+                    bytes={narration.bytes}
+                    title={chapterTitle}
+                    scrollRef={scrollRef}
+                    articleRef={articleRef}
+                  />
                 ) : null}
 
                 <ChapterLinkProvider courseSlug={courseSlug} modules={modules}>

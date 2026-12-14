@@ -1,8 +1,15 @@
 import { prisma } from "../../db/prisma.js";
 import type { SessionUser } from "../../types/auth.js";
-import { ConflictError, NotFoundError, UnprocessableError } from "../../utils/errors.js";
+import { ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../utils/errors.js";
 import type { CreateInstructorCouponBody } from "../../validations/teach.js";
 import { requireCourseById, requireCourseBySlug } from "./access.js";
+
+/** Discounts on an organization's course belong to the organization's admins, not to the instructor who built it. */
+async function requireDiscountManager(user: SessionUser, course: { organizationId: string | null }) {
+  if (!course.organizationId || user.role === "ADMIN") return;
+  const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: course.organizationId, userId: user.id } }, select: { role: true } });
+  if (member?.role !== "ADMIN") throw new ForbiddenError("Only an organization admin manages discounts for organization courses.", "ORGANIZATION_DISCOUNT_ADMIN_REQUIRED");
+}
 
 function normalizeCode(code: string) {
   return code.trim().toUpperCase();
@@ -19,6 +26,7 @@ export async function listCourseCoupons(user: SessionUser, courseSlug: string) {
 
 export async function createCourseCoupon(user: SessionUser, courseId: string, input: CreateInstructorCouponBody) {
   const owned = await requireCourseById(user, courseId);
+  await requireDiscountManager(user, owned);
   const course = await prisma.course.findUniqueOrThrow({ where: { id: owned.id }, select: { pricingType: true } });
   if (course.pricingType !== "PAID") throw new UnprocessableError("Coupons can only be created for paid courses.", "COUPON_REQUIRES_PAID_COURSE");
   const code = input.code ? normalizeCode(input.code) : null;
@@ -35,7 +43,7 @@ export async function createCourseCoupon(user: SessionUser, courseId: string, in
 }
 
 export async function setCourseCouponActive(user: SessionUser, courseId: string, couponId: string, active: boolean) {
-  await requireCourseById(user, courseId);
+  await requireDiscountManager(user, await requireCourseById(user, courseId));
   const updated = await prisma.instructorCoupon.updateMany({ where: { id: couponId, courseId }, data: { active } });
   if (!updated.count) throw new NotFoundError("Course coupon not found.");
 }

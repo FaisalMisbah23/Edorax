@@ -53,6 +53,7 @@ export async function listOrganizations(filters: ListOrganizationsQuery = {}): P
       id: org.id,
       slug: org.slug,
       name: org.name,
+      type: org.type,
       accessKey: org.apiCredentials[0]?.accessKey ?? null,
       allocationCount: org._count.courseAllocations,
       enrollmentCount: org._count.enrollments,
@@ -63,6 +64,8 @@ export async function listOrganizations(filters: ListOrganizationsQuery = {}): P
 
 /** Creates the tenant with its first credential pair. The secret is returned once and never stored. */
 export async function createOrganization(actor: AdminActor, input: CreateOrganizationBody): Promise<CreatedOrganization> {
+  const mentor = await prisma.user.findFirst({ where: { email: { equals: input.mentorEmail.trim().toLowerCase(), mode: "insensitive" } }, select: { id: true, email: true } });
+  if (!mentor) throw new UnprocessableError("The first mentor must already have an Edorax account.", "ORGANIZATION_MENTOR_NOT_FOUND");
   const baseSlug = slugify(input.slug || input.name) || "org";
   let slug = baseSlug;
   for (let n = 2; ; n += 1) {
@@ -72,7 +75,7 @@ export async function createOrganization(actor: AdminActor, input: CreateOrganiz
   }
 
   const organization = await prisma.organization.create({
-    data: { name: input.name, slug },
+    data: { name: input.name, slug, type: input.type, members: { create: { userId: mentor.id, role: "MENTOR" } } },
     select: { id: true, slug: true, name: true },
   });
   const credential = await issueCredential(organization.id);
@@ -81,9 +84,77 @@ export async function createOrganization(actor: AdminActor, input: CreateOrganiz
     action: ADMIN_AUDIT_ACTIONS.ORGANIZATION_CREATE,
     targetType: "Organization",
     targetId: organization.id,
-    summary: `Created organization ${organization.name} (${organization.slug})`,
+    summary: `Created organization ${organization.name} (${organization.slug}) and assigned ${mentor.email} as its first mentor`,
   });
   return { organization, credential };
+}
+
+export async function addOrganizationAdmin(actor: AdminActor, orgId: string, email: string) {
+  const [organization, target] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true } }),
+    prisma.user.findFirst({ where: { email: { equals: email.trim().toLowerCase(), mode: "insensitive" } }, select: { id: true, email: true } }),
+  ]);
+  if (!organization) throw new NotFoundError("Organization not found");
+  if (!target) throw new UnprocessableError("That email does not belong to an existing Edorax account.", "ORGANIZATION_USER_NOT_FOUND");
+  await prisma.organizationMember.upsert({
+    where: { organizationId_userId: { organizationId: orgId, userId: target.id } },
+    create: { organizationId: orgId, userId: target.id, role: "ADMIN" },
+    update: { role: "ADMIN" },
+  });
+  await recordAdminAction(prisma, {
+    actor, action: ADMIN_AUDIT_ACTIONS.ORGANIZATION_ADMIN_ASSIGN, targetType: "Organization", targetId: orgId,
+    summary: `Assigned ${target.email} as an admin of ${organization.name}`,
+  });
+  await prisma.organizationAuditEvent.create({ data: { organizationId: orgId, actorId: actor.id, action: "role.assigned", summary: `Platform admin assigned ${target.email} as an organization admin.`, metadata: { userId: target.id, role: "ADMIN" } } });
+  return { organizationId: orgId, userId: target.id, email: target.email, role: "ADMIN" as const };
+}
+
+/**
+ * Switch an organization between Education (sells to its own students and the public) and Company (internal
+ * training only). Moving to Company closes the public side: its courses become internal only. That is refused
+ * while the organization still has course earnings waiting to be paid out, because it would no longer have a wallet.
+ */
+export async function setOrganizationType(actor: AdminActor, orgId: string, type: "COMPANY" | "EDUCATION") {
+  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, name: true, type: true } });
+  if (!org) throw new NotFoundError("Organization not found");
+  if (org.type === type) return { type, closedPublicCourses: 0 };
+  let closedPublicCourses = 0;
+  if (type === "COMPANY") {
+    const unpaid = await prisma.payment.count({ where: { status: "SUCCEEDED", instructorShareCents: { gt: 0 }, instructorPayoutStatus: "PENDING", enrollment: { course: { organizationId: orgId } } } });
+    if (unpaid > 0) throw new UnprocessableError("This organization still has course earnings waiting to be paid out. Pay them out before switching it to a company workspace.", "ORGANIZATION_HAS_EARNINGS");
+    const closed = await prisma.course.updateMany({ where: { organizationId: orgId, visibility: "PUBLIC" }, data: { visibility: "ORGANIZATION", internalPricingType: null, internalPriceCents: null } });
+    closedPublicCourses = closed.count;
+  }
+  await prisma.organization.update({ where: { id: orgId }, data: { type } });
+  const label = type === "COMPANY" ? "Company (internal training)" : "Education";
+  await recordAdminAction(prisma, { actor, action: ADMIN_AUDIT_ACTIONS.ORGANIZATION_TYPE_CHANGE, targetType: "Organization", targetId: orgId, summary: `Changed ${org.name} to ${label}` });
+  await prisma.organizationAuditEvent.create({ data: { organizationId: orgId, actorId: actor.id, action: "type.changed", summary: `Platform admin changed the organization to ${label}.`, metadata: { type, closedPublicCourses } } });
+  return { type, closedPublicCourses };
+}
+
+export async function updateOrganizationMemberRole(actor: AdminActor, orgId: string, userId: string, role: "ADMIN" | "LEARNER" | "MENTOR") {
+  const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: orgId, userId } }, include: { user: { select: { email: true } }, organization: { select: { name: true } } } });
+  if (!member) throw new NotFoundError("Organization member not found");
+  if (member.role === "ADMIN" && role !== "ADMIN") {
+    const admins = await prisma.organizationMember.count({ where: { organizationId: orgId, role: "ADMIN" } });
+    if (admins <= 1) throw new UnprocessableError("Assign another organization admin before changing the last admin.", "LAST_ORGANIZATION_ADMIN");
+  }
+  await prisma.organizationMember.update({ where: { id: member.id }, data: { role } });
+  if (role === "MENTOR" && member.role !== "MENTOR") {
+    const transferred = await prisma.course.updateMany({ where: { mentorId: userId, organizationId: null }, data: { organizationId: orgId, visibility: "ORGANIZATION" } });
+    if (transferred.count > 0) await prisma.organizationAuditEvent.create({ data: { organizationId: orgId, actorId: actor.id, action: "courses.moved-to-organization", summary: `${transferred.count} existing mentor course${transferred.count === 1 ? "" : "s"} added to the organization.`, metadata: { userId, courseCount: transferred.count } } });
+  }
+  await recordAdminAction(prisma, { actor, action: ADMIN_AUDIT_ACTIONS.ORGANIZATION_ADMIN_ASSIGN, targetType: "Organization", targetId: orgId, summary: `Changed ${member.user.email} role to ${role} in ${member.organization.name}` });
+  await prisma.organizationAuditEvent.create({ data: { organizationId: orgId, actorId: actor.id, action: "role.changed", summary: `Platform admin changed ${member.user.email} role to ${role}.`, metadata: { userId, role } } });
+}
+
+export async function removeOrganizationMember(actor: AdminActor, orgId: string, userId: string) {
+  const member = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: orgId, userId } }, include: { user: { select: { email: true } }, organization: { select: { name: true } } } });
+  if (!member) throw new NotFoundError("Organization member not found");
+  if (member.role === "ADMIN" && await prisma.organizationMember.count({ where: { organizationId: orgId, role: "ADMIN" } }) <= 1) throw new UnprocessableError("Assign another organization admin before removing the last admin.", "LAST_ORGANIZATION_ADMIN");
+  await prisma.organizationMember.delete({ where: { id: member.id } });
+  await recordAdminAction(prisma, { actor, action: ADMIN_AUDIT_ACTIONS.ORGANIZATION_ADMIN_ASSIGN, targetType: "Organization", targetId: orgId, summary: `Removed ${member.user.email} from ${member.organization.name}` });
+  await prisma.organizationAuditEvent.create({ data: { organizationId: orgId, actorId: actor.id, action: "member.removed", summary: `Platform admin removed ${member.user.email} from the organization.`, metadata: { userId } } });
 }
 
 async function requireOrganization(orgId: string) {
@@ -101,6 +172,7 @@ export async function getOrganization(orgId: string): Promise<AdminOrganizationD
       where: { id: orgId },
       include: {
         apiCredentials: { orderBy: { createdAt: "desc" } },
+        members: { orderBy: { createdAt: "asc" }, include: { user: { select: { email: true, name: true } } } },
         courseAllocations: {
           orderBy: { updatedAt: "desc" },
           include: {
@@ -110,6 +182,9 @@ export async function getOrganization(orgId: string): Promise<AdminOrganizationD
                 title: true,
                 slug: true,
                 status: true,
+                organizationId: true,
+                organization: { select: { name: true } },
+                mentor: { select: { role: true } },
                 organizationFreeAccesses: { where: { organizationId: orgId }, select: { organizationId: true } },
               },
             },
@@ -130,7 +205,7 @@ export async function getOrganization(orgId: string): Promise<AdminOrganizationD
       where: { status: "PUBLISHED" },
       orderBy: { title: "asc" },
       take: PUBLISHED_COURSES_CAP + 1,
-      select: { id: true, title: true, slug: true },
+      select: { id: true, title: true, slug: true, organizationId: true, organization: { select: { name: true } }, mentor: { select: { role: true } } },
     }),
   ]);
   if (!org) throw new NotFoundError("Organization not found");
@@ -141,10 +216,12 @@ export async function getOrganization(orgId: string): Promise<AdminOrganizationD
   const couponPools = await listCouponPools(org.id);
 
   return {
+    members: org.members.map((member) => ({ userId: member.userId, email: member.user.email, name: member.user.name, role: member.role })),
     organization: {
       id: org.id,
       slug: org.slug,
       name: org.name,
+      type: org.type,
       enrollmentCount: org._count.enrollments,
       creditBalance: org.creditBalance,
     },
@@ -165,9 +242,9 @@ export async function getOrganization(orgId: string): Promise<AdminOrganizationD
       active: cred.active,
       lastUsedAt: cred.lastUsedAt?.toISOString() ?? null,
     })),
-    allocations: org.courseAllocations.map(({ course: { organizationFreeAccesses, ...course }, ...row }) => ({
+    allocations: org.courseAllocations.map(({ course: { organizationFreeAccesses, organizationId, organization, mentor, ...course }, ...row }) => ({
       id: row.id,
-      course,
+      course: { ...course, sourceLabel: organizationId ? `Organization course · ${organization?.name ?? "Organization"}` : mentor.role === "ADMIN" ? "Edorax internal" : "Individual mentor" },
       // Platform-admin grant: the course is free for this org's Pathment assignments.
       freeForOrganization: organizationFreeAccesses.length > 0,
       isAllowed: row.isAllowed,
@@ -178,7 +255,7 @@ export async function getOrganization(orgId: string): Promise<AdminOrganizationD
     })),
     couponPools,
     pendingRequests: org.courseRequests.map((r) => ({ id: r.id, courseId: r.courseId, courseTitle: r.course.title, courseSlug: r.course.slug })),
-    publishedCourses: publishedCourses.slice(0, PUBLISHED_COURSES_CAP),
+    publishedCourses: publishedCourses.slice(0, PUBLISHED_COURSES_CAP).map(({ organizationId, organization, mentor, ...course }) => ({ ...course, sourceLabel: organizationId ? `Organization course · ${organization?.name ?? "Organization"}` : mentor.role === "ADMIN" ? "Edorax internal" : "Individual mentor" })),
     publishedCoursesTruncated: truncated,
   };
 }

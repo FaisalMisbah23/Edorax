@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCheck } from "lucide-react";
+import { CheckCheck, ImageIcon } from "lucide-react";
 import type { MentorHelpInboxThread } from "@/shared/api/teach";
 import { resolveHelpThreads } from "@/server/actions/help-ai";
 import { Button } from "@/components/ui/button";
@@ -153,6 +153,12 @@ export function HelpInboxList({ threads }: { threads: MentorHelpInboxThread[] })
                         title={!isOpen ? "Resolved" : thread.needsReply ? "Needs your reply" : "Waiting on learner"}
                       />
                       <span className="truncate text-sm font-semibold text-foreground">{thread.menteeLabel}</span>
+                      {thread.attachmentCount ? (
+                        <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-full bg-brand-yellow/25 px-1.5 py-0.5 text-[10px] font-semibold text-foreground" title={`${thread.attachmentCount} ${thread.attachmentCount === 1 ? "screenshot" : "screenshots"}`}>
+                          <ImageIcon className="size-3" aria-hidden /> {thread.attachmentCount}
+                          <span className="sr-only">{thread.attachmentCount === 1 ? " screenshot" : " screenshots"}</span>
+                        </span>
+                      ) : null}
                     </span>
                     <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                       {thread.courseTitle}

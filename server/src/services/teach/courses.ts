@@ -9,7 +9,7 @@ import { TEACH_ERROR_CODES } from "../../shared/api/teach.js";
 import { validateCoursePublish } from "../../shared/lib/course-publish-rules.js";
 import { slugify } from "../../shared/lib/mdx-headings.js";
 import { prisma } from "../../db/prisma.js";
-import { ConflictError, UnprocessableError } from "../../utils/errors.js";
+import { ConflictError, ForbiddenError, UnprocessableError } from "../../utils/errors.js";
 import type { SessionUser } from "../../types/auth.js";
 import type {
   CourseCertificateTemplateBody,
@@ -62,8 +62,13 @@ function toBuilderChapter(row: BuilderChapterRow): CourseBuilderChapter {
  */
 export async function createCourse(
   user: SessionUser,
-  input: CreateCourseBody,
+  input: CreateCourseBody & { organizationId?: string },
 ): Promise<CourseSlugResult> {
+  if (user.role !== "MENTOR" && user.role !== "ADMIN" && !input.organizationId) throw new ForbiddenError("Organization mentors must create courses inside their organization.", "ORGANIZATION_REQUIRED");
+  if (input.organizationId) {
+    const membership = await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: input.organizationId, userId: user.id } }, select: { role: true } });
+    if (!membership || !["ADMIN", "MENTOR"].includes(membership.role)) throw new ForbiddenError("Only an organization admin or mentor can create its courses.", "ORGANIZATION_MENTOR_REQUIRED");
+  }
   const slug = await uniqueCourseSlug(slugify(input.title));
   const course = await prisma.course.create({
     data: {
@@ -71,6 +76,7 @@ export async function createCourse(
       title: input.title,
       description: input.description || null,
       mentorId: user.id,
+      ...(input.organizationId ? { organizationId: input.organizationId, visibility: "ORGANIZATION" as const } : {}),
       modules: { create: { title: "Part 1", order: 0 } },
     },
     select: { slug: true },
@@ -101,6 +107,7 @@ export async function loadCourseBuilder(
       where: { id: owned.id },
       select: {
         id: true,
+        organizationId: true,
         slug: true,
         title: true,
         description: true,
@@ -245,7 +252,7 @@ export async function loadCourseSettings(
       id: true, slug: true, title: true, description: true, projectGoal: true,
       difficulty: true, estimatedHours: true, category: true, subcategory: true, tags: true, sequential: true, lockScope: true, coverUrl: true,
       ...AI_GRADING_COURSE_SELECT,
-      status: true, pricingType: true, priceCents: true, currency: true, integritySnapshots: true, integrityMode: true,
+      status: true, pricingType: true, priceCents: true, currency: true, integritySnapshots: true, integrityMode: true, organizationId: true,
       familySlug: true, variantFamily: true, variantAssignment: true, certificate: true, certificateTemplate: true,
       _count: {
         select: {
@@ -256,11 +263,14 @@ export async function loadCourseSettings(
     },
   });
   const account = await prisma.user.findUnique({ where: { id: user.id }, select: { zipImportEnabled: true } });
+  // Organization courses are priced and discounted by the organization's admins, not by the instructor.
+  const orgRole = course.organizationId ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: course.organizationId, userId: user.id } }, select: { role: true } }) : null;
+  const pricingManagedByOrganization = Boolean(course.organizationId) && user.role !== "ADMIN" && orgRole?.role !== "ADMIN";
   const { variantFamily, certificate, certificateTemplate, aiReviewDraft, aiInstantGrading, aiGradingModel, mentorId, mentor, instructors, ...settings } = course;
   const aiFields = { aiReviewDraft, aiInstantGrading, aiGradingModel, mentorId, mentor, instructors };
   const aiGrading = { own: courseAiGradingOverrides(aiFields), effective: effectiveAiGrading(aiFields) };
   const yamlTemplate = certificate && typeof certificate === "object" && !Array.isArray(certificate) ? (certificate as { template?: unknown }).template : undefined;
-  return { ...settings, autoGradeOpenQuestions: aiGrading.effective.instantGrading, aiGrading, certificateTemplate: certificateTemplateId(certificateTemplate ?? yamlTemplate), hasVariants: Boolean(resolveCourseFamily(course.familySlug, variantFamily)), enrollmentCount: _count.enrollments, chapterCount: _count.chapters, zipImportEnabled: account?.zipImportEnabled ?? false };
+  return { ...settings, pricingManagedByOrganization, autoGradeOpenQuestions: aiGrading.effective.instantGrading, aiGrading, certificateTemplate: certificateTemplateId(certificateTemplate ?? yamlTemplate), hasVariants: Boolean(resolveCourseFamily(course.familySlug, variantFamily)), enrollmentCount: _count.enrollments, chapterCount: _count.chapters, zipImportEnabled: account?.zipImportEnabled ?? false };
 }
 
 /** The certificate design learners of this course receive from now on. Issued certificates keep theirs. */
@@ -438,7 +448,17 @@ export async function updateCourseSettings(
   courseId: string,
   input: CourseSettingsBody,
 ): Promise<void> {
-  await requireCourseById(user, courseId);
+  const owned = await requireCourseById(user, courseId);
+  if (owned.organizationId) {
+    const [membership, current] = await Promise.all([
+      prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: owned.organizationId, userId: user.id } }, select: { role: true } }),
+      prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { pricingType: true, priceCents: true, currency: true } }),
+    ]);
+    const requestedPrice = input.pricingType === "PAID" && input.priceDollars !== "" ? Math.round(input.priceDollars * 100) : 0;
+    if (user.role !== "ADMIN" && membership?.role !== "ADMIN" && (input.pricingType !== current.pricingType || requestedPrice !== current.priceCents || input.currency.toUpperCase() !== current.currency)) {
+      throw new ForbiddenError("Only an organization admin can change pricing for organization courses.", "ORGANIZATION_PRICING_ADMIN_REQUIRED");
+    }
+  }
 
   if (input.variantAssignment === "RANDOM") {
     const { familySlug, variantFamily } = await prisma.course.findUniqueOrThrow(

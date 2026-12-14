@@ -18,6 +18,11 @@ export async function detail(req: Request, res: Response) {
 
 // GET /api/v1/catalog/:courseSlug/reviews
 export async function reviews(req: Request, res: Response) {
-  const { page, pageSize } = req.query as unknown as { page: number; pageSize: number };
-  ok(res, await listCourseReviews(req.params.courseSlug as string, { page, pageSize }));
+  const { page, pageSize, stars, q } = req.query as unknown as {
+    page: number;
+    pageSize: number;
+    stars?: number;
+    q?: string;
+  };
+  ok(res, await listCourseReviews(req.params.courseSlug as string, { page, pageSize, stars, q }));
 }

@@ -51,6 +51,10 @@ const TRAY_TOP = 188;
 const TRAY_GAP = 10;
 const TEXT_CHARS = 40;
 const LINE_H = 21;
+/** End note: up to three lines at the normal size; longer notes use the small size, which fits four lines. */
+const END_CHARS = 46;
+const END_CHARS_SMALL = 56;
+const END_LINE_H_SMALL = 15.5;
 const FLY_MS = 450;
 const SHAKE_MS = 420;
 /** A wrong-answer reason wraps to at most two lines of this many characters between the card and the trays. */
@@ -164,8 +168,12 @@ export function Sorter({ title, limits, buckets, cards, deckLabel, prompt, hint,
   const enter = feedback?.kind === "right" ? clamp01(p * 1.4) : 1;
 
   const cardFace = (c: SortCard | null, tone: Tone | null) => {
-    const lines = c ? wrapCardText(c.text, TEXT_CHARS) : wrapWords(endNote, TEXT_CHARS + 6);
-    const top = CARD_CY + 10 - ((lines.length - 1) * LINE_H) / 2;
+    // The end note can be a few sentences. Past three lines it gets smaller type and tighter lines,
+    // and it always starts below the deck label and the progress dots, so it never overlaps them.
+    const longEnd = !c && wrapWords(endNote, END_CHARS).length > 3;
+    const lines = c ? wrapCardText(c.text, TEXT_CHARS) : wrapWords(endNote, longEnd ? END_CHARS_SMALL : END_CHARS);
+    const lineH = c ? LINE_H : longEnd ? END_LINE_H_SMALL : LINE_H;
+    const top = Math.max(CARD_CY + 10 - ((lines.length - 1) * lineH) / 2, c ? 0 : CARD.y + 44);
     return (
       <g>
         <rect x={CARD.x} y={CARD.y + 3} width={CARD.w} height={CARD.h} rx={16} className="fill-foreground/[0.06]" />
@@ -174,7 +182,7 @@ export function Sorter({ title, limits, buckets, cards, deckLabel, prompt, hint,
           {c ? deckLabel : "Every card sorted"}
         </text>
         {lines.map((line, i) => (
-          <text key={i} x={CARD_CX} y={top + i * LINE_H} textAnchor="middle" className={cn(NEUTRAL.text, c ? "text-[15px] font-semibold" : "text-[13.5px] font-medium")}>
+          <text key={i} x={CARD_CX} y={top + i * lineH} textAnchor="middle" className={cn(NEUTRAL.text, c ? "text-[15px] font-semibold" : longEnd ? "text-[11.5px] font-medium" : "text-[13.5px] font-medium")}>
             {line}
           </text>
         ))}

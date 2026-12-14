@@ -5,8 +5,9 @@ import { prisma } from "../../src/db/prisma.js";
 import { createSession } from "../../src/services/auth/session.js";
 import { createCourseFixture } from "../helpers/fixtures.js";
 
-// Organisations people run themselves: an ordinary account creates one, invites
-// teachers, and the teachers run classes without the platform instructor role.
+// Organisations a platform admin sets up: the first person is an admin, who invites
+// mentors, and the mentors run classes without the platform instructor role.
+// Organisations are not self-serve: only a platform admin creates one.
 
 const app = createApp();
 let fx: Awaited<ReturnType<typeof createCourseFixture>>;
@@ -41,54 +42,55 @@ afterAll(async () => {
   await fx.cleanup();
 });
 
-describe("creating an organisation", () => {
-  it("lets an ordinary account create one and become its admin", async () => {
-    const res = await request(app).post("/api/v1/organizations").set(as("owner")).send({ name: "Lahore Code Academy" });
-    expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ name: "Lahore Code Academy", viewerRole: "ADMIN", stats: { teachers: 1, classes: 0, learners: 0 } });
-    orgId = res.body.data.id;
+describe("an organisation set up by a platform admin", () => {
+  it("shows the organisation to its admin and lists it", async () => {
+    // The platform admin flow is tested in admin.test.ts. Here the organisation already exists.
+    const org = await prisma.organization.create({
+      data: {
+        name: "Lahore Code Academy",
+        slug: `lahore-${fx.tag}`,
+        type: "EDUCATION",
+        members: { create: { userId: users.owner.id, role: "ADMIN" } },
+      },
+    });
+    orgId = org.id;
+    const other = await prisma.organization.create({ data: { name: "Elsewhere", slug: `elsewhere-${fx.tag}`, type: "EDUCATION" } });
+    extraOrgIds.push(other.id);
+
+    const detail = await request(app).get(`/api/v1/organizations/${orgId}`).set(as("owner"));
+    expect(detail.status).toBe(200);
+    expect(detail.body.data).toMatchObject({ name: "Lahore Code Academy", viewerRole: "ADMIN" });
 
     const mine = await request(app).get("/api/v1/organizations").set(as("owner"));
     expect(mine.body.data.organizations).toEqual([expect.objectContaining({ id: orgId, role: "ADMIN", memberCount: 1 })]);
-    expect(mine.body.data.canCreate).toBe(2);
-
-    // A self-made organisation gets no API credentials and no credits.
-    const row = await prisma.organization.findUniqueOrThrow({ where: { id: orgId }, include: { apiCredentials: true } });
-    expect(row).toMatchObject({ createdById: users.owner.id, creditBalance: 0 });
-    expect(row.apiCredentials).toHaveLength(0);
   });
 
-  it("stops one account making more than three", async () => {
-    for (const n of [2, 3]) {
-      const res = await request(app).post("/api/v1/organizations").set(as("owner")).send({ name: `Spare ${n}` });
-      expect(res.status).toBe(201);
-      extraOrgIds.push(res.body.data.id);
-    }
-    const fourth = await request(app).post("/api/v1/organizations").set(as("owner")).send({ name: "One too many" });
-    expect(fourth.status).toBe(409);
-    expect(fourth.body.code).toBe("ORGANIZATION_LIMIT");
+  it("is not self-serve: an ordinary account cannot create one", async () => {
+    const res = await request(app).post("/api/v1/organizations").set(as("stranger")).send({ name: "My own org" });
+    expect([404, 405]).toContain(res.status);
+    expect(await prisma.organization.count({ where: { name: "My own org" } })).toBe(0);
   });
 
   it("hides an organisation from people outside it", async () => {
     expect((await request(app).get(`/api/v1/organizations/${orgId}`).set(as("stranger"))).status).toBe(404);
-    expect((await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("stranger")).send({ role: "TEACHER" })).status).toBe(404);
+    expect((await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("stranger")).send({ role: "MENTOR" })).status).toBe(404);
     // No organisation and no instructor role: no class tools.
     expect((await request(app).get("/api/v1/teach/classes").set(as("teacher"))).status).toBe(403);
   });
 });
 
-describe("inviting teachers", () => {
+describe("inviting mentors", () => {
   let boundToken = "";
 
   it("makes an invite for one address and shows it to anyone holding the link", async () => {
-    const res = await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("owner")).send({ role: "TEACHER", email: users.teacher.email.toUpperCase() });
+    const res = await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("owner")).send({ role: "MENTOR", email: users.teacher.email.toUpperCase() });
     expect(res.status).toBe(201);
-    expect(res.body.data).toMatchObject({ role: "TEACHER", email: users.teacher.email });
+    expect(res.body.data).toMatchObject({ role: "MENTOR", email: users.teacher.email });
     boundToken = tokenOf(res.body.data.url);
 
     const preview = await request(app).get(`/api/v1/organizations/invites/${boundToken}`);
     expect(preview.status).toBe(200);
-    expect(preview.body.data).toMatchObject({ state: "valid", role: "TEACHER", email: users.teacher.email, organization: { id: orgId, name: "Lahore Code Academy" }, invitedByName: "The owner" });
+    expect(preview.body.data).toMatchObject({ state: "valid", role: "MENTOR", email: users.teacher.email, organization: { id: orgId, name: "Lahore Code Academy" }, invitedByName: "The owner" });
 
     const detail = await request(app).get(`/api/v1/organizations/${orgId}`).set(as("owner"));
     expect(detail.body.data.invites).toHaveLength(1);
@@ -101,7 +103,7 @@ describe("inviting teachers", () => {
 
     const ok = await request(app).post(`/api/v1/organizations/invites/${boundToken}/accept`).set(as("teacher"));
     expect(ok.status).toBe(200);
-    expect(ok.body.data).toEqual({ organizationId: orgId, role: "TEACHER" });
+    expect(ok.body.data).toEqual({ organizationId: orgId, role: "MENTOR" });
 
     const again = await request(app).post(`/api/v1/organizations/invites/${boundToken}/accept`).set(as("teacher"));
     expect(again.status).toBe(409);
@@ -110,7 +112,7 @@ describe("inviting teachers", () => {
   });
 
   it("lets an open link be used by whoever opens it first", async () => {
-    const res = await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("owner")).send({ role: "TEACHER" });
+    const res = await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("owner")).send({ role: "MENTOR" });
     openInviteUrl = res.body.data.url;
     expect(res.body.data.email).toBeNull();
     const accepted = await request(app).post(`/api/v1/organizations/invites/${tokenOf(openInviteUrl)}/accept`).set(as("second"));
@@ -123,21 +125,21 @@ describe("inviting teachers", () => {
     const revoked = await request(app).post(`/api/v1/organizations/invites/${tokenOf(made.body.data.url)}/accept`).set(as("stranger"));
     expect(revoked.body.code).toBe("INVITE_REVOKED");
 
-    const old = await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("owner")).send({ role: "TEACHER" });
+    const old = await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("owner")).send({ role: "MENTOR" });
     await prisma.organizationInvite.update({ where: { id: old.body.data.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
     const expired = await request(app).post(`/api/v1/organizations/invites/${tokenOf(old.body.data.url)}/accept`).set(as("stranger"));
     expect(expired.body.code).toBe("INVITE_EXPIRED");
   });
 
   it("keeps invites and roles in the admin's hands", async () => {
-    expect((await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("teacher")).send({ role: "TEACHER" })).status).toBe(403);
+    expect((await request(app).post(`/api/v1/organizations/${orgId}/invites`).set(as("teacher")).send({ role: "MENTOR" })).status).toBe(403);
     expect((await request(app).patch(`/api/v1/organizations/${orgId}/members/${users.teacher.id}`).set(as("teacher")).send({ role: "ADMIN" })).status).toBe(403);
     // Teachers do not see open invite links.
     expect((await request(app).get(`/api/v1/organizations/${orgId}`).set(as("teacher"))).body.data.invites).toEqual([]);
   });
 });
 
-describe("organisation teachers run classes", () => {
+describe("organisation mentors run classes", () => {
   it("lets a teacher without the instructor role create a class, but only inside the organisation", async () => {
     const own = await request(app).post("/api/v1/teach/classes").set(as("teacher")).send({ name: "Own class", courseIds: [fx.course.id] });
     expect(own.status).toBe(403);
@@ -155,7 +157,12 @@ describe("organisation teachers run classes", () => {
 
   it("never grants the platform instructor role", async () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: users.teacher.id } })).role).toBe("MENTEE");
-    expect((await request(app).get("/api/v1/teach/courses").set(as("teacher"))).status).toBe(403);
+    // An organisation mentor can open the teaching tools, with no platform role of their own.
+    expect((await request(app).get("/api/v1/teach/courses").set(as("teacher"))).status).toBe(200);
+    // Someone in no organisation still cannot.
+    const outsider = await request(app).get("/api/v1/teach/courses").set(as("stranger"));
+    expect(outsider.status).toBe(403);
+    expect(outsider.body.code).toBe("INSTRUCTOR_REQUIRED");
   });
 
   it("shows the admin every class, learners and activity", async () => {
@@ -166,7 +173,7 @@ describe("organisation teachers run classes", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.stats).toEqual({ teachers: 3, classes: 1, learners: 1, activeLearners7d: 1 });
     expect(res.body.data.classes).toEqual([expect.objectContaining({ id: classId, name: "Evening batch", memberCount: 1, canOpen: true, teacher: { id: users.teacher.id, name: "The teacher" } })]);
-    expect(res.body.data.members.find((member: { userId: string }) => member.userId === users.teacher.id)).toMatchObject({ role: "TEACHER", classCount: 1 });
+    expect(res.body.data.members.find((member: { userId: string }) => member.userId === users.teacher.id)).toMatchObject({ role: "MENTOR", classCount: 1 });
 
     expect((await request(app).get(`/api/v1/teach/classes/${classId}/gradebook`).set(as("owner"))).status).toBe(200);
     expect((await request(app).get(`/api/v1/teach/classes/${classId}/gradebook`).set(as("teacher"))).status).toBe(200);
@@ -182,7 +189,7 @@ describe("organisation teachers run classes", () => {
 
 describe("changing who is in the organisation", () => {
   it("never leaves an organisation without an admin", async () => {
-    const demote = await request(app).patch(`/api/v1/organizations/${orgId}/members/${users.owner.id}`).set(as("owner")).send({ role: "TEACHER" });
+    const demote = await request(app).patch(`/api/v1/organizations/${orgId}/members/${users.owner.id}`).set(as("owner")).send({ role: "MENTOR" });
     expect(demote.status).toBe(409);
     expect(demote.body.code).toBe("LAST_ADMIN");
     const leave = await request(app).delete(`/api/v1/organizations/${orgId}/members/${users.owner.id}`).set(as("owner"));

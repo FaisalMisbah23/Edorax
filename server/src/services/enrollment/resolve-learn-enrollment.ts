@@ -3,8 +3,10 @@ import { prisma } from "../../db/prisma.js";
 import { NotFoundError } from "../../utils/errors.js";
 import { isMentorOfCourse } from "../auth/access-rules.js";
 import { enrollmentGrantsContentAccess } from "./lifecycle.js";
-import { adminWaiverSnapshot } from "../financials/settlement.js";
 import { ensureOwnCourseEnrollment, isCourseInstructor } from "./own-course.js";
+import { resolveCourseEntitlement } from "./resolve-entitlement.js";
+import { adminWaiverSnapshot } from "../financials/settlement.js";
+import { assignmentForNewEnrollment } from "../courses/variant-assignment.js";
 
 export type LearnAccessDenial =
   | "not_enrolled"
@@ -61,7 +63,29 @@ export async function resolveLearnEnrollment(
   }
 
   const denial = learnAccessDenial(enrollment);
-  if (denial) throw new LearnAccessError(denial);
+  if (denial) {
+    const entitlement = await resolveCourseEntitlement(user.id, courseId);
+    if (!entitlement.granted) throw new LearnAccessError(denial);
+    return prisma.$transaction(async (tx) => {
+      const current = await tx.enrollment.findUnique({ where: { courseId_userId: { courseId, userId: user.id } } });
+      const payment = adminWaiverSnapshot({ originalAmountCents: course.priceCents, pricingType: course.pricingType });
+      if (current) {
+        const updated = await tx.enrollment.update({ where: { id: current.id }, data: {
+          lifecycle: "ACTIVE", status: "IN_PROGRESS", source: "ORGANIZATION", organizationId: entitlement.organizationId,
+          startedAt: current.startedAt ?? new Date(),
+        } });
+        if (current.lifecycle === "PAYMENT_REQUIRED") {
+          await tx.payment.upsert({ where: { enrollmentId: current.id }, create: { enrollmentId: current.id, ...payment }, update: payment });
+        }
+        return updated;
+      }
+      const assignment = await assignmentForNewEnrollment(tx, courseId);
+      return tx.enrollment.create({ data: {
+        ...assignment, courseId, userId: user.id, lifecycle: "ACTIVE", status: "IN_PROGRESS", source: "ORGANIZATION",
+        organizationId: entitlement.organizationId, startedAt: new Date(), payment: { create: payment },
+      } });
+    });
+  }
 
   return enrollment!;
 }

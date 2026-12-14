@@ -58,6 +58,10 @@ export type ChapterScoreBody = z.infer<typeof chapterScoreBody>;
 export const courseReviewsQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(5),
+  /** Only reviews with this star rating (the breakdown bars in the reviews pop-up). */
+  stars: z.coerce.number().int().min(1).max(5).optional(),
+  /** Search inside the written reviews. */
+  q: z.string().trim().max(100).optional(),
 });
 
 export const modulePathParams = z.object({ courseSlug: id, moduleKey: id });

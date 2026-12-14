@@ -5,7 +5,7 @@ import { loadInstructorAccessState } from "../instructor-access/status.js";
 import { CONFIRMED_ENROLLMENT_WHERE } from "../enrollment/lifecycle.js";
 import { mentoredCoursesWhere } from "./access.js";
 import { activityState, average } from "./helpers.js";
-import { WAITING_ON_MENTOR_SELECT, isWaitingOnMentor } from "./help-waiting.js";
+import { WAITING_ON_MENTOR_SELECT, countsAsOpenForMentor, isWaitingOnMentor } from "./help-waiting.js";
 import { AI_GRADING_COURSE_SELECT, effectiveAiGrading } from "./ai-grading.js";
 
 /** Sidebar data for the instructor shell: one row per mentored course plus the access state. */
@@ -18,7 +18,9 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
         id: true,
         slug: true,
         title: true,
+        coverUrl: true,
         status: true,
+        organizationId: true,
         _count: {
           select: {
             chapters: { where: { archivedAt: null } },
@@ -26,7 +28,7 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
           },
         },
         enrollments: { where: CONFIRMED_ENROLLMENT_WHERE, select: { pendingReviews: true } },
-        helpThreads: { where: { status: "OPEN" }, select: { id: true, kind: true, feedbackScope: true } },
+        helpThreads: { where: { status: "OPEN" }, select: { id: true, feedbackScope: true, ...WAITING_ON_MENTOR_SELECT } },
       },
     }),
     loadInstructorAccessState(user),
@@ -38,11 +40,14 @@ export async function loadTeachWorkspace(user: SessionUser): Promise<TeachWorksp
       id: course.id,
       slug: course.slug,
       title: course.title,
+      coverUrl: course.coverUrl,
       status: course.status,
+      /** Organization courses: pricing, discounts and earnings belong to the organization. */
+      organizationOwned: course.organizationId !== null,
       chapterCount: course._count.chapters,
       learnerCount: course._count.enrollments,
       pendingReviews: course.enrollments.reduce((sum, item) => sum + item.pendingReviews, 0),
-      openHelpRequests: course.helpThreads.filter((thread) => thread.kind !== "COURSE_RATING").length,
+      openHelpRequests: course.helpThreads.filter(countsAsOpenForMentor).length,
       // Same rule as the Feedback page (flagged threads and lesson reports), open ones only.
       openFeedback: course.helpThreads.filter((thread) => thread.feedbackScope !== null || thread.kind === "LESSON_REPORT").length,
     })),

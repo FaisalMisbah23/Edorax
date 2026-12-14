@@ -1,60 +1,58 @@
 import Link from "next/link";
 import type { CatalogCourseSummary } from "@/shared/api/catalog";
-import { getHomeCatalog } from "@/lib/home-catalog";
-import { COURSE_CATEGORY_INFO } from "@/lib/course-categories";
+import { getHomeCatalogResult } from "@/lib/home-catalog";
+import { HOME_SKILLS, skillsForCourse, sortHomeCourses } from "@/lib/home-course-skills";
+import { withoutGuidedTracks } from "@/lib/guided-labs";
+import { HOME_FAQS, PRICING_UPDATED_LABEL } from "@/lib/geo";
+import type { CourseCategory } from "@/shared/domain/enums";
 import { Dot } from "@/components/brand/dot";
-import { CourseFilter, type CourseCard } from "./home-courses";
-import { TrackPicker, type TrackView } from "./home-tracks";
+import { TopCourses, type CourseCard, type CourseTone } from "./home-courses";
+import { CareerTracks, type TrackView } from "./home-tracks";
 import s from "./home-sections.module.css";
 
 // The home page under the hero, built to help a visitor decide: real numbers, a role picker
 // with the courses, hours and price, the top courses with a skill filter, the shell labs and
 // their launch video, the certificate, pricing and the questions people ask before paying.
-// Course data comes from the live catalog, so new courses show up without a code change;
-// a course missing from the catalog is skipped. Catalog descriptions are never shown here
-// (they open with the trainer's byline).
+// Course data comes from the live catalog, so new courses show up without a code change.
+// The Explore courses card and its skill filters are built entirely from catalog data (see
+// lib/home-course-skills.ts), with the same eligibility as /catalog. The Career tracks below are
+// an editorial, ordered path per role (the role, its order and its slugs are listed here), but
+// every title, hour count, price and total in them comes from the catalog, and a
+// slug missing from the catalog is skipped.
 
 const SHELL_LABS = [["Linux", 19], ["Docker", 8], ["Ansible", 9], ["Kubernetes", 10]] as const;
 const SHELL_LAB_COUNT = SHELL_LABS.reduce((sum, [, n]) => sum + n, 0);
 
 const TRACKS = [
-  { id: "cloud", title: "Cloud and DevOps engineer", line: "From how networks work to running real systems on AWS. Plus 46 free shell labs.", slugs: ["networking", "docker-in-practice", "terraform-in-practice", "ansible-in-practice", "aws-in-practice"] },
+  { id: "cloud", title: "Cloud and DevOps engineer", line: "From how networks work to running real systems on AWS.", slugs: ["networking", "docker-in-practice", "terraform-in-practice", "ansible-in-practice", "aws-in-practice"] },
   { id: "ai", title: "AI engineer", line: "Build with AI, then measure it, trust it and explain it in interviews.", slugs: ["build-with-ai", "rag-eval-harness", "ai-evals-harnesses", "ai-engineering-interview"] },
   { id: "swe", title: "Software engineer", line: "Start free with the web basics, then the ideas real teams use.", slugs: ["html-foundations", "css-fundamentals", "dw-level-1", "software-engineering-concepts", "database-challenges", "system-design"] },
   { id: "career", title: "Career and communication", line: "Say it clearly, work well with people and get the call.", slugs: ["communication", "business-communication", "collaboration", "career-brand", "founder-interviews"] },
 ];
 
-// Top courses, in order, each with the skill button that shows it.
-const TOP: [string, string][] = [
-  ["system-design", "System design"],
-  ["aws-in-practice", "Cloud and DevOps"],
-  ["docker-in-practice", "Cloud and DevOps"],
-  ["ai-evals-harnesses", "AI engineering"],
-  ["networking", "Networking"],
-  ["ai-engineering-interview", "AI engineering"],
-  ["communication", "People skills"],
-  ["dw-level-1", "Web development"],
-  ["terraform-in-practice", "Cloud and DevOps"],
-  ["career-brand", "People skills"],
-  ["database-challenges", "System design"],
-  ["css-fundamentals", "Web development"],
-  ["build-with-ai", "AI engineering"],
-  ["business-communication", "People skills"],
-];
-const SKILLS = ["AI engineering", "Cloud and DevOps", "System design", "Networking", "Web development", "People skills"];
-
 function isFree(c: CatalogCourseSummary) {
   return c.pricingType === "FREE" || c.priceCents === 0;
 }
 
-function priceLabel(c: CatalogCourseSummary) {
-  if (isFree(c)) return "Free";
-  const amount = c.priceCents / 100;
-  return `${Number.isInteger(amount) ? amount : amount.toFixed(2)} ${c.currency}`;
+// Colour and short label of a course card, by the course's broad category.
+const CATEGORY_CARD: Record<CourseCategory, { tone: CourseTone; label: string }> = {
+  TECH: { tone: "tech", label: "Tech" },
+  CLOUD_DEVOPS: { tone: "cloud", label: "Cloud & DevOps" },
+  SOFT_SKILLS: { tone: "soft", label: "Soft skills" },
+};
+
+/** "$10" for a whole amount, "$9.50" otherwise. */
+function formatMoney(cents: number, currency: string) {
+  const amount = cents / 100;
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 }).format(amount);
+  } catch {
+    return `${Number.isInteger(amount) ? amount : amount.toFixed(2)} ${currency}`;
+  }
 }
 
-function categoryLabel(c: CatalogCourseSummary) {
-  return COURSE_CATEGORY_INFO.find((info) => info.value === c.category)?.label ?? "Course";
+function cardPrice(c: CatalogCourseSummary) {
+  return isFree(c) ? "Free" : formatMoney(c.priceCents, c.currency);
 }
 
 function number(n: number) {
@@ -72,28 +70,72 @@ function SectionHead({ eyebrow, title, line }: { eyebrow: string; title: string;
 }
 
 export async function CatalogSections() {
-  const catalog = await getHomeCatalog();
-  if (catalog.length === 0) return null;
+  const { courses: catalog, failed } = await getHomeCatalogResult();
+  if (catalog.length === 0) {
+    // No courses to show, or the API did not answer. Keep the section and say so, instead of
+    // leaving a hole in the page.
+    return (
+      <TopCourses
+        courses={[]}
+        skills={[]}
+        notice={failed ? "We could not load the courses right now. Please try again in a minute, or browse the catalog." : "No courses are available yet. Check back soon."}
+      />
+    );
+  }
   const bySlug = new Map(catalog.map((c) => [c.slug, c]));
   const hours = catalog.reduce((sum, c) => sum + (c.estimatedHours ?? 0), 0);
   const chapters = catalog.reduce((sum, c) => sum + (c.chapterCount ?? 0), 0);
 
   const tracks: TrackView[] = TRACKS.map((t) => {
     const courses = t.slugs.map((slug) => bySlug.get(slug)).filter((c): c is CatalogCourseSummary => Boolean(c));
+    const paid = courses.filter((c) => !isFree(c));
+    const currencies = new Set(paid.map((c) => c.currency));
     return {
       id: t.id,
       title: t.title,
       line: t.line,
-      courses: courses.map((c) => ({ slug: c.slug, title: c.title, hours: c.estimatedHours ?? 0, free: isFree(c), priceLabel: priceLabel(c) })),
-      paidCents: courses.filter((c) => !isFree(c)).reduce((sum, c) => sum + c.priceCents, 0),
-      currency: courses.find((c) => !isFree(c))?.currency ?? "USD",
+      courses: courses.map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        title: c.title,
+        hours: c.estimatedHours ?? 0,
+        free: isFree(c),
+        priceLabel: cardPrice(c),
+      })),
+      // One total, and only when every paid course is priced in the same currency.
+      totalLabel: currencies.size > 1 ? null : paid.length === 0 ? "Free" : formatMoney(paid.reduce((sum, c) => sum + c.priceCents, 0), paid[0]!.currency),
     };
   }).filter((t) => t.courses.length >= 2);
 
-  const cards: CourseCard[] = TOP.flatMap(([slug, skill]) => {
-    const c = bySlug.get(slug);
-    return c ? [{ slug, title: c.title, category: categoryLabel(c), skill, hours: c.estimatedHours ?? 0, chapters: c.chapterCount ?? 0, free: isFree(c), priceLabel: priceLabel(c) }] : [];
+  // Every published course /catalog lists (the Dev Weekends guided tracks live under Labs), most
+  // popular first. The chips each one belongs to come from its own subcategory, tags and
+  // category, the cover is the one its course page shows, and the instructor is the course's
+  // own, so nothing here names a course.
+  const cards: CourseCard[] = sortHomeCourses(withoutGuidedTracks(catalog)).map((c) => {
+    const look = CATEGORY_CARD[c.category] ?? CATEGORY_CARD.TECH;
+    const chips = skillsForCourse(c);
+    return {
+      id: c.id,
+      slug: c.slug,
+      title: c.title,
+      coverUrl: c.coverUrl,
+      category: c.category,
+      tone: look.tone,
+      categoryLabel: look.label,
+      skills: chips,
+      difficulty: c.difficulty,
+      instructorName: c.instructorName,
+      hours: c.estimatedHours ?? 0,
+      chapters: c.chapterCount ?? 0,
+      free: isFree(c),
+      priceLabel: cardPrice(c),
+      priceCents: isFree(c) ? 0 : c.priceCents,
+      ratingAverage: c.ratingAverage,
+      ratingCount: c.ratingCount,
+      searchText: [c.title, c.instructorName ?? "", c.subcategory ?? "", ...c.tags, ...chips, look.label].join(" ").toLowerCase(),
+    };
   });
+  const skills = HOME_SKILLS.map((skill) => skill.label).filter((label) => cards.some((c) => c.skills.includes(label)));
 
   return (
     <>
@@ -118,31 +160,22 @@ export async function CatalogSections() {
         </div>
       </section>
 
-      <section id="tracks" className={s.section}>
-        <div className={s.wrap}>
-          <SectionHead eyebrow="Career tracks" title="What do you want to become?" line="Pick a role. See the courses in order, how long it takes and what it costs." />
-          <TrackPicker tracks={tracks} />
-        </div>
-      </section>
+      {tracks.length > 0 ? <CareerTracks tracks={tracks} /> : null}
 
-      <section id="courses" className={`${s.section} ${s.white}`}>
-        <div className={s.wrap}>
-          <div className={s.headRow}>
-            <SectionHead eyebrow="Top courses" title="Long, hands-on, and 10 USD." />
-            <Link href="/catalog" className={s.textLink}>
-              All {catalog.length} courses <span aria-hidden="true">&rarr;</span>
-            </Link>
-          </div>
-          <CourseFilter courses={cards} skills={SKILLS.filter((skill) => cards.some((c) => c.skill === skill))} />
-        </div>
-      </section>
+      <TopCourses courses={cards} skills={skills} />
     </>
   );
 }
 
 /** Shown while the course list loads, so the page below the hero does not jump. */
 export function CatalogSectionsFallback() {
-  return <div aria-hidden="true" style={{ minHeight: "1700px" }} />;
+  return (
+    <div aria-busy="true" style={{ minHeight: "1700px" }}>
+      <span className="sr-only" role="status">
+        Loading courses
+      </span>
+    </div>
+  );
 }
 
 export function ShellLabs() {
@@ -155,7 +188,7 @@ export function ShellLabs() {
             {SHELL_LABS.map(([name, count]) => (
               <li key={name}>
                 <span className={s.labNum}>{count}</span>
-                <span className={s.labName}>{name} labs</span>
+                <span className={s.labName}>{name} challenges</span>
               </li>
             ))}
           </ul>
@@ -179,6 +212,7 @@ export function ShellLabs() {
             aria-label="The Edorax desktop app running a shell lab: real Linux commands, and checks that tick themselves"
           >
             <source src="/video/edorax-desktop-labs.mp4" type="video/mp4" />
+            <track kind="captions" srcLang="en" label="English" src="/video/edorax-desktop-labs.vtt" />
           </video>
         </div>
       </div>
@@ -231,7 +265,7 @@ export function Pricing() {
           <div className={s.plan}>
             <span className={s.planName}>Free</span>
             <span className={s.planPrice}>0 USD</span>
-            <span className={s.planBody}>HTML, CSS and the Dev Weekends levels, plus every lab on this page.</span>
+            <span className={s.planBody}>HTML, CSS and the Dev Weekends levels, plus every sandbox preview on this page.</span>
             <Link href="/catalog" className={s.btnGhost}>
               See the free courses
             </Link>
@@ -240,7 +274,7 @@ export function Pricing() {
             <span className={s.planTag}>Most learners start here</span>
             <span className={s.planName}>One course</span>
             <span className={s.planPrice}>10 USD</span>
-            <span className={s.planBody}>Every chapter, the labs, the audio, the quizzes and the certificate for that course.</span>
+            <span className={s.planBody}>Every chapter, interactive workspace, audio lesson, quiz and certificate for that course.</span>
             <a href="#courses" className={s.btnYellow}>
               Pick a course
             </a>
@@ -248,24 +282,19 @@ export function Pricing() {
           <div className={s.plan}>
             <span className={s.planName}>Shell labs</span>
             <span className={s.planPrice}>Free</span>
-            <span className={s.planBody}>{SHELL_LAB_COUNT} labs on real Linux machines in the desktop app. Sign in and your progress follows you.</span>
+            <span className={s.planBody}>{SHELL_LAB_COUNT} hands-on Linux environments in the desktop app. Sign in and your progress follows you.</span>
             <a href="#labs" className={s.btnGhost}>
               Get the app
             </a>
           </div>
         </div>
+        <p style={{ marginTop: "20px", fontSize: "14px", color: "#46507A" }}>
+          Prices current as of {PRICING_UPDATED_LABEL}. <Link href="/catalog" style={{ color: "#2434E0", fontWeight: 700 }}>View live course pricing in the catalog</Link>.
+        </p>
       </div>
     </section>
   );
 }
-
-const FAQ = [
-  ["Do I need to install anything?", "No. Courses, quizzes, the visual labs and the audio all run in your browser. Only the shell labs use the free desktop app, because they need a real Linux machine."],
-  ["What does a course cost?", "Most courses are 10 USD each, and some are free. There is no subscription: you pay for one course at a time."],
-  ["Can I learn on my phone?", "Yes. Courses, quizzes and audio work on a phone, and the audio files are small enough for a slow connection."],
-  ["Do I get a certificate?", "Yes. Finish every chapter and pass the checks, and you get a certificate with a link anyone can verify. Add it to LinkedIn or download the PDF."],
-  ["What if I get stuck?", "The shell labs have hints, the visual labs show a solution, and Dot offers a nudge, then a hint, then an example. You choose how much help you get."],
-] as const;
 
 // Native details elements: open and close with no JavaScript, so the page stays light.
 export function Faq() {
@@ -274,7 +303,7 @@ export function Faq() {
       <div className={`${s.wrap} ${s.faqWrap}`}>
         <h2 className={s.h2}>Questions before you start</h2>
         <div className={s.faq}>
-          {FAQ.map(([q, a], i) => (
+          {HOME_FAQS.map(([q, a], i) => (
             <details key={q} className={s.faqItem} open={i === 0}>
               <summary className={s.faqQ}>{q}</summary>
               <p className={s.faqA}>{a}</p>
@@ -291,7 +320,7 @@ export function FinalCall() {
     <section className={s.final}>
       <div className={s.finalWrap}>
         <div>
-          <h2 className={s.finalTitle}>Start with one lab. See where it takes you.</h2>
+          <h2 className={s.finalTitle}>Start with one lesson. See where it takes you.</h2>
           <p className={s.finalLine}>No account needed to try. Make one when you want to keep your progress.</p>
           <div className={s.ctaRow}>
             <Link href="/signup" className={s.btnYellow}>

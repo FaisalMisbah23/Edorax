@@ -21,8 +21,15 @@ export const askFromChapterBody = z.object({
 });
 export type AskFromChapterBody = z.infer<typeof askFromChapterBody>;
 
+// Inside a conversation a short answer is fine ("Thanks!", "Done"); a new question needs detail.
+const replyText = z
+  .string()
+  .trim()
+  .min(1, "Write a message first.")
+  .max(4000, "Message is too long (max 4000 characters).");
+
 export const replyBody = z.object({
-  body: messageBody,
+  body: replyText,
   replyToId: id.optional(),
   attachmentIds,
 });

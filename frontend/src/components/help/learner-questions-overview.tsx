@@ -19,6 +19,12 @@ import { LearnerQuestionDrawer } from "./learner-question-drawer";
 type View = "all" | "new" | "waiting" | "resolved";
 
 function questionState(thread: HelpThreadSummary) {
+  if (thread.kind === "MESSAGE") {
+    if (thread.unread) return { label: "New message", tone: "text-ok bg-ok-soft", icon: MessageCircle };
+    return thread.preview?.fromMentor
+      ? { label: "From your instructor", tone: "text-foreground bg-primary/10", icon: MessageCircle }
+      : { label: "You replied", tone: "text-muted-foreground bg-muted", icon: CheckCheck };
+  }
   if (thread.unread) return { label: "New reply", tone: "text-ok bg-ok-soft", icon: MessageCircle };
   if (thread.status === "RESOLVED") return { label: "Resolved", tone: "text-muted-foreground bg-muted", icon: CheckCheck };
   if (thread.preview?.fromMentor) return { label: "Mentor replied", tone: "text-foreground bg-primary/10", icon: MessageCircle };
@@ -61,7 +67,7 @@ export function LearnerQuestionsOverview({
   }, []);
   const courses = useMemo(() => Array.from(new Map(rows.map((thread) => [thread.course.slug, thread.course])).values()), [rows]);
   const newCount = rows.filter((thread) => thread.unread).length;
-  const waitingCount = rows.filter((thread) => thread.status === "OPEN" && !thread.preview?.fromMentor).length;
+  const waitingCount = rows.filter((thread) => thread.kind !== "MESSAGE" && thread.status === "OPEN" && !thread.preview?.fromMentor).length;
   const resolvedCount = rows.filter((thread) => thread.status === "RESOLVED").length;
   const selectedCourse = courses.find((item) => item.slug === course);
   const normalizedSearch = search.trim().toLocaleLowerCase();
@@ -69,7 +75,7 @@ export function LearnerQuestionsOverview({
     if (course && thread.course.slug !== course) return false;
     if (chapter && thread.chapter?.slug !== chapter) return false;
     if (view === "new" && !thread.unread) return false;
-    if (view === "waiting" && (thread.status !== "OPEN" || thread.preview?.fromMentor)) return false;
+    if (view === "waiting" && (thread.kind === "MESSAGE" || thread.status !== "OPEN" || thread.preview?.fromMentor)) return false;
     if (view === "resolved" && thread.status !== "RESOLVED") return false;
     if (!normalizedSearch) return true;
     return [thread.course.title, thread.chapter?.title, thread.question, thread.preview?.body]
@@ -77,8 +83,8 @@ export function LearnerQuestionsOverview({
   });
 
   const tabs: { id: View; label: string; count: number }[] = [
-    { id: "all", label: "All questions", count: rows.length },
-    { id: "new", label: "New replies", count: newCount },
+    { id: "all", label: "All", count: rows.length },
+    { id: "new", label: "New", count: newCount },
     { id: "waiting", label: "Waiting", count: waitingCount },
     { id: "resolved", label: "Resolved", count: resolvedCount },
   ];
@@ -111,7 +117,7 @@ export function LearnerQuestionsOverview({
       <div className="mt-7 grid gap-3 sm:grid-cols-3">
         <button type="button" aria-pressed={view === "new"} onClick={() => setView("new")} className={cn("flex items-center gap-4 rounded-2xl border bg-card p-4 text-left transition-colors hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", view === "new" && "border-foreground/40 ring-1 ring-foreground/10")}>
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-ok-soft text-ok"><MessageCircle className="size-5" aria-hidden /></span>
-          <span><span className="block text-2xl font-semibold leading-none">{newCount}</span><span className="mt-1 block text-sm text-muted-foreground">New replies</span></span>
+          <span><span className="block text-2xl font-semibold leading-none">{newCount}</span><span className="mt-1 block text-sm text-muted-foreground">New messages and replies</span></span>
         </button>
         <button type="button" aria-pressed={view === "waiting"} onClick={() => setView("waiting")} className={cn("flex items-center gap-4 rounded-2xl border bg-card p-4 text-left transition-colors hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", view === "waiting" && "border-foreground/40 ring-1 ring-foreground/10")}>
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-yellow/15 text-foreground"><Clock3 className="size-5" aria-hidden /></span>
@@ -126,10 +132,10 @@ export function LearnerQuestionsOverview({
       <section aria-labelledby="questions-heading" className="mt-9">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 id="questions-heading" className="text-xl font-semibold tracking-tight">Question history</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Pick up a conversation or revisit an answer.</p>
+            <h2 id="questions-heading" className="text-xl font-semibold tracking-tight">Conversations</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Messages from your instructor and your questions. Open one to reply.</p>
           </div>
-          <span className="text-sm text-muted-foreground">{visible.length} {visible.length === 1 ? "question" : "questions"} shown</span>
+          <span className="text-sm text-muted-foreground">{visible.length} {visible.length === 1 ? "conversation" : "conversations"} shown</span>
         </div>
 
         <div className="mt-5 overflow-hidden rounded-2xl border bg-card">
@@ -144,8 +150,8 @@ export function LearnerQuestionsOverview({
             <div className="flex flex-col gap-2 sm:flex-row lg:min-w-0">
               <label className="relative block min-w-0 flex-1 lg:w-56">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <span className="sr-only">Search questions</span>
-                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search questions" className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20" />
+                <span className="sr-only">Search conversations</span>
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" className="h-10 w-full rounded-lg border bg-background pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20" />
               </label>
               <DropdownMenu>
                 <DropdownMenuTrigger render={<button type="button" className="flex h-10 min-w-0 items-center gap-2 rounded-lg border bg-background px-3 text-left text-sm outline-none hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 sm:w-52" aria-label="Filter questions by course" />}>
@@ -228,16 +234,19 @@ function QuestionRow({ thread, onOpen, dataIndex, position, setSize, measure, st
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span className="font-medium text-foreground/80">{thread.course.title}</span>
+          {thread.kind === "MESSAGE" && (
+            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">Message</span>
+          )}
           {thread.kind === "LESSON_REPORT" && (
             <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
               Report{thread.category ? ` · ${thread.category.toLowerCase().replace("_", " ")}` : ""}
             </span>
           )}
-          <span aria-hidden>·</span><span>Asked <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></span>
+          <span aria-hidden>·</span><span>{thread.kind === "MESSAGE" ? "Started" : "Asked"} <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></span>
         </div>
-        <h3 className="mt-1.5 line-clamp-1 text-base font-semibold tracking-tight group-hover:underline group-hover:underline-offset-2">{thread.chapter?.title ?? "Course question"}</h3>
-        <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">{thread.question ?? "Open the conversation to read this question."}</p>
-        {thread.preview && thread.preview.body !== thread.question && <p className="mt-2 line-clamp-1 text-xs text-muted-foreground"><span className="font-semibold text-foreground/80">{thread.preview.fromMentor ? "Mentor" : "You"}:</span> {thread.preview.body} <span aria-hidden>·</span> <time dateTime={thread.preview.createdAt}>{when(thread.preview.createdAt)}</time></p>}
+        <h3 className="mt-1.5 line-clamp-1 text-base font-semibold tracking-tight group-hover:underline group-hover:underline-offset-2">{thread.kind === "MESSAGE" ? "From your instructor" : thread.chapter?.title ?? "Course question"}</h3>
+        <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">{thread.question ?? "Open the conversation to read it."}</p>
+        {thread.preview && thread.preview.body !== thread.question && <p className="mt-2 line-clamp-1 text-xs text-muted-foreground"><span className="font-semibold text-foreground/80">{thread.preview.fromMentor ? (thread.kind === "MESSAGE" ? "Instructor" : "Mentor") : "You"}:</span> {thread.preview.body} <span aria-hidden>·</span> <time dateTime={thread.preview.createdAt}>{when(thread.preview.createdAt)}</time></p>}
       </div>
       <div className="flex shrink-0 items-center justify-between gap-3 sm:min-w-36 sm:flex-col sm:items-end sm:justify-start">
         <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold", state.tone)}><Icon className="size-3.5" aria-hidden />{state.label}</span>

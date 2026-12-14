@@ -4,11 +4,12 @@ import { ThreadLinks } from "./thread-links";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Flag, SendHorizontal } from "lucide-react";
+import { CheckCircle2, Flag, ImageIcon, SendHorizontal } from "lucide-react";
 import type { MentorHelpInboxThread } from "@/shared/api/teach";
 import { replyToHelpThread, resolveHelpThread } from "@/server/actions/help";
 import { setThreadFeedback } from "@/server/actions/help-ai";
 import { AiReplyButton, aiNoteFor } from "@/components/help/ai-reply-button";
+import { HelpScreenshot } from "@/components/help/help-screenshot";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -116,6 +117,17 @@ export function HelpInboxThreadCard({
             ) : (
               <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">You replied · waiting on learner</span>
             )}
+            {thread.kind === "MESSAGE" ? (
+              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">Your message</span>
+            ) : null}
+            {thread.attachmentCount ? (
+              <Link
+                href={`/help/${thread.id}`}
+                className="inline-flex items-center gap-1 rounded-full bg-brand-yellow/25 px-2.5 py-0.5 text-[11px] font-semibold text-foreground hover:bg-brand-yellow/40"
+              >
+                <ImageIcon className="size-3" aria-hidden /> {thread.attachmentCount} {thread.attachmentCount === 1 ? "screenshot" : "screenshots"}
+              </Link>
+            ) : null}
             {thread.kind === "LESSON_REPORT" ? (
               <span className="rounded-full bg-destructive/10 px-2.5 py-0.5 text-[11px] font-semibold text-destructive">
                 Lesson report{thread.category ? ` · ${thread.category.toLowerCase().replace("_", " ")}` : ""}
@@ -153,6 +165,13 @@ export function HelpInboxThreadCard({
                 {message.fromLearner ? message.authorName : "You"} · {new Date(message.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
               </p>
               <p className="mt-0.5 whitespace-pre-wrap break-words">{message.body}</p>
+              {message.attachments?.length ? (
+                <div className={cn("mt-2 grid gap-1.5", message.attachments.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+                  {message.attachments.map((attachment, index) => (
+                    <HelpScreenshot key={attachment.id} url={attachment.url} label={`Screenshot ${index + 1} from ${message.fromLearner ? message.authorName : "you"}`} />
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
         ))}

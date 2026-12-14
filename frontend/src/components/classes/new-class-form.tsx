@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { CoursePicker } from "@/components/classes/course-picker";
 import type { ClassCourseRef, ClassSummary } from "@/shared/api/classes";
 
-export function NewClassForm({ options, startOpen, organizationId }: { options: ClassCourseRef[]; startOpen: boolean; organizationId?: string }) {
+export function NewClassForm({ options, startOpen, organizationId, groupLabel = "class" }: { options: ClassCourseRef[]; startOpen: boolean; organizationId?: string; groupLabel?: "class" | "team" }) {
   const router = useRouter();
   const [open, setOpen] = useState(startOpen);
   const [name, setName] = useState("");
@@ -25,7 +25,7 @@ export function NewClassForm({ options, startOpen, organizationId }: { options: 
   if (!open) {
     return (
       <Button type="button" onClick={() => setOpen(true)}>
-        <Plus /> New class
+        <Plus /> New {groupLabel}
       </Button>
     );
   }
@@ -33,7 +33,7 @@ export function NewClassForm({ options, startOpen, organizationId }: { options: 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
-    if (!name.trim()) return setError("Give the class a name.");
+    if (!name.trim()) return setError(`Give the ${groupLabel} a name.`);
     if (courseIds.length === 0) return setError("Pick at least one course.");
     const start = fromLocalInput(startsAt);
     const end = fromLocalInput(endsAt);
@@ -53,10 +53,10 @@ export function NewClassForm({ options, startOpen, organizationId }: { options: 
 
   return (
     <form onSubmit={(event) => void submit(event)} className="space-y-5 rounded-lg border border-border bg-card p-5">
-      <h2 className="text-lg font-semibold">New class</h2>
+      <h2 className="text-lg font-semibold">New {groupLabel}</h2>
       <div className="space-y-2">
-        <Label htmlFor="class-name">Class name</Label>
-        <Input id="class-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="For example, CS 201 section B" />
+        <Label htmlFor="class-name">{groupLabel === "team" ? "Team name" : "Class name"}</Label>
+        <Input id="class-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder={groupLabel === "team" ? "For example, Platform Engineering" : "For example, CS 201 section B"} />
       </div>
       <div className="space-y-2">
         <Label>Courses</Label>
@@ -75,7 +75,7 @@ export function NewClassForm({ options, startOpen, organizationId }: { options: 
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={busy} disabled={busy}>
-          Create class
+          Create {groupLabel}
         </Button>
         <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
           Cancel

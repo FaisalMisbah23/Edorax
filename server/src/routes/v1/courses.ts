@@ -25,6 +25,7 @@ router.get("/:courseSlug/continue", optionalAuth, validateParams(courseSlugParam
 router.get("/:courseSlug/certificate", authenticate, requireVerified, validateParams(courseSlugParams), certificates.mine);
 router.post("/:courseSlug/certificate", authenticate, requireVerified, validateParams(courseSlugParams), validateBody(certificateClaimBody), certificates.claim);
 router.get("/:courseSlug/overview", authenticate, requireVerified, validateParams(courseSlugParams), courses.overview);
+router.get("/:courseSlug/entitlement", authenticate, requireVerified, validateParams(courseSlugParams), courses.entitlement);
 router.get("/:courseSlug/rating", authenticate, requireVerified, validateParams(courseSlugParams), courses.getRating);
 router.put(
   "/:courseSlug/rating",

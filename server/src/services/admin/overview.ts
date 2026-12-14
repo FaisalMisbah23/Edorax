@@ -54,6 +54,8 @@ export async function listCourses(filters: ListCoursesQuery = {}): Promise<Admin
       pricingType: true,
       priceCents: true,
       currency: true,
+      organizationId: true,
+      orgAssignable: true,
       updatedAt: true,
       mentor: { select: { email: true, name: true } },
       _count: {
@@ -65,8 +67,9 @@ export async function listCourses(filters: ListCoursesQuery = {}): Promise<Admin
     },
   });
 
-  const courses = rows.map(({ mentor, _count, updatedAt, ...course }): AdminCourseRow => ({
+  const courses = rows.map(({ mentor, _count, updatedAt, organizationId, ...course }): AdminCourseRow => ({
     ...course,
+    external: organizationId === null,
     updatedAt: updatedAt.toISOString(),
     instructorLabel: mentor.name ?? mentor.email,
     enrollmentCount: _count.enrollments,

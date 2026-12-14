@@ -29,6 +29,9 @@ router.get("/enrollments", validateQuery(enrollmentLookupQuery), integrations.ge
 router.post("/enrollments", validateBody(createEnrollmentBody), integrations.postEnrollment);
 router.post("/enrollments/cancel", validateBody(cancelEnrollmentBody), integrations.postCancelEnrollment);
 router.get("/progress", validateQuery(progressQuery), integrations.progress);
+// Where a learner stands on a course anywhere on Edorax (own, this org, another org), without
+// naming the other organisation: so an assigner can see "already completed" before assigning.
+router.get("/learners/course-status", validateQuery(progressQuery), integrations.learnerCourseStatus);
 // Day by day, for a partner showing a mentor what somebody did this week. A
 // snapshot cannot answer that: two chapters finished on different days look
 // identical in a total.

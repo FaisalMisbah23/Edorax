@@ -27,6 +27,7 @@ import type {
   BulkIdsBody,
   BulkSuspendBody,
   CourseStatusBody,
+  CourseOrgAssignableBody,
   DesktopUpdatesBody,
   CreateOrganizationBody,
   GrantAdminBody,
@@ -112,6 +113,13 @@ export async function setCourseStatus(req: Request, res: Response) {
   noContent(res);
 }
 
+// POST /api/v1/admin/courses/:courseId/org-assignable — allow or block organization seats for an external course
+export async function setCourseOrgAssignable(req: Request, res: Response) {
+  const { assignable } = req.body as CourseOrgAssignableBody;
+  await courses.setCourseOrgAssignable(req.user!, param(req, "courseId"), assignable);
+  noContent(res);
+}
+
 // GET /api/v1/admin/courses/export — CSV download of the filtered catalog
 export async function exportCoursesCsv(req: Request, res: Response) {
   const table = await overview.exportCourses(req.query as ListCoursesQuery);
@@ -131,6 +139,24 @@ export async function createOrganization(req: Request, res: Response) {
 // GET /api/v1/admin/organizations/:orgId
 export async function getOrganization(req: Request, res: Response) {
   ok(res, await organizations.getOrganization(param(req, "orgId")));
+}
+
+export async function addOrganizationAdmin(req: Request, res: Response) {
+  created(res, await organizations.addOrganizationAdmin(req.user!, param(req, "orgId"), req.body.email));
+}
+
+export async function setOrganizationType(req: Request, res: Response) {
+  ok(res, await organizations.setOrganizationType(req.user!, param(req, "orgId"), req.body.type));
+}
+
+export async function updateOrganizationMemberRole(req: Request, res: Response) {
+  await organizations.updateOrganizationMemberRole(req.user!, param(req, "orgId"), param(req, "userId"), req.body.role);
+  noContent(res);
+}
+
+export async function removeOrganizationMember(req: Request, res: Response) {
+  await organizations.removeOrganizationMember(req.user!, param(req, "orgId"), param(req, "userId"));
+  noContent(res);
 }
 
 // POST /api/v1/admin/organizations/:orgId/credentials/rotate

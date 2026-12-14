@@ -160,12 +160,14 @@ export function LockedChapterView({
                   {previous ? (
                     <Link
                       href={`/courses/${courseSlug}/${previous.slug}`}
+                      title={`Continue ${previous.title}`}
                       className={cn(
                         buttonVariants({ size: "sm" }),
-                        "rounded-full px-5",
+                        "max-w-full min-w-0 shrink rounded-full px-5",
                       )}
                     >
-                      Continue {previous.title}
+                      {/* A long title would run out of the card: buttons neither wrap nor shrink. */}
+                      <span className="min-w-0 truncate">Continue {previous.title}</span>
                     </Link>
                   ) : null}
                   <Link

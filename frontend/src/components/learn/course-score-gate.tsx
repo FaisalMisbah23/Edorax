@@ -78,9 +78,11 @@ export function CourseScoreGatePanel({
             <Link
               href={`/courses/${courseSlug}/${gate.continueFrom.slug}`}
               title={`Back to ${gate.continueFrom.title}`}
-              className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-11 max-w-full rounded-full px-5 sm:h-8")}
+              className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-11 max-w-full min-w-0 shrink rounded-full px-5 sm:h-8")}
             >
-              {/* Long chapter titles used to run out of the card, because buttons do not wrap. */}
+              {/* Long chapter titles used to run out of the card, because buttons do not wrap. Buttons
+                  also do not shrink, so in the row beside "Back to syllabus" a long title pushed past
+                  both edges of the card: shrink lets the title truncate instead. */}
               <span className="min-w-0 truncate">Back to {gate.continueFrom.title}</span>
             </Link>
           ) : null}

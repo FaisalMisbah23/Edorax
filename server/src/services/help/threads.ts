@@ -493,13 +493,14 @@ export async function reopen(user: SessionUser, threadId: string) {
   return { threadId: thread.id, alreadyOpen: false };
 }
 
-async function appendMessage(
+export async function appendMessage(
   threadId: string,
   authorId: string,
   body: string,
   replyToId: string | undefined,
   participants: string[],
   attachmentIds: string[] = [],
+  flags: { kudos?: boolean; automated?: boolean } = {},
 ): Promise<HelpMessageView> {
   const deliveredAt = new Date();
   const onlineRecipients = participants.filter(
@@ -512,6 +513,8 @@ async function appendMessage(
       body,
       ...(replyToId ? { replyToId } : {}),
       ...(onlineRecipients.length > 0 ? { deliveredAt } : {}),
+      ...(flags.kudos ? { kudos: true } : {}),
+      ...(flags.automated ? { automated: true } : {}),
       ...(attachmentIds.length > 0
         ? { attachments: { connect: attachmentIds.map((id) => ({ id })) } }
         : {}),

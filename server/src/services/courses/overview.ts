@@ -31,6 +31,8 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
       variantFamily: true,
       availableVariantSlugs: true,
       status: true,
+      visibility: true,
+      organizationId: true,
       activeReleaseId: true,
       mentorId: true,
       mentor: { select: { name: true } },
@@ -57,8 +59,12 @@ export async function getCourseOverview(courseSlug: string, user: SessionUser): 
     },
   });
   if (!course) throw new NotFoundError("Course not found");
+  if (course.visibility === "ORGANIZATION") {
+    const member = course.organizationId ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: course.organizationId, userId: user.id } }, select: { userId: true } }) : null;
+    if (!member) throw new NotFoundError("Course not found");
+  }
 
-  const { mentor, mentorId: _mentorId, modules: courseModules, sequential, lockScope, familySlug, variantFamily, availableVariantSlugs, activeReleaseId, ...courseFields } = course;
+  const { mentor, mentorId: _mentorId, visibility: _visibility, organizationId: _organizationId, modules: courseModules, sequential, lockScope, familySlug, variantFamily, availableVariantSlugs, activeReleaseId, ...courseFields } = course;
   const base = { course: { ...courseFields, instructorName: mentor.name } };
 
   // The course's instructor opens it free, so they are never shown a payment step (see own-course.ts).

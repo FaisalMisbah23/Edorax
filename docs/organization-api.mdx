@@ -1,4 +1,324 @@
-# Organization API: learner progress report
+# Organization–Pathment integration guide
+
+This guide describes the current organization workflow and the public API Pathment uses to
+integrate with Edorax. It covers organization setup, roles, course access, learner enrollment,
+cancellation, and progress polling.
+
+The integration API is organization-scoped: Pathment authenticates as an organization, not as an
+individual mentor. Organization staff use Edorax's signed-in organization workspace for member,
+class, and seat administration; Pathment uses the separate `/integrations/v1` API.
+
+## Roles and responsibilities
+
+| Actor | Responsibilities |
+|---|---|
+| Edorax platform admin | Creates organizations and initial integration credentials; manages published-course allocations, enrollment limits/expiry, the integration assignable switch, and free-for-organization grants; reviews course-access requests. |
+| Organization admin | Manages organization members and invitations, classes, organization billing/seats, reports, and integration credential rotation. |
+| Organization mentor | Creates or teaches organization courses and supports learners. A mentor's Pathment `mentor_id` is an external identifier for reporting/assignment correlation; it is not an API credential. |
+| Pathment | Calls Edorax using the organization's credential pair; lists available courses, creates/cancels learner assignments, and polls enrollment/progress data. |
+| Learner | Uses an Edorax account to access course content. A learner without an account can be assigned by email and link the assignment after signup. |
+
+An organization role is not the same as a platform role. Do not give the organization API secret to
+individual mentors or learners; the credential represents the organization as a tenant.
+
+### Current permission caveat
+
+The role table above describes the intended operating split, but two course controls are not yet
+restricted to platform admins in the current implementation: a course owner can change a course's
+`FREE`/`PAID` price in course settings, and an organization admin can change an organization course
+between `PUBLIC`, `ORGANIZATION`, and `DRAFT` (including publishing it). Organization mentors who
+own their organization's course can use the course editor. If your policy requires Edorax platform
+admins alone to control price, public listing, or publishing, enforce that in the server-side
+course-setting and organization-access services before relying on the role split operationally.
+
+## End-to-end setup
+
+1. **Create the organization.** An Edorax platform admin creates the organization and assigns its
+   first mentor. The mentor must already have an Edorax account. The platform admin provisions the
+   initial integration access key and secret.
+2. **Set up people in Edorax.** An organization admin invites mentors, teachers, and learners by
+   email. Members and classes are managed in the organization workspace. Invitations and roles do
+   not create Pathment API credentials.
+3. **Configure the Pathment connection.** Store the access key and secret in Pathment's server-side
+   secret store. Use HTTPS and send both required headers on each API request. The secret is shown
+   when issued/rotated; keep it private. An organization admin or platform admin can rotate it.
+   Rotation disables the prior active credential, so update Pathment immediately.
+4. **Grant course access.** A platform admin allocates a published course to the organization,
+   setting an enrollment cap and optional expiry. The platform admin separately controls whether
+   the allocation is assignable through the integration. A published course request can also be
+   submitted by Pathment and reviewed by an Edorax platform admin.
+5. **Apply a free-for-organization exception, if approved.** This is a separate platform-admin
+   grant, not the course's global `FREE`/`PAID` price and not an organization coupon. For Pathment
+   assignments, the API reports `free_for_organization: true` and an effective price of zero.
+   The grant does not change the course's public catalog price.
+6. **Sync course choices.** Pathment calls `GET /courses` to get courses currently available for
+   assignment. Use `GET /allocations` when the integration needs to display disabled or expired
+   allocations as well.
+7. **Assign learners.** Pathment calls `POST /enrollments` with the learner email, course ID, and a
+   stable external assignment ID. Edorax creates or reuses the organization enrollment.
+8. **Track progress.** Pathment calls `GET /enrollments` for assignment state and polls
+   `/progress` or `/progress/daily` for learning activity.
+9. **Withdraw an assignment.** Pathment calls `POST /enrollments/cancel`. Edorax marks the
+   enrollment cancelled and releases its integration enrollment slot and applicable reserved
+   organization funding.
+
+### Course access is not the same as course ownership
+
+An organization may create private courses for its own teaching. Pathment can assign a course only
+when it is published and allocated to that organization, and the allocation is enabled and not
+expired. An organization-owned private course does not automatically appear in Pathment's course
+list; it must meet the same publication and allocation requirements.
+
+Course-access requests and free-for-organization grants are separate workflows:
+
+- `POST /course-requests` asks Edorax to allocate a published course. Platform admin approval sets
+  the allocation limit and optional expiry.
+- A free-for-organization grant is a separate platform-admin decision. Approval of a course
+  allocation does not make the course free.
+- A free grant alone does not make a course appear in `GET /courses`; it must also be published,
+  allocated to the organization, enabled for integration assignment, and not expired.
+
+### Two capacity systems
+
+The current application has two distinct capacity mechanisms:
+
+- **Pathment integration allocation:** `OrganizationCourse.maxEnrollments` and
+  `currentEnrollments`. This is what the Pathment API checks when it creates/reactivates a
+  Pathment enrollment.
+- **Organization workspace seats:** `OrganizationSeatPool` and seat assignments used by the
+  organization workspace for direct member/class access.
+
+Do not treat these counters as interchangeable. Confirm with the Edorax organization admin which
+assignment path is being used and whether it has sufficient capacity. A Pathment allocation being
+available does not mean that the organization's separately purchased seat pool has seats, and vice
+versa.
+
+## API connection
+
+Use the API host supplied by Edorax. The public integration base path is:
+
+```text
+https://<edorax-api-host>/integrations/v1
+```
+
+The unprotected `GET /integrations/v1/` index returns the supported endpoint list. Every other
+integration endpoint requires both headers:
+
+```http
+x-buildment-access-key: <organization-access-key>
+x-buildment-secret-key: <organization-secret>
+```
+
+The API uses snake_case request and response fields and does not wrap successful responses in the
+first-party `{ success, data }` envelope. Errors use `{ "error": "...", "code": "..." }` when a
+stable error code is available; validation errors may omit `code`.
+
+All examples below omit the two authentication headers for brevity unless they are the focus of the
+example. Include both headers on every API request except the public `GET /` index.
+
+The API is pull-based. Pathment starts each sync/read request; these endpoints do not push
+webhooks. There is currently no bulk enrollment listing or general `updated_since` cursor, so
+Pathment should store assignment IDs and poll progress for the learners/courses it manages.
+
+## Supported endpoints
+
+All paths below are relative to `/integrations/v1`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /` | Public endpoint index; no organization credentials required. |
+| `GET /connection` | Verify credentials and return the authenticated organization's slug/name. |
+| `GET /courses` | List published, currently enabled, unexpired allocations available for new assignments. |
+| `GET /allocations` | List all allocation rows, including disabled/expired rows. |
+| `GET /courses/:course_id/outline` | Read the outline for an allocated, published course. |
+| `GET /coupons` | Read the organization's coupon pools and remaining usage. |
+| `GET /enrollments` | Look up one enrollment by `external_assignment_id`, or by `course_id` plus `learner_email`. |
+| `POST /enrollments` | Create or reuse a Pathment enrollment. |
+| `POST /enrollments/cancel` | Cancel a Pathment enrollment. |
+| `GET /progress` | Get a learner's current course/module/chapter progress report. |
+| `GET /progress/daily` | Get a learner's activity by UTC day for an optional date window. |
+| `GET /course-requests` | List course requests for this organization. |
+| `POST /course-requests` | Request allocation of a published course. |
+
+The API only returns data belonging to the organization identified by the credentials. Use the
+course's Edorax `course_id` from the catalog response, not its slug, in enrollment/progress calls.
+
+## List and verify available courses
+
+First verify the connection:
+
+```http
+GET /integrations/v1/connection
+x-buildment-access-key: <organization-access-key>
+x-buildment-secret-key: <organization-secret>
+```
+
+Example response:
+
+```json
+{
+  "connected": true,
+  "organization_slug": "example-org",
+  "organization_name": "Example Organization"
+}
+```
+
+Fetch the courses currently assignable:
+
+```http
+GET /integrations/v1/courses
+x-buildment-access-key: <organization-access-key>
+x-buildment-secret-key: <organization-secret>
+```
+
+Each course includes `course_id`, `course_slug`, `title`, `price` (in cents),
+`pricing_type`, `free_for_organization`, `effective_price`, `expires_at`, and
+`available_enrollment_count`. The list excludes courses that are unpublished, disabled for
+integration assignment, or past their allocation expiry.
+
+`GET /allocations` includes `is_allowed`, `max_enrollments`, `current_enrollments`,
+`available_enrollment_count`, `expires_at`, and `free_for_organization`, including for allocations
+not currently assignable.
+
+## Enroll a learner
+
+Pathment creates assignments with the organization's credential pair:
+
+```http
+POST /integrations/v1/enrollments
+Content-Type: application/json
+x-buildment-access-key: <organization-access-key>
+x-buildment-secret-key: <organization-secret>
+
+{
+  "student_email": "learner@example.com",
+  "course_id": "edorax-course-id",
+  "mentor_id": "pathment-mentor-123",
+  "external_assignment_id": "pathment-assignment-456"
+}
+```
+
+`mentor_id` and `external_assignment_id` are optional. Send a stable
+`external_assignment_id` whenever possible; use the same value on retries and later lookups. If
+omitted, Edorax derives a repeatable assignment key from the organization, course, learner email,
+and mentor ID. When supplied, the external assignment ID must be unique within the organization.
+
+Example response:
+
+```json
+{
+  "enrollment_id": "edorax-enrollment-id",
+  "course_id": "edorax-course-id",
+  "learner_email": "learner@example.com",
+  "lifecycle": "PENDING_ACCOUNT",
+  "created": true,
+  "external_mentor_id": "pathment-mentor-123",
+  "external_assignment_id": "pathment-assignment-456"
+}
+```
+
+The first successful creation returns HTTP `201`; an idempotent reuse returns HTTP `200` with
+`created: false`. Edorax normalizes learner email for matching. Retrying the same assignment does
+not send creation notifications again.
+
+### What enrollment creation checks
+
+Edorax requires the course to be published and allocated to the authenticated organization. The
+allocation must be enabled and not expired. A new or reactivated enrollment also consumes one
+available integration allocation slot. If the learner already has an enrollment for the same
+course, Edorax may reuse it rather than creating a second enrollment/seat. An enrollment belonging
+to a different organization is not silently transferred.
+
+### Account, access, and payment lifecycle
+
+`lifecycle` describes the learner's access/payment state. `status` is a separate enrollment
+progress state (`ASSIGNED`, `IN_PROGRESS`, `COMPLETED`, or `DROPPED`).
+
+| Lifecycle | Meaning |
+|---|---|
+| `PENDING_ACCOUNT` | The learner email has been assigned, but there is no linked Edorax user account yet. The learner must sign up/verify using the same email for the assignment to link and access rules to be resolved. |
+| `PAYMENT_REQUIRED` | The learner is identified, but required payment/manual access approval is outstanding. Course content is not yet available. |
+| `ACTIVE` | The learner can access the course. |
+| `COMPLETED` | The learner has completed the course. |
+| `CANCELLED` | The assignment was cancelled. |
+| `EXPIRED` | Access has expired. |
+
+For a free course, or a paid course with a platform-admin free-for-organization grant, the
+assignment is zero-cost through the Pathment channel. The grant is separate from the course's
+global price. For paid courses without that grant, an organization coupon may contribute toward
+the assignment; a full discount can grant access, while a remaining amount may leave the enrollment
+in `PAYMENT_REQUIRED`. The integration API does not collect a learner card payment. Use Edorax's
+payment/manual-access workflow to resolve outstanding payment cases.
+
+An assignment made before signup is linked after the learner creates and verifies an Edorax account
+with the same email. Pathment can then poll `GET /enrollments` or `GET /progress` to observe the
+updated lifecycle.
+
+## Look up enrollment state
+
+Look up by external assignment ID:
+
+```http
+GET /integrations/v1/enrollments?external_assignment_id=pathment-assignment-456
+```
+
+Or by course and learner email:
+
+```http
+GET /integrations/v1/enrollments?course_id=edorax-course-id&learner_email=learner@example.com
+```
+
+The response contains `enrollment_id`, `course_id`, `course_title`, `learner_email`, `lifecycle`,
+`status`, `source`, `external_mentor_id`, `external_assignment_id`, `percent_complete`, and
+`created_at`. A missing enrollment returns `404`.
+
+## Cancel an enrollment
+
+Send the organization slug returned by `/connection`. Include the external assignment ID when
+available; the learner email and course ID are also required:
+
+```http
+POST /integrations/v1/enrollments/cancel
+Content-Type: application/json
+
+{
+  "org_slug": "example-org",
+  "email": "learner@example.com",
+  "course_id": "edorax-course-id",
+  "mentor_id": "pathment-mentor-123",
+  "external_assignment_id": "pathment-assignment-456"
+}
+```
+
+`user_id` is optional and is only needed when the caller has the Edorax user ID. The organization
+slug must match the authenticated credential. If an external assignment ID is omitted, Edorax
+tries to identify the assignment from the organization, course, learner email, and mentor ID.
+
+The response contains `cancelled`, `already_cancelled`, and the enrollment record. Cancellation
+does not delete the record. It marks the enrollment `CANCELLED`/`DROPPED`; if that enrollment
+consumed a Pathment allocation slot, the slot is released. It also cancels an unredeemed
+organization coupon usage, releases applicable reserved organization credits, and marks a pending
+payment as failed. Repeating the cancellation is safe.
+
+## Request access to a course
+
+If a published course is not allocated, Pathment can request access:
+
+```http
+POST /integrations/v1/course-requests
+Content-Type: application/json
+
+{ "course_id": "edorax-course-id" }
+```
+
+The request is idempotent while pending. A platform admin reviews it and, if approved, creates or
+updates the integration allocation with an enrollment limit and optional expiry. Poll
+`GET /course-requests` to read request status. This request does **not** request or grant free
+access; ask the Edorax organization support contact to review that separately.
+
+## Read learner progress
+
+### Current progress
 
 The organization API lets an authorized partner read progress for a learner enrolled through that
 organization. The learner must already have an enrollment for the requested course.
@@ -129,6 +449,20 @@ summaries; learner answers and submission contents are not exposed.
   second `POST /enrollments` returns `created: false` with the first enrollment's id, so progress
   read for either assignment is the same report. Read per-module status from `modules[]` to
   decide which part of the course an assignment covers.
+
+### Daily progress
+
+Use the daily endpoint when Pathment needs activity by date rather than a current snapshot:
+
+```http
+GET /integrations/v1/progress/daily?course_id=edorax-course-id&learner_email=learner@example.com&from=2026-12-01&to=2026-12-06
+```
+
+`from` and `to` are optional `YYYY-MM-DD` dates interpreted as UTC days; both ends are inclusive.
+If omitted, `to` defaults to now and `from` defaults to the learner's enrollment start date (or
+90 days before now if the enrollment has no start date). The response contains `days[]`, with
+`date`, `active_seconds`, `chapters_completed[]`, and `chapters_worked_on[]`. Each day with no
+tracked activity is omitted rather than returned as a zero-filled day.
 
 ## Course outline
 

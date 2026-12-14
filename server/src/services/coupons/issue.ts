@@ -20,14 +20,15 @@ export type IssueCouponInput = {
   assignedById?: string | null;
 };
 
-async function consumePoolSeat(tx: Prisma.TransactionClient, poolId: string) {
+async function consumePoolSeat(tx: Prisma.TransactionClient, poolId: string, spendCents: number) {
   const updated = await tx.$executeRaw`
     UPDATE "OrganizationCouponPool"
-    SET "redemptionCount" = "redemptionCount" + 1, "updatedAt" = NOW()
+    SET "redemptionCount" = "redemptionCount" + 1, "spentCents" = "spentCents" + ${spendCents}, "updatedAt" = NOW()
     WHERE "id" = ${poolId}
       AND "active" = true
       AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
       AND "redemptionCount" < "maxRedemptions"
+      AND ("maxSpendCents" IS NULL OR "spentCents" + ${spendCents} <= "maxSpendCents")
   `;
   if (updated !== 1) {
     throw new CouponIssueError("CAPACITY", "Coupon pool has no remaining seats");
@@ -45,12 +46,15 @@ export async function issueCouponForEnrollment(tx: Prisma.TransactionClient, inp
   });
   if (existing) return existing;
 
-  const pool = await findAvailableCouponPool(tx, input.organizationId, input.courseId);
+  const [pool, course] = await Promise.all([
+    findAvailableCouponPool(tx, input.organizationId, input.courseId),
+    tx.course.findUnique({ where: { id: input.courseId }, select: { priceCents: true } }),
+  ]);
   if (!pool) return null;
+  const spendCents = Math.round((course?.priceCents ?? 0) * pool.percentOff / 100);
+  await consumePoolSeat(tx, pool.id, spendCents);
 
-  await consumePoolSeat(tx, pool.id);
-
-  return tx.couponUsage.create({
+  const usage = await tx.couponUsage.create({
     data: {
       poolId: pool.id,
       organizationId: input.organizationId,
@@ -59,11 +63,14 @@ export async function issueCouponForEnrollment(tx: Prisma.TransactionClient, inp
       userId: input.userId ?? null,
       learnerEmail: input.learnerEmail?.trim().toLowerCase() || null,
       percentOff: pool.percentOff,
+      spendCents,
       displayLabel: displayLabelForPool(pool.label, pool.percentOff),
       assignedById: input.assignedById ?? null,
       status: "ISSUED",
     },
   });
+  await tx.organizationAuditEvent.create({ data: { organizationId: input.organizationId, actorId: input.assignedById ?? null, action: "coupon.spend_reserved", summary: `Reserved $${(spendCents / 100).toFixed(2)} under an organization coupon.`, metadata: { poolId: pool.id, courseId: input.courseId, enrollmentId: input.enrollmentId, spendCents } } });
+  return usage;
 }
 
 /** Same as issueCouponForEnrollment, for callers outside an open transaction. */
@@ -93,6 +100,7 @@ export async function cancelIssuedCouponUsage(tx: Prisma.TransactionClient, enro
     where: { id: usage.poolId, redemptionCount: { gt: 0 } },
     data: { redemptionCount: { decrement: 1 } },
   });
+  await tx.organizationCouponPool.update({ where: { id: usage.poolId }, data: { spentCents: { decrement: usage.spendCents } } });
   return true;
 }
 

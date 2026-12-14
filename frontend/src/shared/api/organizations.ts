@@ -3,11 +3,13 @@
 // programme that adds its own teachers and sees every class it runs.
 // Routes live under /api/v1/organizations.
 
-export type OrganizationRole = "ADMIN" | "TEACHER";
+export type OrganizationRole = "ADMIN" | "LEARNER" | "MENTOR";
+export type OrganizationType = "COMPANY" | "EDUCATION";
 
 export type MyOrganization = {
   id: string;
   name: string;
+  type: OrganizationType;
   role: OrganizationRole;
   memberCount: number;
   classCount: number;
@@ -15,8 +17,6 @@ export type MyOrganization = {
 
 export type MyOrganizationsView = {
   organizations: MyOrganization[];
-  /** How many more organisations this person may create. */
-  canCreate: number;
 };
 
 export type OrganizationMemberRow = {
@@ -62,7 +62,15 @@ export type OrganizationStats = {
 export type OrganizationDetail = {
   id: string;
   name: string;
+  type: OrganizationType;
   viewerRole: OrganizationRole;
+  creditBalance: number;
+  billingEmail: string | null;
+  purchaseOrder: string | null;
+  emailDomain: string | null;
+  activeApiKey: string | null;
+  creditPurchases: Array<{ id: string; kind: string; credits: number; seatQuantity: number | null; amountCents: number; currency: string; status: string; createdAt: string; paidAt: string | null }>;
+  courses: Array<{ id: string; slug: string; title: string; status: "DRAFT" | "PUBLISHED" | "ARCHIVED"; visibility: "PUBLIC" | "ORGANIZATION"; pricingType: "FREE" | "PAID"; priceCents: number | null; currency: string; /** Members' price when the course is both internal and external; null otherwise. */ internalPricingType: "FREE" | "PAID" | null; internalPriceCents: number | null }>;
   createdAt: string;
   stats: OrganizationStats;
   members: OrganizationMemberRow[];
@@ -83,6 +91,32 @@ export type OrganizationInvitePreview = {
 };
 
 export type AcceptOrganizationInviteResult = { organizationId: string; role: OrganizationRole };
+
+export type OrganizationReportStatus = "completed" | "in_progress" | "not_started" | "overdue";
+
+export type OrganizationReportFilters = {
+  teamId?: string;
+  courseId?: string;
+  status?: OrganizationReportStatus;
+  search?: string;
+};
+
+export type OrganizationReportRow = {
+  memberId: string;
+  memberName: string;
+  email: string | null;
+  team: string;
+  courseId: string;
+  course: string;
+  enrollment: string;
+  progressPercent: number;
+  scorePercent: number | null;
+  overdueModules: number;
+  lastActiveAt: string | null;
+  completedAt: string | null;
+  timeSpentSeconds: number;
+  certificateIssued: boolean;
+};
 
 export const ORGANIZATION_ERROR_CODES = {
   ORGANIZATION_LIMIT: "ORGANIZATION_LIMIT",

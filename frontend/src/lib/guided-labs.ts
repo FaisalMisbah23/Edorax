@@ -25,6 +25,13 @@ export interface GuidedTrack {
 
 export const GUIDED_TRACKS: readonly GuidedTrack[] = [
   {
+    slug: "dw-level-0",
+    level: "Level 0",
+    fallbackTitle: "Your First Website",
+    audience: "For people starting from zero, with no code yet.",
+    build: "A three-page website about you, made with HTML and CSS, saved with Git and live at your own GitHub Pages address.",
+  },
+  {
     slug: "dw-level-1",
     level: "Level 1",
     fallbackTitle: "Code Foundations",

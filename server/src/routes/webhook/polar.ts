@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { fulfillPolarOrderPaid } from "../../services/payments/fulfill-polar-order.js";
 import { revokePolarOrderRefund } from "../../services/payments/refund-polar-order.js";
 import { logger } from "../../utils/logger.js";
+import { fulfillCreditPurchase } from "../../services/organizations/billing.js";
 
 function orderMetadata(metadata: unknown): Record<string, unknown> | null {
   return metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : null;
@@ -55,6 +56,7 @@ router.post("/", async (req: Request, res: Response) => {
         checkoutId: order.checkout_id,
         metadata: orderMetadata(order.metadata),
       });
+      await fulfillCreditPurchase({ orderId: order.id, checkoutId: order.checkout_id, metadata: orderMetadata(order.metadata) });
     } else if (event.type === "order.refunded") {
       // A full refund removes course access; a partial one keeps it (see revokePolarOrderRefund).
       const order = event.data;

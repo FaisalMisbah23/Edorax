@@ -23,7 +23,7 @@ async function loadCourse(courseSlug: string) {
 async function loadReviews(courseSlug: string): Promise<CourseReviewsView | null> {
   try {
     return await serverApiFetch<CourseReviewsView>(
-      `/api/v1/catalog/${encodeURIComponent(courseSlug)}/reviews?page=1&pageSize=5`
+      `/api/v1/catalog/${encodeURIComponent(courseSlug)}/reviews?page=1&pageSize=4`
     );
   } catch {
     return null;
@@ -52,22 +52,47 @@ export async function generateMetadata({ params }: { params: Promise<{ courseSlu
 // Inline JSON must not contain a raw "<" (it could close the script tag); JSON accepts the escaped form.
 const LT_ESCAPE = String.fromCharCode(92) + "u003c";
 
-/** Google's Course markup, so search can show the course with its provider and price. */
+/** Google's Course + BreadcrumbList markup with rating and educational level metadata when present. */
 function courseJsonLd(course: CatalogCourseDetail) {
+  const courseUrl = `${SITE_URL}/catalog/${encodeURIComponent(course.slug)}`;
   return {
     "@context": "https://schema.org",
-    "@type": "Course",
-    name: course.title,
-    description: course.description ?? course.title,
-    url: `${SITE_URL}/catalog/${course.slug}`,
-    provider: { "@type": "Organization", name: "Edorax", sameAs: SITE_URL },
-    offers: {
-      "@type": "Offer",
-      category: course.pricingType === "PAID" ? "Paid" : "Free",
-      price: course.pricingType === "PAID" ? course.priceCents / 100 : 0,
-      priceCurrency: course.currency.toUpperCase(),
-    },
-    hasCourseInstance: { "@type": "CourseInstance", courseMode: "Online", courseWorkload: course.estimatedHours ? `PT${course.estimatedHours}H` : undefined },
+    "@graph": [
+      {
+        "@type": "Course",
+        name: course.title,
+        description: course.description ?? course.title,
+        url: courseUrl,
+        provider: { "@type": "Organization", name: "Edorax", sameAs: SITE_URL },
+        ...(course.difficulty ? { educationalLevel: course.difficulty } : {}),
+        ...(course.ratingCount > 0 && course.ratingAverage !== null
+          ? {
+              aggregateRating: {
+                "@type": "AggregateRating",
+                ratingValue: Number(course.ratingAverage.toFixed(1)),
+                reviewCount: course.ratingCount,
+                bestRating: 5,
+                worstRating: 1,
+              },
+            }
+          : {}),
+        offers: {
+          "@type": "Offer",
+          category: course.pricingType === "PAID" ? "Paid" : "Free",
+          price: course.pricingType === "PAID" ? course.priceCents / 100 : 0,
+          priceCurrency: course.currency.toUpperCase(),
+        },
+        hasCourseInstance: { "@type": "CourseInstance", courseMode: "Online", courseWorkload: course.estimatedHours ? `PT${course.estimatedHours}H` : undefined },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+          { "@type": "ListItem", position: 2, name: "Courses", item: `${SITE_URL}/catalog` },
+          { "@type": "ListItem", position: 3, name: course.title, item: courseUrl },
+        ],
+      },
+    ],
   };
 }
 
@@ -176,8 +201,6 @@ export default async function CatalogCoursePage({
       </header>
       </div>
 
-      {reviews ? <CourseReviews reviews={reviews} /> : null}
-
       <div className="mt-6">
         <CourseProjectShowcase courseSlug={course.slug} />
       </div>
@@ -213,6 +236,9 @@ export default async function CatalogCoursePage({
           <p className="mt-1 text-muted-foreground">{course.projectGoal}</p>
         </section>
       ) : null}
+
+      {/* Last block of the page. Four preview cards come from the server; the pop-up loads the rest from the API. */}
+      <CourseReviews courseSlug={course.slug} initial={reviews} />
 
       {/* On phones the enroll bar stays in reach; signed-in learners have the tab bar (4rem plus the safe area) under it. */}
       <div

@@ -1,0 +1,332 @@
+/* Guides. Shares the about page shell; these are the guide-only parts. Edorax brand values:
+   cobalt #2434e0, ink #0a0f2c, paper #f6f7fb, marker yellow #ffc933, rules #dce0f2,
+   muted text #46507a. Square corners throughout. */
+
+.heroWrap {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+  box-sizing: border-box;
+}
+
+.crumbs {
+  margin-bottom: 16px;
+  font-size: 15px;
+  color: #46507a;
+}
+
+.crumbs a {
+  color: #2434e0;
+  font-weight: 700;
+}
+
+/* Guides list */
+
+.guideList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.guideCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 24px;
+  box-sizing: border-box;
+  background: #f6f7fb;
+  border: 2px solid #0a0f2c;
+  color: #0a0f2c;
+  text-decoration: none;
+}
+
+.guideCard:hover {
+  border-color: #2434e0;
+}
+
+.cardTag {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #2434e0;
+}
+
+.cardTitle {
+  margin: 0;
+  font-family: var(--font-unbounded), system-ui, sans-serif;
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.cardBody {
+  margin: 0;
+  color: #46507a;
+}
+
+.cardArrow {
+  margin-top: auto;
+  font-weight: 700;
+  color: #2434e0;
+}
+
+/* Source markers */
+
+.refs {
+  white-space: nowrap;
+}
+
+.ref {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: #2434e0;
+  border: 1px solid #dce0f2;
+  text-decoration: none;
+  vertical-align: 2px;
+}
+
+.ref:hover {
+  border-color: #2434e0;
+}
+
+/* Quote */
+
+.quote {
+  margin: 32px 0 0;
+  padding: 20px 24px;
+  border-left: 6px solid #ffc933;
+  background: #f6f7fb;
+}
+
+.quote blockquote {
+  margin: 0;
+  font-family: var(--font-unbounded), system-ui, sans-serif;
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.quote figcaption {
+  margin-top: 8px;
+  font-size: 15px;
+  color: #46507a;
+}
+
+/* Tables */
+
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 16px 0;
+}
+
+.table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-size: 16px;
+}
+
+.table th,
+.table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #dce0f2;
+}
+
+.table thead th {
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #46507a;
+  border-bottom: 2px solid #0a0f2c;
+}
+
+.table tbody th {
+  font-weight: 700;
+}
+
+/* Skill bars */
+
+.bars {
+  list-style: none;
+  margin: 8px 0 24px;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.barHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 16px;
+}
+
+.barSkill {
+  font-weight: 700;
+}
+
+.barCount {
+  white-space: nowrap;
+  color: #2434e0;
+  font-weight: 700;
+}
+
+.barTrack {
+  display: block;
+  height: 10px;
+  margin-top: 6px;
+  background: #dce0f2;
+}
+
+.barFill {
+  display: block;
+  height: 100%;
+  background: #2434e0;
+}
+
+.barNote {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: #46507a;
+}
+
+.subHead {
+  margin-top: 40px;
+}
+
+/* Getting in */
+
+.checks {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 10px;
+}
+
+/* Learning path */
+
+.stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 28px;
+}
+
+.stage {
+  padding-top: 20px;
+  border-top: 2px solid #0a0f2c;
+}
+
+.stageLine {
+  margin: 4px 0 12px;
+  color: #46507a;
+}
+
+.courses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.course {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  background: #f6f7fb;
+  border: 1px solid #dce0f2;
+  color: #0a0f2c;
+  text-decoration: none;
+}
+
+.course:hover {
+  border-color: #2434e0;
+}
+
+.courseTitle {
+  font-weight: 700;
+  color: #2434e0;
+}
+
+.courseWhy {
+  font-size: 15px;
+  color: #46507a;
+}
+
+/* Gaps */
+
+.gaps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+.gap {
+  padding: 20px;
+  background: #ffffff;
+  border: 1px solid #dce0f2;
+}
+
+/* FAQ */
+
+.faq {
+  display: grid;
+  gap: 8px;
+}
+
+.faqItem {
+  border-bottom: 1px solid #dce0f2;
+  padding: 12px 0;
+}
+
+.faqItem summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.faqItem p {
+  margin: 8px 0 0;
+  color: #46507a;
+}
+
+/* Sources */
+
+.sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.sources a {
+  color: #2434e0;
+  overflow-wrap: anywhere;
+}
+
+.sourceId {
+  display: inline-block;
+  min-width: 36px;
+  font-weight: 700;
+  color: #46507a;
+}

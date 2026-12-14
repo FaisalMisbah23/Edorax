@@ -4,6 +4,7 @@ import { continueChapterPath } from "../services/courses/continue.js";
 import { getCourseOverview, upgradeEnrollmentCurriculum } from "../services/courses/overview.js";
 import { loadChapterReader } from "../services/chapters/reader.js";
 import { prisma } from "../db/prisma.js";
+import { resolveCourseEntitlement } from "../services/enrollment/resolve-entitlement.js";
 import { loadBlockState } from "../services/blocks/state.js";
 import { BadRequestError } from "../utils/errors.js";
 import { chooseCourseSpecialisation, chooseCourseVariant } from "../services/courses/track.js";
@@ -27,6 +28,12 @@ export async function continueChapter(req: Request, res: Response) {
 // GET /api/v1/courses/:courseSlug/overview
 export async function overview(req: Request, res: Response) {
   ok(res, await getCourseOverview(req.params.courseSlug as string, req.user!));
+}
+
+export async function entitlement(req: Request, res: Response) {
+  const course = await prisma.course.findUnique({ where: { slug: req.params.courseSlug as string }, select: { id: true } });
+  if (!course) throw new BadRequestError("Course not found.");
+  ok(res, await resolveCourseEntitlement(req.user!.id, course.id));
 }
 
 // GET /api/v1/courses/:courseSlug/chapters/:chapterSlug
