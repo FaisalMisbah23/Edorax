@@ -44,7 +44,7 @@ export const worryOrNextStep: StateMachineSpec = {
       state: "unseen",
       edge: 2,
       title: "Sort: what only Allah knows",
-      note: "Five of the six are about the unseen. Nobody can answer them today, not even the client. With Allah are the keys of the unseen, and only He knows them (Quran 6:59). Like Abu Hurairah with what was not in his hands, she takes these five to Allah in du'a.",
+      note: "Five of the six are about the unseen. Nobody can answer them today, not even the client. With Allah are the keys of the unseen, and only He knows them (Quran 6:59). Like Abu Hurairah, may Allah be pleased with him, with what was not in his hands, she takes these five to Allah in du'a.",
       chips: ["the reply", "his opinion", "the payment", "the result", "the power"],
     },
     {
