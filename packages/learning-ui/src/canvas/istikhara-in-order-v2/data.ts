@@ -18,13 +18,13 @@ export const istikharaInOrderV2: StateMachineSpec = {
   title: "Istikhara in its place",
   purpose: "Follow Rania's decision from allowed options to acting on it, and see what istikhara does and does not need.",
   summary:
-    "Rania checks that both options are allowed, gathers the facts and consults people. Then she prays two rak'as that are not obligatory and says the istikhara dua. Then she goes ahead with what seems best, acts, and watches whether the way opens. Istikhara is not made about something that is not allowed, and it does not need a dream.",
+    "Rania checks that both options are allowed, gathers the facts and consults people. Then she prays two rak'as that are not obligatory and says the istikhara dua. Then she goes ahead with what seems best and acts, without reading ease or obstacles as a sign. Istikhara does not answer whether something is allowed, and it does not need a dream.",
   states: [
     { id: "allowed", name: "Options allowed", sub: "checked first", col: 0, row: 0 },
     { id: "ready", name: "Facts and advice", sub: "chapters 5.2, 5.3", col: 1, row: 0 },
     { id: "istikhara", name: "Istikhara", sub: "two rak'as, the dua", col: 2, row: 0 },
     { id: "decide", name: "Decide and act", sub: "what seems best", col: 2, row: 1 },
-    { id: "watch", name: "Watch the way", sub: "does it open?", col: 1, row: 1 },
+    { id: "watch", name: "Go ahead", sub: "trusting Allah", col: 1, row: 1 },
   ],
   edges: [
     { from: "allowed", to: "ready", label: "yes" },
@@ -38,7 +38,7 @@ export const istikharaInOrderV2: StateMachineSpec = {
     {
       state: "allowed",
       title: "Start: is each option allowed?",
-      note: "Istikhara is for choosing between things that are allowed, such as two job offers. Both of Rania's offers are ordinary data work. If you are unsure whether an option is allowed, ask a scholar you trust first.",
+      note: "This course uses istikhara for a choice between options understood to be allowed, such as two job offers. Both of Rania's offers are ordinary data work. If you are unsure whether an option is allowed, ask a qualified scholar you trust first.",
       chips: ["NGO job: allowed", "startup contract: allowed"],
     },
     {
@@ -47,7 +47,7 @@ export const istikharaInOrderV2: StateMachineSpec = {
       tone: "bad",
       outcome: "not for this",
       title: "Not for what is wrong, or a clear duty",
-      note: "You do not make istikhara about whether to pray, or whether to do something wrong. The question there is already answered. Istikhara is for a choice between allowed things.",
+      note: "Istikhara asks Allah for the good in a matter you intend. It does not answer whether something is allowed; if you are unsure, ask a qualified scholar you trust.",
     },
     {
       state: "ready",
@@ -88,8 +88,8 @@ export const istikharaInOrderV2: StateMachineSpec = {
       edge: 3,
       tone: "good",
       outcome: "contract sent",
-      title: "Watch whether the way opens, and trust Allah",
-      note: "By Wednesday the startup agrees to the call times and sends the contract. This is Rania's story; it does not tell us how Allah answered her du'a, and it is not a promise about anyone's outcome. If a step meets an obstacle, check the facts and the plan again; do not decide on your own that Allah has said no. Scholars differ on how much weight to give a feeling in the heart; ask a scholar you trust. You may repeat istikhara. Once you have decided, put your trust in Allah (Quran 3:159).",
+      title: "Go ahead, and trust Allah",
+      note: "By Wednesday the startup agrees to the call times and sends the contract. This is Rania's story; it does not tell us how Allah answered her du'a, and it is not a promise about anyone's outcome. If a step meets an obstacle, check the facts and the plan again, without treating ease or difficulty as a definite message. If you are unsure how istikhara applies to your situation, ask a qualified scholar you trust. Once you have decided, put your trust in Allah (Quran 3:159).",
     },
   ],
   tryThis: [
@@ -98,5 +98,5 @@ export const istikharaInOrderV2: StateMachineSpec = {
     "At step 7, find what made Rania comfortable with the startup's weak point. Which earlier step gave her that idea?",
   ],
   limits:
-    "This is the order the course teaches, built on the hadith and on the points every source checked agrees on: istikhara is for allowed choices, no dream is required, and you study the matter and consult as well. Scholars differ on details, such as how much weight a feeling carries afterwards; ask a scholar you trust. The canvas does not measure the answer to a prayer, and the way opening for Rania is her story, not a promise about anyone's outcome.",
+    "This is the order the course teaches, built on the hadith and on the points every source checked agrees on: no dream is required, and you study the matter and consult as well; this course uses istikhara for a choice between options understood to be allowed. If you are unsure how it applies to your situation, ask a qualified scholar you trust. The canvas does not measure the answer to a prayer, and what happened for Rania is her story, not a promise about anyone's outcome.",
 };
