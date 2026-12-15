@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { isMostlyArabic, quoteDirectionProps, textOfChildren } from "@/mdx/arabic-quote";
+import { isMeaningLine, isMostlyArabic, quoteDirectionProps, textOfChildren } from "@/mdx/arabic-quote";
 
 const ayah = "وَمَا تَدْرِي نَفْسٌ مَّاذَا تَكْسِبُ غَدًا";
 
@@ -18,13 +18,18 @@ describe("Arabic block quotes in lessons", () => {
     expect(isMostlyArabic("12:30")).toBe(false);
   });
 
-  it("gives an Arabic quote rtl, lang ar and the larger readable size", () => {
+  it("gives an Arabic quote rtl, lang ar and the card class", () => {
     const props = quoteDirectionProps(createElement("p", null, ayah));
-    expect(props).toMatchObject({ dir: "rtl", lang: "ar" });
-    expect(props.className).toContain("arabic-quote");
-    expect(props.className).toContain("text-right");
+    expect(props).toEqual({ dir: "rtl", lang: "ar", className: "arabic-quote" });
     const html = renderToStaticMarkup(createElement("blockquote", props, createElement("p", null, ayah)));
-    expect(html).toMatch(/^<blockquote dir="rtl" lang="ar" class="arabic-quote/);
+    expect(html).toBe(`<blockquote dir="rtl" lang="ar" class="arabic-quote"><p>${ayah}</p></blockquote>`);
+  });
+
+  it("finds the meaning line, plain (v1) or bold (v2), and nothing else", () => {
+    expect(isMeaningLine("Meaning: with Him are the keys of the unseen.")).toBe(true);
+    expect(isMeaningLine(createElement("strong", null, "Meaning: O Allah, guide the mother of Abu Hurairah."))).toBe(true);
+    expect(isMeaningLine("The meaning of this verse is wide.")).toBe(false);
+    expect(isMeaningLine("Meanings change.")).toBe(false);
   });
 
   it("leaves an English quote left to right with dir auto and no extra class", () => {

@@ -24,9 +24,10 @@ export function isMostlyArabic(text: string): boolean {
 }
 
 /**
- * Extra props for a block quote whose text is mostly Arabic: right-to-left,
- * right aligned, and larger so the harakat stay readable on a phone. Other
- * quotes only get dir="auto", which keeps English quotes left to right.
+ * Extra props for a block quote whose text is mostly Arabic: right to left,
+ * centred and larger, inside a soft card (styles in app/globals.css under
+ * .arabic-quote). Other quotes only get dir="auto", which keeps English quotes
+ * left to right.
  */
 export function quoteDirectionProps(children: ReactNode): {
   dir: "rtl" | "auto";
@@ -34,9 +35,14 @@ export function quoteDirectionProps(children: ReactNode): {
   className?: string;
 } {
   if (!isMostlyArabic(textOfChildren(children))) return { dir: "auto" };
-  return {
-    dir: "rtl",
-    lang: "ar",
-    className: "arabic-quote text-right text-[1.375rem] leading-[2.2] sm:text-[1.625rem]",
-  };
+  return { dir: "rtl", lang: "ar", className: "arabic-quote" };
+}
+
+/**
+ * True for the line that gives an Arabic quote's meaning ("Meaning: ..." or
+ * "**Meaning:** ..."). When it comes straight after an Arabic quote, the card
+ * continues around it (CSS .arabic-quote + .arabic-meaning).
+ */
+export function isMeaningLine(children: ReactNode): boolean {
+  return /^\s*Meaning\s*:/.test(textOfChildren(children));
 }

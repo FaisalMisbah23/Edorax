@@ -1180,14 +1180,67 @@ body:has([data-audiobook-bar]) {
   line-height: 1.4;
 }
 
-/* An ayah or hadith quoted in Arabic inside a lesson (mdx/arabic-quote.ts):
-   a font with full harakat support, no italics and no English quote marks. */
-.prose .arabic-quote {
+/* An ayah or hadith quoted in Arabic inside a lesson (mdx/arabic-quote.ts): a soft card,
+   centred, large enough for the harakat, with a font that supports them. When the
+   "Meaning:" line follows straight after, the card continues around it. */
+.prose blockquote.arabic-quote {
+  margin: 2rem 0 1.5rem;
+  padding: 1.5rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--brand-cobalt) 28%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--brand-cobalt) 4%, var(--card));
+  color: var(--foreground);
+  text-align: center;
   font-family: "Noto Naskh Arabic", "Amiri", "Scheherazade New", "Traditional Arabic", "Geeza Pro", "Segoe UI", serif;
+  font-size: 1.625rem;
+  line-height: 2.3;
   font-style: normal;
   font-weight: 400;
+  quotes: none;
 }
-.prose .arabic-quote p::before,
-.prose .arabic-quote p::after {
+@media (min-width: 640px) {
+  .prose blockquote.arabic-quote {
+    padding: 1.75rem 2rem;
+    font-size: 2rem;
+  }
+}
+.dark .prose.prose-neutral blockquote.arabic-quote:not(.not-prose) {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--brand-cobalt) 40%, transparent);
+  background: color-mix(in srgb, var(--brand-cobalt) 8%, var(--card));
+}
+.prose blockquote.arabic-quote p {
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.prose blockquote.arabic-quote p::before,
+.prose blockquote.arabic-quote p::after {
   content: none;
+}
+.prose blockquote.arabic-quote:has(+ p.arabic-meaning) {
+  margin-bottom: 0;
+  padding-bottom: 0.75rem;
+  border-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose blockquote.arabic-quote + p.arabic-meaning {
+  margin-top: 0;
+  margin-bottom: 2rem;
+  padding: 0 1.25rem 1.5rem;
+  border: 1px solid color-mix(in srgb, var(--brand-cobalt) 28%, transparent);
+  border-top: 0;
+  border-radius: 0 0 1rem 1rem;
+  background: color-mix(in srgb, var(--brand-cobalt) 4%, var(--card));
+  text-align: center;
+}
+.dark .prose blockquote.arabic-quote + p.arabic-meaning {
+  border-color: color-mix(in srgb, var(--brand-cobalt) 40%, transparent);
+  background: color-mix(in srgb, var(--brand-cobalt) 8%, var(--card));
+}
+@media (min-width: 640px) {
+  .prose blockquote.arabic-quote + p.arabic-meaning {
+    padding: 0 2rem 1.75rem;
+  }
 }
