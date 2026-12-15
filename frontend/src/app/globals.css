@@ -1211,6 +1211,8 @@ body:has([data-audiobook-bar]) {
 }
 .prose blockquote.arabic-quote p {
   margin: 0;
+  font-size: inherit;
+  line-height: inherit;
 }
 .prose blockquote.arabic-quote p::before,
 .prose blockquote.arabic-quote p::after {
