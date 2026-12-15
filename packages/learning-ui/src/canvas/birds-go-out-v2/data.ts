@@ -14,12 +14,12 @@ export const birdsGoOutV2: StateMachineSpec = {
   title: "Two ways tawakkul goes wrong, and the birds",
   purpose: "See why trust without means and means without trust both fail, and why the birds in the hadith trust and still go out.",
   summary:
-    "Khalil needs to be ready for his interview on Thursday. If he trusts without taking the means, like the people of Yemen who came for Hajj without food and called themselves the ones who trust, he ends up stuck and asking others. If he takes the means without trust, as if everything hung on him, he ends up worn out and sleepless. The birds in the hadith show the third way: they trust Allah, go out hungry in the morning and come back full in the evening.",
+    "Khalil needs to be ready for his interview on Thursday. If he trusts without taking the means, like the people of Yemen who came for Hajj without food and called themselves the ones who trust, he may be unprepared when the day comes. If he takes the means without trust, as if everything hung on him, he ends up worn out and sleepless. The birds in the hadith show the third way: they trust Allah, go out hungry in the morning and come back full in the evening.",
   states: [
     { id: "trustonly", name: "Trust, no means", sub: "the pilgrims", col: 0, row: 0 },
     { id: "need", name: "A real need", sub: "food, work, a plan", col: 1, row: 0 },
     { id: "meansonly", name: "Means, no trust", sub: "it all hangs on me", col: 2, row: 0 },
-    { id: "stuck", name: "Stuck, asking", sub: "no provisions", col: 0, row: 1 },
+    { id: "stuck", name: "Unprepared", sub: "no provisions", col: 0, row: 1 },
     { id: "birds", name: "Birds go out", sub: "trust and move", col: 1, row: 1 },
     { id: "worn", name: "Worn out", sub: "no rest, no peace", col: 2, row: 1 },
   ],
@@ -49,7 +49,7 @@ export const birdsGoOutV2: StateMachineSpec = {
       tone: "bad",
       outcome: "stuck",
       title: "Where way 1 can lead",
-      note: "When they arrived, they had to ask people for food. Allah revealed: take provisions, and the best provision is taqwa (Quran 2:197). For Khalil, way 1 would be praying and doing nothing about the power. Then the call could drop halfway through the interview.",
+      note: "When they arrived, they had to ask people for food. Allah revealed: take provisions, and the best provision is taqwa (Quran 2:197). Needing help is not a failure of trust; the lesson is about leaving the means on purpose. For Khalil, way 1 would be praying and doing nothing about the power. Then the call could drop halfway through the interview.",
     },
     {
       state: "meansonly",
