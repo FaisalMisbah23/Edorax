@@ -178,6 +178,47 @@ function NativeVideoPlayer({
     };
   }, [captionsOn, hasVttCaptions]);
 
+  // Reads the length, restores the saved speed and position once, and applies the caption setting.
+  const applyMetadata = useCallback(
+    (video: HTMLVideoElement) => {
+      const total = video.duration;
+      if (Number.isFinite(total) && total > 0) {
+        setDuration(total);
+      }
+      if (!hasRestoredRef.current) {
+        hasRestoredRef.current = true;
+        const savedSpeed = readStorageNumber(SPEED_STORAGE_KEY);
+        if (savedSpeed && PLAYBACK_SPEEDS.includes(savedSpeed as (typeof PLAYBACK_SPEEDS)[number])) {
+          video.playbackRate = savedSpeed;
+          setSpeed(savedSpeed);
+        }
+        const savedPos = readStorageNumber(posKey);
+        if (savedPos && savedPos > 3 && Number.isFinite(total) && savedPos < total - 5) {
+          video.currentTime = savedPos;
+          setCurrentTime(savedPos);
+          setResumedFrom(savedPos);
+        }
+      }
+      if (hasVttCaptions) {
+        for (let i = 0; i < video.textTracks.length; i++) {
+          const track = video.textTracks[i];
+          if (track) track.mode = captionsOn ? "showing" : "hidden";
+        }
+      }
+    },
+    [captionsOn, hasVttCaptions, posKey]
+  );
+
+  // The browser can load the metadata before React attaches onLoadedMetadata (a cached file, or a
+  // fast connection while the page hydrates). Then the event is never seen and the time read
+  // "0:19 / --:--". If the metadata is already there on mount, apply it now.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video && video.readyState >= HTMLMediaElement.HAVE_METADATA) applyMetadata(video);
+    // Run once on mount; later changes arrive through onLoadedMetadata and onDurationChange.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const flashSkip = useCallback((direction: "back" | "forward", delta: number) => {
     if (skipTimerRef.current !== null) window.clearTimeout(skipTimerRef.current);
     setSkipFeedback((prev) => ({ direction, delta, seq: (prev?.seq ?? 0) + 1 }));
@@ -422,32 +463,10 @@ function NativeVideoPlayer({
         crossOrigin={hasVttCaptions ? "anonymous" : undefined}
         onClick={togglePlay}
         onDoubleClick={toggleFullscreen}
-        onLoadedMetadata={(event) => {
-          const video = event.currentTarget;
-          const total = video.duration;
-          if (Number.isFinite(total) && total > 0) {
-            setDuration(total);
-          }
-          if (!hasRestoredRef.current) {
-            hasRestoredRef.current = true;
-            const savedSpeed = readStorageNumber(SPEED_STORAGE_KEY);
-            if (savedSpeed && PLAYBACK_SPEEDS.includes(savedSpeed as (typeof PLAYBACK_SPEEDS)[number])) {
-              video.playbackRate = savedSpeed;
-              setSpeed(savedSpeed);
-            }
-            const savedPos = readStorageNumber(posKey);
-            if (savedPos && savedPos > 3 && Number.isFinite(total) && savedPos < total - 5) {
-              video.currentTime = savedPos;
-              setCurrentTime(savedPos);
-              setResumedFrom(savedPos);
-            }
-          }
-          if (hasVttCaptions) {
-            for (let i = 0; i < video.textTracks.length; i++) {
-              const track = video.textTracks[i];
-              if (track) track.mode = captionsOn ? "showing" : "hidden";
-            }
-          }
+        onLoadedMetadata={(event) => applyMetadata(event.currentTarget)}
+        onDurationChange={(event) => {
+          const total = event.currentTarget.duration;
+          if (Number.isFinite(total) && total > 0) setDuration(total);
         }}
         onPlay={() => {
           setPlaying(true);
