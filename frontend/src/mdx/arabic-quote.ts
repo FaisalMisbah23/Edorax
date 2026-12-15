@@ -39,10 +39,19 @@ export function quoteDirectionProps(children: ReactNode): {
 }
 
 /**
- * True for the line that gives an Arabic quote's meaning ("Meaning: ..." or
- * "**Meaning:** ..."). When it comes straight after an Arabic quote, the card
- * continues around it (CSS .arabic-quote + .arabic-meaning).
+ * True for the line that gives an Arabic quote's meaning ("Meaning: ...",
+ * "**Meaning:** ..." or "In plain words: ..."). When it comes straight after an
+ * Arabic quote, the card continues around it (CSS .arabic-quote + .arabic-meaning).
  */
 export function isMeaningLine(children: ReactNode): boolean {
-  return /^\s*Meaning\s*:/.test(textOfChildren(children));
+  return /^\s*(Meaning|In plain words)\s*:/.test(textOfChildren(children));
+}
+
+/**
+ * True for a short "Context:" note that follows an Arabic quote's meaning line
+ * (the occasion, the reference and what it means for us). The card continues
+ * around it (CSS .arabic-meaning + .arabic-context).
+ */
+export function isContextLine(children: ReactNode): boolean {
+  return /^\s*Context\s*:/.test(textOfChildren(children));
 }

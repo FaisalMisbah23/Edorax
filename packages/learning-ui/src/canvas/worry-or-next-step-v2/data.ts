@@ -45,7 +45,7 @@ export const worryOrNextStepV2: StateMachineSpec = {
       state: "unseen",
       edge: 2,
       title: "Sort: what only Allah knows",
-      note: "Five of the six are about the unseen. Nobody can answer them today, not even the client. With Allah are the keys of the unseen, and only He knows them (Quran 6:59). Like Abu Hurairah, may Allah be pleased with him, with what was not in his hands, she takes these five to Allah in du'a.",
+      note: "Yasmin does not yet know the answers to five of the six. Allah knows them fully, and some answers may become known to her later. With Allah are the keys of the unseen, and only He knows them (Quran 6:59). Like Abu Hurairah, may Allah be pleased with him, with what was not in his hands, she takes these five to Allah in du'a.",
       chips: ["the reply", "his opinion", "the payment", "the result", "the power"],
     },
     {
@@ -73,7 +73,7 @@ export const worryOrNextStepV2: StateMachineSpec = {
       tone: "bad",
       outcome: "back in the loop",
       title: "What happens without the sort",
-      note: "If she tries to answer the five unseen questions herself, by guessing and checking, she goes straight back into the loop. They have no answer today, so the loop has no way out.",
+      note: "If she tries to answer those five questions herself, by guessing and checking, she goes straight back into the loop. She cannot answer them today, so the loop has no way out.",
     },
   ],
   tryThis: [

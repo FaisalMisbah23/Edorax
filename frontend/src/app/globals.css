@@ -1244,3 +1244,35 @@ body:has([data-audiobook-bar]) {
     padding: 0 2rem 1.75rem;
   }
 }
+
+/* A short "Context:" note after the meaning line stays inside the same card,
+   smaller and quieter, so the ayah or hadith, its meaning and its context read
+   as one highlighted unit. */
+.prose blockquote.arabic-quote + p.arabic-meaning:has(+ p.arabic-context) {
+  margin-bottom: 0;
+  padding-bottom: 0.75rem;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.prose blockquote.arabic-quote + p.arabic-meaning + p.arabic-context {
+  margin-top: 0;
+  margin-bottom: 2rem;
+  padding: 0.75rem 1.25rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--brand-cobalt) 28%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--brand-cobalt) 22%, transparent);
+  border-radius: 0 0 1rem 1rem;
+  background: color-mix(in srgb, var(--brand-cobalt) 4%, var(--card));
+  color: var(--muted-foreground);
+  font-size: 0.95rem;
+  line-height: 1.7;
+  text-align: start;
+}
+.dark .prose blockquote.arabic-quote + p.arabic-meaning + p.arabic-context {
+  border-color: color-mix(in srgb, var(--brand-cobalt) 40%, transparent);
+  background: color-mix(in srgb, var(--brand-cobalt) 8%, var(--card));
+}
+@media (min-width: 640px) {
+  .prose blockquote.arabic-quote + p.arabic-meaning + p.arabic-context {
+    padding: 0.875rem 2rem 1.5rem;
+  }
+}

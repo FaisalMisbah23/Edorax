@@ -2,8 +2,8 @@ import type { StateMachineSpec } from "../renderers/state-machine/types";
 
 // Steady Hearts course (faith-and-resilience), chapter 6.4 "After a failure".
 // Tariq's steps after delivering nine days late without a message and losing
-// the client: name it honestly (a lost client is not a sin; the silence was a
-// wrong), put it right with the client, learn what may help next time
+// the client: name it honestly (a lost client does not by itself mean a sin;
+// the silence affected the client), put it right with the client, learn what may help next time
 // (Sahih al-Bukhari 6133), turn back to Allah where he did wrong (Quran 7:23,
 // 3:135, Sahih Muslim 2749), and start again. "If only" is drawn as a refused
 // move that leaves him where he was (Sahih Muslim 2664). See spec.md.
@@ -17,7 +17,7 @@ export const startingAgainStepsV2: StateMachineSpec = {
   title: "Starting again, one step at a time",
   purpose: "Follow Tariq from a lost client to a fresh start, and see why 'if only' leads nowhere.",
   summary:
-    "After a setback, Tariq names what happened honestly, keeping the lost client (not a sin) apart from his silence (a wrong). He puts it right with the client, learns what to change so it is less likely to happen again, turns back to Allah for the wrong he did, and starts again the next morning. Saying 'if only' leaves him stuck where he started.",
+    "After a setback, Tariq names what happened honestly: the lost client, and his silence while he knew he was late. He explains and apologises to the client, learns what to change so it is less likely to happen again, turns back to Allah and asks His forgiveness, and starts again the next morning. Saying 'if only' leaves him stuck where he started.",
   states: [
     { id: "setback", name: "Setback", sub: "nine days late", col: 0, row: 0 },
     { id: "name", name: "Name it", sub: "honestly", col: 1, row: 0 },
@@ -30,7 +30,7 @@ export const startingAgainStepsV2: StateMachineSpec = {
     { from: "setback", to: "name", label: "be honest" },
     { from: "name", to: "putright", label: "go to client" },
     { from: "putright", to: "learn", label: "and" },
-    { from: "learn", to: "turnback", label: "where wrong" },
+    { from: "learn", to: "turnback", label: "then" },
     { from: "turnback", to: "start", label: "try again" },
     { from: "setback", to: "setback", label: "if only...", kind: "rejected" },
   ],
@@ -53,8 +53,8 @@ export const startingAgainStepsV2: StateMachineSpec = {
       state: "name",
       edge: 0,
       title: "Name it honestly, and keep two things apart",
-      note: "Losing a client is not a sin; clients come and go. But staying silent while he knew he was late was a wrong to the client. The Quran teaches the plain words of Adam and Hawwa, peace be upon them, meaning: our Lord, we have wronged ourselves (Quran 7:23).",
-      chips: ["lost client: a setback", "silence: a wrong"],
+      note: "Losing a client does not by itself mean he has sinned; clients come and go. But his silence while he knew he was late affected the client, so he explains and apologises. The Quran teaches the plain words of Adam and Hawwa, peace be upon them, meaning: our Lord, we have wronged ourselves (Quran 7:23).",
+      chips: ["lost client: a setback", "silence: affected the client"],
     },
     {
       state: "putright",
@@ -74,8 +74,8 @@ export const startingAgainStepsV2: StateMachineSpec = {
     {
       state: "turnback",
       edge: 3,
-      title: "Turn back to Allah where you did wrong",
-      note: "For the silence, he asks Allah's forgiveness and resolves not to repeat it: those who do wrong, remember Allah, ask forgiveness and do not knowingly persist (Quran 3:135). The Prophet said that if people did not sin, Allah would bring people who sin, ask His forgiveness and are forgiven (Sahih Muslim 2749). This is not a reason to do wrong. It shows that forgiveness is open to those who turn back.",
+      title: "Turn back to Allah",
+      note: "He asks Allah's forgiveness for where he fell short and resolves to do better: those who do wrong, remember Allah, ask forgiveness and do not knowingly persist (Quran 3:135). The Prophet said that if people did not sin, Allah would bring people who sin, ask His forgiveness and are forgiven (Sahih Muslim 2749). This is not a reason to do wrong. It shows that forgiveness is open to those who turn back.",
     },
     {
       state: "start",
@@ -92,5 +92,5 @@ export const startingAgainStepsV2: StateMachineSpec = {
     "At step 5, find the three changes. Which one might have helped last month?",
   ],
   limits:
-    "Real starting again is rarely this tidy, and some steps take days, not minutes. Not every setback includes a wrong: a failed exam after honest study needs learning and a new start, not repentance. The canvas shows one order that the sources support; it does not measure sin, forgiveness or reward, which belong to Allah.",
+    "Real starting again is rarely this tidy, and some steps take days, not minutes. A setback does not by itself mean a sin: a failed exam after honest study needs learning and a new start. If you are unsure what you owe someone, ask a knowledgeable person you trust. The canvas shows one order that the sources support; it does not measure sin, forgiveness or reward, which belong to Allah.",
 };

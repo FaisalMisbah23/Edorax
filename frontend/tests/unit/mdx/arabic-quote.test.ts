@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { isMeaningLine, isMostlyArabic, quoteDirectionProps, textOfChildren } from "@/mdx/arabic-quote";
+import { isContextLine, isMeaningLine, isMostlyArabic, quoteDirectionProps, textOfChildren } from "@/mdx/arabic-quote";
 
 const ayah = "وَمَا تَدْرِي نَفْسٌ مَّاذَا تَكْسِبُ غَدًا";
 
@@ -28,6 +28,7 @@ describe("Arabic block quotes in lessons", () => {
   it("finds the meaning line, plain (v1) or bold (v2), and nothing else", () => {
     expect(isMeaningLine("Meaning: with Him are the keys of the unseen.")).toBe(true);
     expect(isMeaningLine(createElement("strong", null, "Meaning: O Allah, guide the mother of Abu Hurairah."))).toBe(true);
+    expect(isMeaningLine(createElement("strong", null, "In plain words: with Him are the keys of the unseen."))).toBe(true);
     expect(isMeaningLine("The meaning of this verse is wide.")).toBe(false);
     expect(isMeaningLine("Meanings change.")).toBe(false);
   });
@@ -38,5 +39,11 @@ describe("Arabic block quotes in lessons", () => {
 
   it("treats a mostly English quote with one Arabic word as English", () => {
     expect(quoteDirectionProps(createElement("p", null, "The word sabr (صبر) means steady patience."))).toEqual({ dir: "auto" });
+  });
+
+  it("finds the context note line and nothing else", () => {
+    expect(isContextLine(createElement("em", null, "Context:"))).toBe(true);
+    expect(isContextLine("Context: Ibn Abbas was a boy riding behind the Prophet.")).toBe(true);
+    expect(isContextLine("In this context the word means trust.")).toBe(false);
   });
 });
