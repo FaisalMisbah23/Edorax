@@ -11,7 +11,7 @@ import type { SequenceSpec } from "../renderers/sequence/types";
 export const hijraPlannedStepsV2: SequenceSpec = {
   kind: "sequence",
   title: "The Hijra: planned steps, and trust in the cave",
-  purpose: "Follow each planned step of the Hijra as Sahih al-Bukhari 3905 tells it, and see that the trust in the cave came with the plan, not instead of it.",
+  purpose: "Follow the preparations for the Hijra that Sahih al-Bukhari 3905 tells of, and see that the trust in the cave came with them, not instead of them.",
   summary:
     "Abu Bakr, may Allah be pleased with him, fed two camels for four months. The Prophet, peace be upon him, came to his house at noon, at an unusual hour, and took a camel only with payment. Food was packed quickly, and Asma, may Allah be pleased with her, tied the bag with a piece of her belt. They hired a skilled guide who was not a Muslim at the time and gave him the camels. In the cave of Thawr, for three nights, Abdullah and Amir, may Allah be pleased with them, brought news after dark and milk each evening. When Abu Bakr said that they could be seen, the Prophet said: do not grieve, Allah is with us. After three nights the guide came with the camels, and they travelled on.",
   actors: [
