@@ -28,6 +28,7 @@ describe("Arabic block quotes in lessons", () => {
   it("finds the meaning line, plain (v1) or bold (v2), and nothing else", () => {
     expect(isMeaningLine("Meaning: with Him are the keys of the unseen.")).toBe(true);
     expect(isMeaningLine(createElement("strong", null, "Meaning: O Allah, guide the mother of Abu Hurairah."))).toBe(true);
+    expect(isMeaningLine(createElement("strong", null, "In plain words: with Him are the keys of the unseen."))).toBe(true);
     expect(isMeaningLine("The meaning of this verse is wide.")).toBe(false);
     expect(isMeaningLine("Meanings change.")).toBe(false);
   });
