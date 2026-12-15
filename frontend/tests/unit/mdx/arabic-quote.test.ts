@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { isMeaningLine, isMostlyArabic, quoteDirectionProps, textOfChildren } from "@/mdx/arabic-quote";
+import { isContextLine, isMeaningLine, isMostlyArabic, quoteDirectionProps, textOfChildren } from "@/mdx/arabic-quote";
 
 const ayah = "وَمَا تَدْرِي نَفْسٌ مَّاذَا تَكْسِبُ غَدًا";
 
@@ -38,5 +38,11 @@ describe("Arabic block quotes in lessons", () => {
 
   it("treats a mostly English quote with one Arabic word as English", () => {
     expect(quoteDirectionProps(createElement("p", null, "The word sabr (صبر) means steady patience."))).toEqual({ dir: "auto" });
+  });
+
+  it("finds the context note line and nothing else", () => {
+    expect(isContextLine(createElement("em", null, "Context:"))).toBe(true);
+    expect(isContextLine("Context: Ibn Abbas was a boy riding behind the Prophet.")).toBe(true);
+    expect(isContextLine("In this context the word means trust.")).toBe(false);
   });
 });

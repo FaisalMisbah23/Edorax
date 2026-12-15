@@ -21,7 +21,7 @@ import { Checklist } from "@/components/learn/checklist";
 import { LearningLog } from "@/components/learn/learning-log";
 import { cn } from "@/lib/utils";
 import { slugify } from "@/shared/lib/mdx-headings";
-import { isMeaningLine, quoteDirectionProps } from "@/mdx/arabic-quote";
+import { isContextLine, isMeaningLine, quoteDirectionProps } from "@/mdx/arabic-quote";
 import { MdxCodeElement, MdxCodeFigure, MdxCodePre } from "@/mdx/code-block";
 import { HeadingNoteButton } from "@/components/learn/heading-note";
 import { sharedLessonBlocks } from "@buildment/learning-ui/lesson-blocks";
@@ -59,7 +59,7 @@ export const mdxComponents: MDXComponents = {
   EntityDiagram: MermaidDiagram,
   EcosystemGallery,
   p: ({ children, className, ...props }: React.ComponentProps<"p">) => (
-    <p {...props} className={cn(className, isMeaningLine(children) && "arabic-meaning")}>
+    <p {...props} className={cn(className, isMeaningLine(children) && "arabic-meaning", isContextLine(children) && "arabic-context")}>
       <ChapterRefChildren>{children}</ChapterRefChildren>
     </p>
   ),

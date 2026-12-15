@@ -46,3 +46,12 @@ export function quoteDirectionProps(children: ReactNode): {
 export function isMeaningLine(children: ReactNode): boolean {
   return /^\s*Meaning\s*:/.test(textOfChildren(children));
 }
+
+/**
+ * True for a short "Context:" note that follows an Arabic quote's meaning line
+ * (the occasion, the reference and what it means for us). The card continues
+ * around it (CSS .arabic-meaning + .arabic-context).
+ */
+export function isContextLine(children: ReactNode): boolean {
+  return /^\s*Context\s*:/.test(textOfChildren(children));
+}
