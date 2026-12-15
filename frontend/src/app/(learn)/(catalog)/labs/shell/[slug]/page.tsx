@@ -7,7 +7,7 @@ import { AreaHero, AreaPage, AreaSection, StepList } from "@/components/areas/ar
 import { DesktopDownloadButtons, DesktopDownloadMenu } from "@/components/areas/desktop-download";
 import { Rich } from "@/components/shell-labs/rich";
 import { BrowserShellLab } from "@/components/shell-labs/browser-shell-lab";
-import { loadBrowserShellLab, loadDesktopDownloads, loadShellLab } from "@/lib/shell-labs-server";
+import { loadBrowserShellLab, loadDesktopDownloads, loadHostedShellLab, loadShellLab } from "@/lib/shell-labs-server";
 import { getSessionUser } from "@/server/auth/guards";
 import { shellLabMeta, shellTopicLabel } from "@/lib/shell-labs";
 
@@ -32,6 +32,9 @@ export default async function ShellLabPage({ params }: { params: Params }) {
   const version = downloads.find((item) => item.version)?.version;
   // A lab that runs in the browser opens right here for a signed-in learner. Everyone else sees how to get in.
   const inBrowser = lab.browser && user ? await loadBrowserShellLab(lab.slug) : null;
+  // A lab the browser cannot run may run on the lab machines instead (Community Cloud), right here too.
+  const hosted = !lab.browser && lab.hosted && user ? await loadHostedShellLab(lab.slug) : null;
+  const opensHere = lab.browser || lab.hosted;
 
   return (
     <AreaPage>
@@ -43,7 +46,7 @@ export default async function ShellLabPage({ params }: { params: Params }) {
         {shellTopicLabel(lab.topic)} labs
       </Link>
 
-      {lab.browser ? (
+      {opensHere ? (
         // A short header, so the steps and the terminal start high on the screen. The desktop app
         // is the second choice here, so it is one button with a menu, not a section of its own.
         <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -61,6 +64,33 @@ export default async function ShellLabPage({ params }: { params: Params }) {
       )}
 
       {inBrowser && <BrowserShellLab lab={inBrowser.lab} initialDone={inBrowser.done} />}
+      {hosted && <BrowserShellLab lab={hosted.lab} initialDone={hosted.done} hosted />}
+
+      {!lab.browser && lab.hosted && !hosted && (
+        <section aria-labelledby="shell-lab-hosted" className="mt-8 border-2 border-primary bg-card p-6">
+          <div className="flex items-start gap-4">
+            <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-md bg-secondary text-primary">
+              <SquareTerminal className="size-6" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="shell-lab-hosted" className="text-xl tracking-[-0.02em]">
+                This lab runs on Edorax&apos;s lab machines
+              </h2>
+              <p className="mt-1 max-w-2xl text-base text-muted-foreground">
+                {user
+                  ? "Confirm your email address to start. You get real Linux machines and a terminal right here, with nothing to install."
+                  : "Sign in to start. You get real Linux machines and a terminal right here, with nothing to install."}
+              </p>
+              <Link
+                href={user ? "/verify-email" : `/login?redirectTo=${encodeURIComponent(`/labs/shell/${lab.slug}`)}`}
+                className="mt-4 inline-flex min-h-11 items-center rounded-md bg-primary px-4 text-base font-bold text-primary-foreground outline-none hover:bg-primary/90 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow"
+              >
+                {user ? "Confirm your email" : "Sign in to start"}
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
 
       {lab.browser && !inBrowser && (
         <section aria-labelledby="shell-lab-browser" className="mt-8 border-2 border-primary bg-card p-6">
@@ -88,7 +118,7 @@ export default async function ShellLabPage({ params }: { params: Params }) {
         </section>
       )}
 
-      {!lab.browser && (
+      {!opensHere && (
       <section aria-labelledby="shell-lab-app" className="mt-8 border-2 border-primary bg-card p-6">
         <div className="flex items-start gap-4">
           <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-md bg-secondary text-primary">
@@ -115,7 +145,7 @@ export default async function ShellLabPage({ params }: { params: Params }) {
       </section>
       )}
 
-      {!inBrowser && (
+      {!inBrowser && !hosted && (
       <AreaSection id="about" title="What you will do" intro={lab.summary}>
         {lab.steps.length > 0 ? (
           <StepList steps={lab.steps.map((step) => ({ title: step.goal, body: "A task with hints and a Check button." }))} />

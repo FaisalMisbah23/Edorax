@@ -138,7 +138,15 @@ export default async function LabCollectionPage({ params, searchParams }: { para
                         body={lab.summary}
                         href={`/labs/shell/${lab.slug}`}
                         topic={topic}
-                        tag={lab.browser ? <LabTag tone="good">In your browser</LabTag> : <LabTag>Desktop app</LabTag>}
+                        tag={
+                          lab.browser ? (
+                            <LabTag tone="good">In your browser</LabTag>
+                          ) : lab.hosted ? (
+                            <LabTag tone="good">Nothing to install</LabTag>
+                          ) : (
+                            <LabTag>Desktop app</LabTag>
+                          )
+                        }
                         facts={[...(lab.minutes > 0 ? [`${lab.minutes} min`] : []), ...(lab.steps.length > 0 ? [`${lab.steps.length} steps`] : [])]}
                         progress={{ done: stepsDone(lab, progress[lab.slug]), total: lab.steps.length }}
                       />
