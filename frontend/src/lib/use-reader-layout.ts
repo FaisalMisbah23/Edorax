@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore, type SetStateAction } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type SetStateAction } from "react";
 import { useBrowserStorage, useHydrated } from "./use-browser-storage";
 
 const MOBILE_QUERY = "(max-width: 767px)";
@@ -45,11 +45,31 @@ function useIsRoomy() {
   );
 }
 
+/**
+ * Whether the course outline starts closed. On a phone the outline is a sheet that covers the
+ * lesson, so it opens only when tapped and is never restored from the saved preference: a saved
+ * "open" (from the sheet itself, or from a wider window earlier in the same tab) used to open
+ * every chapter behind the sheet.
+ */
+export function outlineCollapsed({
+  isMobile,
+  mobileOpen,
+  savedLeft,
+}: {
+  isMobile: boolean;
+  mobileOpen: boolean;
+  savedLeft: boolean | undefined;
+}) {
+  if (isMobile) return !mobileOpen;
+  return savedLeft ?? false;
+}
+
 /** Sidebar preferences are stored separately for each course. */
 export function useReaderLayout(courseSlug: string) {
   const isMobile = useIsMobile();
   const isRoomy = useIsRoomy();
   const hydrated = useHydrated();
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [raw, setRaw] = useBrowserStorage(sidebarStorageKey(courseSlug), "", "sessionStorage");
   let prefs: { left?: boolean; right?: boolean } = {};
   try {
@@ -62,7 +82,7 @@ export function useReaderLayout(courseSlug: string) {
       };
     }
   } catch { /* Use device defaults. */ }
-  const leftCollapsed = prefs.left ?? (hydrated && isMobile);
+  const leftCollapsed = outlineCollapsed({ isMobile, mobileOpen, savedLeft: prefs.left });
   const rightCollapsed = prefs.right ?? (hydrated && (isMobile || !isRoomy));
   // Read through useBrowserStorage so hydration sees the server value; reading sessionStorage
   // in a useState initializer made reloads render a different tree than the server did.
@@ -71,11 +91,19 @@ export function useReaderLayout(courseSlug: string) {
   useEffect(() => {
     try { sessionStorage.setItem(READY_KEY, "1"); } catch { /* Optional preference. */ }
   }, []);
+  const savedLeft = prefs.left;
   const setLeftCollapsed = useCallback((next: SetStateAction<boolean>) => {
-    setRaw(JSON.stringify({ left: typeof next === "function" ? next(leftCollapsed) : next, right: rightCollapsed }));
-  }, [leftCollapsed, rightCollapsed, setRaw]);
+    const collapsed = typeof next === "function" ? next(leftCollapsed) : next;
+    // The phone sheet's open state lives only in this page, so it is not saved.
+    if (isMobile) {
+      setMobileOpen(!collapsed);
+      return;
+    }
+    setRaw(JSON.stringify({ left: collapsed, right: rightCollapsed }));
+  }, [isMobile, leftCollapsed, rightCollapsed, setRaw]);
   const setRightCollapsed = useCallback((next: SetStateAction<boolean>) => {
-    setRaw(JSON.stringify({ left: leftCollapsed, right: typeof next === "function" ? next(rightCollapsed) : next }));
-  }, [leftCollapsed, rightCollapsed, setRaw]);
+    // Keep the saved outline preference as it was; on a phone leftCollapsed is the sheet, not a preference.
+    setRaw(JSON.stringify({ left: isMobile ? savedLeft : leftCollapsed, right: typeof next === "function" ? next(rightCollapsed) : next }));
+  }, [isMobile, savedLeft, leftCollapsed, rightCollapsed, setRaw]);
   return { isMobile, leftCollapsed, setLeftCollapsed, rightCollapsed, setRightCollapsed, visible: true, skipSkeleton };
 }
