@@ -85,7 +85,7 @@ export const sabrKeepsMovingV2: StateMachineSpec = {
       state: "step",
       tone: "good",
       outcome: "what sabr is",
-      title: "Sabr is steadiness that keeps acting",
+      title: "Sabr can hold tears, rest and help",
       note: "Tears, right words, rest, asking for help, changing plans and steadying yourself again can all sit inside sabr. And whenever hope feels far, Allah's relief and mercy are still there to turn to (Quran 12:87).",
     },
   ],

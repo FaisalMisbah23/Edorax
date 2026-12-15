@@ -58,7 +58,7 @@ export const wordsForTheDayV2: SequenceSpec = {
       tone: "good",
       outcome: "always open",
       title: "Between the moments",
-      note: "The Prophet told us that Allah answers, as in Umm Salamah's hadith (Sahih Muslim 918). What the answer looks like, and when it comes, is Allah's. And between these moments, du'a in her own words, in her own language, is always open to her.",
+      note: "Umm Salamah's hadith promises something better in place of the loss (Sahih Muslim 918), while leaving its form and timing to Allah. And between these moments, du'a in her own words, in her own language, is always open to her.",
     },
   ],
   tryThis: [

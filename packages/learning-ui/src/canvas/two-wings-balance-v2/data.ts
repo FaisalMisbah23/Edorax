@@ -34,7 +34,7 @@ export const twoWingsBalanceV2: StateMachineSpec = {
     {
       state: "both",
       title: "Two wings",
-      note: "The scholar Ibn al-Qayyim said the heart on its way to Allah is like a bird: love is its head, and fear and hope are its two wings. Allah tells us to call on Him with fear and hope (Quran 7:56).",
+      note: "A picture attributed to the scholar Ibn al-Qayyim compares the heart on its way to Allah to a bird: love is its head, and fear and hope are its two wings. Allah tells us to call on Him with fear and hope (Quran 7:56).",
       chips: ["Quran 7:56", "Quran 17:57"],
     },
     {
@@ -77,8 +77,8 @@ export const twoWingsBalanceV2: StateMachineSpec = {
       state: "both",
       edge: 3,
       title: "Thursday, mended: add fear",
-      note: "He feels uneasy about his message. That unease is care about his own choice, not about events. He writes to the cafe owner with the truth and a real date: Sunday at noon.",
-      chips: ["own choices, not events"],
+      note: "He feels uneasy about his message. That unease is the care that fear of Allah can bring to his own choices. He writes to the cafe owner with the truth and a real date: Sunday at noon.",
+      chips: ["care about his own choices"],
     },
     {
       state: "steady",
@@ -95,5 +95,5 @@ export const twoWingsBalanceV2: StateMachineSpec = {
     "Compare steps 6 and 7. Each evening gets the wing it was missing, not more of the wing it had. If you wish, ask which wing you or Ahmad lose more often.",
   ],
   limits:
-    "The two wings are a picture from a scholar, used to make a Quranic balance easy to see; they are not a measurement, and the canvas does not score anyone's hope, fear or faith. Fear here means the awareness that keeps you careful about your own choices; the canvas never reads a hardship as a punishment.",
+    "The two wings are a picture attributed to a scholar, used to make a Quranic balance easy to see; they are not a measurement, and the canvas does not score anyone's hope, fear or faith. Fear of Allah includes awareness of His judgment and His punishment (Quran 17:57) and can make us careful about our choices; we cannot know that a particular hardship is a punishment, and the canvas never reads one that way.",
 };
