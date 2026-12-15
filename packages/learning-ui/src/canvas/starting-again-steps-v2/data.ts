@@ -15,9 +15,9 @@ import type { StateMachineSpec } from "../renderers/state-machine/types";
 export const startingAgainStepsV2: StateMachineSpec = {
   kind: "state-machine",
   title: "Starting again, one step at a time",
-  purpose: "Follow Tariq from a lost client to a fresh start, and see why 'if only' leads nowhere.",
+  purpose: "Follow Tariq from a lost client to a fresh start, and see how repeating 'if only' can keep him stuck.",
   summary:
-    "After a setback, Tariq names what happened honestly: the lost client, and his silence while he knew he was late. He explains and apologises to the client, learns what to change so it is less likely to happen again, turns back to Allah and asks His forgiveness, and starts again the next morning. Saying 'if only' leaves him stuck where he started.",
+    "After a setback, Tariq names what happened honestly: the lost client, and his silence while he knew he was late. He explains and apologises to the client, learns what to change so it is less likely to happen again, turns back to Allah and asks His forgiveness, and starts again the next morning. Repeating 'if only' can leave him stuck where he started.",
   states: [
     { id: "setback", name: "Setback", sub: "nine days late", col: 0, row: 0 },
     { id: "name", name: "Name it", sub: "honestly", col: 1, row: 0 },
@@ -47,7 +47,7 @@ export const startingAgainStepsV2: StateMachineSpec = {
       tone: "bad",
       outcome: "stuck",
       title: "'If only' goes round in a circle",
-      note: "'If only I had said no to the third project. If only I had slept more.' Every turn of 'if only' ends where it began. The Prophet, peace be upon him, taught: do not say 'if only', but say 'Allah decreed, and He did what He willed', for 'if only' opens the door to Satan's work (Sahih Muslim 2664).",
+      note: "'If only I had said no to the third project. If only I had slept more.' Repeated 'if only' thoughts can leave him where he began. The Prophet, peace be upon him, taught: do not say 'if only', but say 'Allah decreed, and He did what He willed', for 'if only' opens the door to Satan's work (Sahih Muslim 2664).",
     },
     {
       state: "name",
