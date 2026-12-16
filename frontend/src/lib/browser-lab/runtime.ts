@@ -19,6 +19,14 @@ const IMAGES = (process.env.NEXT_PUBLIC_BROWSER_LAB_IMAGES ?? ASSETS).replace(/\
 /** Seconds one check may take, as in the desktop app. */
 const CHECK_SECONDS = 12;
 const SETUP_MS = 420_000;
+/**
+ * createKernel() resolves once the kernel runs, before Debian has booted. The first command waits
+ * until the guest answers, and the guest reads its disk images in ranges as it boots, so on a cold
+ * cache or a slow connection this takes 20 seconds or more. It gets its own limit.
+ */
+const BOOT_MS = 240_000;
+/** prepareScript() reads pkill, mount and the rest from the disk image the first time they run. */
+const PREPARE_MS = 120_000;
 const MARK = "__EDORAX_RESULT__";
 
 export type BrowserLabStage = "support" | "download" | "boot" | "setup" | "ready";
@@ -68,6 +76,12 @@ export class BrowserLabRuntime {
     try {
       const result = await this.vm.exec("bash", ["-c", `${script}\n`], { user: "root", cwd: "/root", signal: abort.signal });
       return { code: result.exitCode ?? 1, output: result.stdout + result.stderr };
+    } catch (error) {
+      // Our own time limit: say so, instead of the kernel's "exec() was aborted; the program got SIGKILL".
+      if (abort.signal.aborted) {
+        throw new Error(`The lab machine did not answer within ${Math.round(timeoutMs / 1000)} seconds. Check your connection and try again.`);
+      }
+      throw error;
     } finally {
       clearTimeout(timer);
     }
@@ -99,16 +113,23 @@ export class BrowserLabRuntime {
       this.vm = null;
     });
 
-    onStage("setup");
-    await this.sh(prepareScript(this.lab.machine.name), 30_000);
-    if (this.lab.setup) {
-      const setup = await this.sh(wrapped(this.lab.setup), SETUP_MS);
-      if (setup.code !== 0) {
-        await this.stop();
-        throw new Error(`The lab could not be prepared. ${setup.output.trim().split("\n").slice(-3).join(" ")}`);
+    try {
+      // Still "Start Linux" on screen: wait for the guest to answer before the timed steps begin.
+      await this.sh("true", BOOT_MS);
+      onStage("setup");
+      await this.sh(prepareScript(this.lab.machine.name), PREPARE_MS);
+      if (this.lab.setup) {
+        const setup = await this.sh(wrapped(this.lab.setup), SETUP_MS);
+        if (setup.code !== 0) {
+          throw new Error(`The lab could not be prepared. ${setup.output.trim().split("\n").slice(-3).join(" ")}`);
+        }
       }
+      if (this.lab.boot) await this.sh(wrapped(this.lab.boot), 60_000);
+    } catch (error) {
+      // A half-started machine must go, or "Try again" would find it running and do nothing.
+      await this.stop();
+      throw error;
     }
-    if (this.lab.boot) await this.sh(wrapped(this.lab.boot), 60_000);
     onStage("ready");
   }
 

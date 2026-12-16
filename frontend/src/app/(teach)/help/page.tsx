@@ -19,7 +19,7 @@ export default async function MentorHelpInboxPage({
   const statusFilter =
     rawStatus === "resolved" || rawStatus === "all" ? rawStatus : undefined;
   const kindFilter =
-    rawKind === "questions" || rawKind === "reports" ? rawKind : undefined;
+    rawKind === "questions" || rawKind === "reports" || rawKind === "messages" ? rawKind : undefined;
 
   const query = new URLSearchParams();
   if (courseFilter) query.set("courseId", courseFilter);
@@ -92,6 +92,7 @@ export default async function MentorHelpInboxPage({
             <option value="all">Everything</option>
             <option value="questions">Questions</option>
             <option value="reports">Lesson reports</option>
+            <option value="messages">Your messages</option>
           </AutoSubmitSelect>
           {courses.length > 1 && (
             <AutoSubmitSelect

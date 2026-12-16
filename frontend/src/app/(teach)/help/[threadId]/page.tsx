@@ -51,9 +51,11 @@ export default async function MentorHelpThreadPage({
       )}
 
       <div className="mt-4 rounded-2xl border bg-card px-4 py-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Asked in</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{thread.kind === "MESSAGE" ? "Your conversation in" : "Asked in"}</p>
         <p className="mt-1 text-sm font-medium text-foreground">{thread.course.title}</p>
-        <p className="text-sm text-muted-foreground">{thread.chapter?.title ?? "General course question, no chapter"}</p>
+        <p className="text-sm text-muted-foreground">
+          {thread.kind === "MESSAGE" ? "You started this conversation. The learner can reply here." : thread.chapter?.title ?? "General course question, no chapter"}
+        </p>
         <div className="mt-2 flex flex-wrap gap-2 text-xs">
           {thread.chapterId ? (
             <Link
@@ -69,9 +71,11 @@ export default async function MentorHelpThreadPage({
         </div>
       </div>
 
-      <div className="mt-4">
-        <HelpFeedbackFlags threadId={thread.id} initialFeedback={feedback} />
-      </div>
+      {thread.kind === "MESSAGE" ? null : (
+        <div className="mt-4">
+          <HelpFeedbackFlags threadId={thread.id} initialFeedback={feedback} />
+        </div>
+      )}
 
       <div className="mt-4">
         <HelpThreadDetailPanel
@@ -83,7 +87,7 @@ export default async function MentorHelpThreadPage({
           viewerId={user.id}
           header={{
             menteeName,
-            subtitle: `${thread.chapter?.title ?? "Course question"} · ${thread.course.title}`,
+            subtitle: `${thread.kind === "MESSAGE" ? "Your message" : thread.chapter?.title ?? "Course question"} · ${thread.course.title}`,
           }}
           aside={{
             menteeId: thread.menteeId,

@@ -142,7 +142,11 @@ export function LockedChapterView({
               <div className="h-4 w-11/12 rounded bg-muted" />
               <div className="h-40 rounded-xl bg-muted" />
             </div>
-            <div className="absolute inset-0 flex items-start justify-center overflow-y-auto bg-background/75 p-4 sm:items-center sm:p-6">
+            <div className="absolute inset-0 flex items-start justify-center overflow-y-auto bg-background/75 p-4 sm:p-6">
+              {/* Centre with auto margins, not items-center: a card taller than the window (the course
+                  score card on a laptop) then starts at the top and scrolls, instead of losing its
+                  heading above the scroll area where it cannot be reached. */}
+              <div className="w-full sm:my-auto">
               {overlay ?? (
               <div className="mx-auto w-full max-w-lg rounded-2xl border border-border bg-card p-8 text-center ">
                 <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -160,12 +164,14 @@ export function LockedChapterView({
                   {previous ? (
                     <Link
                       href={`/courses/${courseSlug}/${previous.slug}`}
+                      title={`Continue ${previous.title}`}
                       className={cn(
                         buttonVariants({ size: "sm" }),
-                        "rounded-full px-5",
+                        "max-w-full min-w-0 shrink rounded-full px-5",
                       )}
                     >
-                      Continue {previous.title}
+                      {/* A long title would run out of the card: buttons neither wrap nor shrink. */}
+                      <span className="min-w-0 truncate">Continue {previous.title}</span>
                     </Link>
                   ) : null}
                   <Link
@@ -180,6 +186,7 @@ export function LockedChapterView({
                 </div>
               </div>
               )}
+              </div>
             </div>
           </main>
         </div>

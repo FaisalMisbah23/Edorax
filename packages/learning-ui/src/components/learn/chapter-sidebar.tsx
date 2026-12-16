@@ -206,6 +206,15 @@ export function ChapterSidebar({
     activeLinkRef.current?.scrollIntoView({ block: "nearest", behavior: "auto" });
   }, [activeSlug, collapsed]);
 
+  // On a phone the sheet covers the lesson: close it once a chapter is picked, so the new
+  // chapter opens readable instead of behind the outline.
+  const shownSlug = useRef(activeSlug);
+  useEffect(() => {
+    if (shownSlug.current === activeSlug) return;
+    shownSlug.current = activeSlug;
+    if (mobileSheet && !collapsed) onToggle();
+  }, [activeSlug, mobileSheet, collapsed, onToggle]);
+
   useEffect(() => {
     if (!mobileSheet || collapsed) return;
     const prev = document.body.style.overflow;

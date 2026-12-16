@@ -30,6 +30,10 @@ export const NOTIFICATION_CHANNELS: Record<NotificationType, ChannelConfig> = {
   "course.learner_completed": { category: "course", inApp: true, email: false },
   "course.curriculum_updated": { category: "course", inApp: true, email: true },
   "course.announcement": { category: "course", inApp: true, email: true },
+  // Kudos: from the instructor (also by email), and automatic on milestones (in-app only, since
+  // finishing a course or getting a certificate already sends its own email).
+  "kudos.received": { category: "course", inApp: true, email: true },
+  "kudos.milestone": { category: "course", inApp: true, email: false },
   "organization.course_approved": { category: "course", inApp: true, email: true },
 
   // Routine reminders (grouped per user and rate-limited in reminders.ts)

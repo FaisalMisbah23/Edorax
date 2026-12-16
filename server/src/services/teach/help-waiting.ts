@@ -16,6 +16,16 @@ type ThreadForWaiting = {
   messages: Array<{ authorId: string | null }>;
 };
 
+/**
+ * Open threads that count on the mentor's badges and lists: every question and lesson report, and
+ * an instructor-started conversation only when the learner wrote last (they replied).
+ */
+export function countsAsOpenForMentor(thread: ThreadForWaiting): boolean {
+  if (thread.kind === "QUESTION" || thread.kind === "LESSON_REPORT") return true;
+  if (thread.kind === "MESSAGE") return isWaitingOnMentor(thread);
+  return false;
+}
+
 export function isWaitingOnMentor(thread: ThreadForWaiting): boolean {
   if (thread.kind === "COURSE_RATING") return false;
   return thread.messages[0]?.authorId === thread.menteeId;

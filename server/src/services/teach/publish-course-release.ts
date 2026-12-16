@@ -120,6 +120,18 @@ async function publishModuleVersions(tx: Prisma.TransactionClient, courseId: str
 }
 
 /**
+ * A module the package no longer lists stays in the release while it still holds lessons, because
+ * packages are patches. Once its last lesson is removed or moved, it would show as an empty heading
+ * in the learner's module list, so the release drops it. A module this publish lists is kept.
+ */
+export function dropEmptyUnlistedModules(next: ReleaseContent, listed: ReadonlySet<string>) {
+  for (const [slug, modules] of Object.entries(next.variants)) {
+    next.variants[slug] = modules.filter(module => listed.has(module.id) || module.chapters.length > 0
+      || (module.versions ?? []).some(version => version.chapters.length > 0));
+  }
+}
+
+/**
  * A publish may not put one lesson address in two modules. An older release that already has such a
  * clash is not blocked (the reader shows the lesson in the module the address names); only a clash
  * this publish would add is refused, naming both modules.
@@ -210,6 +222,7 @@ export async function publishCourseRelease(tx: Prisma.TransactionClient, courseI
   const variantSlugs = Object.keys(next.variants);
   const maxOrder = await tx.module.aggregate({ where: { courseId }, _max: { order: true } });
   let storageOrder = maxOrder._max.order ?? 0;
+  const listedModules = new Set<string>();
   const matchedIds = new Set(mapping.flatMap(module => module.chapters.flatMap(chapter => chapter.chapterId ? [chapter.chapterId] : [])));
   const suppliedSlugs = new Set<string>();
 
@@ -219,6 +232,7 @@ export async function publishCourseRelease(tx: Prisma.TransactionClient, courseI
       ?? shared.find(module => module.id === mapping[mi]?.moduleId);
     const restored = !old && incomingModule.key ? await tx.module.findUnique({ where: { courseId_contentKey: { courseId, contentKey: incomingModule.key } } }) : null;
     const moduleId = old?.id ?? restored?.id ?? ulid();
+    listedModules.add(moduleId);
     if (!old && !restored) await tx.module.create({ data: { id: moduleId, courseId, contentKey: incomingModule.key, title: incomingModule.title, order: ++storageOrder } });
     else if (old && incomingModule.key && !old.key) await tx.module.update({ where: { id: moduleId }, data: { contentKey: incomingModule.key } });
     for (const slug of variantSlugs) {
@@ -313,6 +327,7 @@ export async function publishCourseRelease(tx: Prisma.TransactionClient, courseI
       const old = modules.find(module => module.key === incoming.key);
       const restored = !old ? await tx.module.findUnique({ where: { courseId_contentKey: { courseId, contentKey: incoming.key } } }) : null;
       const moduleId = old?.id ?? restored?.id ?? ulid();
+      listedModules.add(moduleId);
       if (!old && !restored) await tx.module.create({ data: { id: moduleId, courseId,
         contentKey: incoming.key, title: incoming.title, order: ++storageOrder } });
       const destination = old ?? { id: moduleId, key: incoming.key, title: incoming.title,
@@ -340,6 +355,7 @@ export async function publishCourseRelease(tx: Prisma.TransactionClient, courseI
       });
     }
   }
+  dropEmptyUnlistedModules(next, listedModules);
   assertDistinctVersionSlugs(next);
   assertNoNewAddressClash(baseline.content, next);
   for (const modules of Object.values(next.variants)) {

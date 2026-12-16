@@ -36,6 +36,7 @@ export const instructorCouponActiveBody = z.object({ active: z.boolean() });
 export const moduleIdParams = params("moduleId");
 export const chapterIdParams = params("chapterId");
 export const enrollmentIdParams = params("enrollmentId");
+export const learnerUserIdParams = params("userId");
 export const responseIdParams = params("responseId");
 export const menteeParams = z.object({ courseSlug: id, enrollmentId: id });
 export const inviteParams = z.object({ courseId: id, inviteId: id });
@@ -127,9 +128,19 @@ export const chapterDraftBody = z.object({ source: z.string().max(2_000_000) });
 export const assignByEmailsBody = z.object({ emails: z.string().min(1).max(20_000) });
 
 export const reportsQuery = z.object({ chapterId: z.string().optional() });
+export const diagnosticsQuery = z.object({ classId: z.string().min(1).max(64).optional() });
 
 export const reviewQueueQuery = z.object({ courseId: z.string().optional(), learnerId: z.string().max(64).optional() });
 
+export const giveKudosBody = z.object({
+  enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(100),
+  note: z.string().trim().max(500).optional(),
+});
+export const sendLearnerMessagesBody = z.object({
+  enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(100),
+  body: z.string().trim().min(1, "Write a message first.").max(4000),
+  attachmentIds: z.array(z.string().min(1).max(64)).max(4).optional(),
+});
 export const nudgeManyBody = z.object({ enrollmentIds: z.array(z.string().min(1).max(64)).min(1).max(300) });
 export const submitReviewBody = z.object({
   verdict: z.enum(["APPROVED", "NEEDS_REVISION"]),
@@ -186,7 +197,7 @@ export const helpInboxQuery = z.object({
   courseId: z.string().optional(),
   status: z.enum(["open", "resolved", "all"]).optional(),
   /** "reports" narrows the inbox to lesson reports; "questions" hides them. */
-  kind: z.enum(["all", "questions", "reports"]).optional(),
+  kind: z.enum(["all", "questions", "reports", "messages"]).optional(),
   learnerId: z.string().max(64).optional(),
 });
 export type HelpInboxQuery = z.infer<typeof helpInboxQuery>;

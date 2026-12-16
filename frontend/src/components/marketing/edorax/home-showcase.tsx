@@ -30,6 +30,7 @@ function ProductWindow({ title, file, label }: { title: string; file: string; la
       </div>
       <video key={file} className={s.video} controls playsInline preload="none" poster={`/video/${file}.webp`} width={1920} height={1080} aria-label={label}>
         <source src={`/video/${file}.mp4`} type="video/mp4" />
+        <track kind="captions" srcLang="en" label="English" src={`/video/${file}.vtt`} />
       </video>
     </div>
   );
@@ -108,6 +109,7 @@ function LoopWindow({ title, file, poster, label }: { title: string; file: strin
       <div className={s.stage}>
         <video ref={video} className={s.video} muted loop playsInline preload="none" poster={`/video/${poster}.webp`} width={1280} height={720} aria-label={label}>
           <source src={`/video/${file}.mp4`} type="video/mp4" />
+          <track kind="captions" srcLang="en" label="English" src={`/video/${file}.vtt`} />
         </video>
         <button type="button" className={s.fullscreen} onClick={openFullScreen}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -206,7 +208,7 @@ const FEATURES: Feature[] = [
       "Runs on your own AI key",
     ],
     cta: { label: "See AI interview practice", href: "/features/ai-interview-practice" },
-    note: "In five courses today",
+    note: "In five tracks today",
     window: "AI interview",
     file: "feature-ai-interview",
     label: "Demo filmed on edorax.com: an AI interview with follow-up questions and written feedback",
@@ -238,7 +240,7 @@ const FEATURES: Feature[] = [
     items: [
       "A first review on every open answer",
       "Replies to learner questions, drafted from the chapter",
-      "Every learner across all your courses",
+      "Every learner across all your cohorts",
       "An email nudge for the quiet ones",
     ],
     cta: { label: "See how it works", href: "/features/for-instructors" },

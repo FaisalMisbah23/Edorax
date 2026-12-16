@@ -59,24 +59,38 @@ import { targetLooksGood } from "./target-looks-good/data";
 import { weakStrongFixes } from "./weak-strong-fixes/data";
 import { whoGotTheSurvey } from "./who-got-the-survey/data";
 import { worryOrNextStep } from "./worry-or-next-step/data";
+import { worryOrNextStepV2 } from "./worry-or-next-step-v2/data";
 import { aHardWeekTwoReadings } from "./a-hard-week-two-readings/data";
 import { actNotIfOnly } from "./act-not-if-only/data";
 import { birdsGoOut } from "./birds-go-out/data";
+import { birdsGoOutV2 } from "./birds-go-out-v2/data";
 import { interviewPowerPlan } from "./interview-power-plan/data";
+import { interviewPowerPlanV2 } from "./interview-power-plan-v2/data";
 import { hijraPlannedSteps } from "./hijra-planned-steps/data";
+import { hijraPlannedStepsV2 } from "./hijra-planned-steps-v2/data";
 import { sabrKeepsMoving } from "./sabr-keeps-moving/data";
+import { sabrKeepsMovingV2 } from "./sabr-keeps-moving-v2/data";
 import { wordsForTheDay } from "./words-for-the-day/data";
+import { wordsForTheDayV2 } from "./words-for-the-day-v2/data";
 import { yusufWaitingWell } from "./yusuf-waiting-well/data";
+import { yusufWaitingWellV2 } from "./yusuf-waiting-well-v2/data";
 import { gratitudeThreeWays } from "./gratitude-three-ways/data";
+import { gratitudeThreeWaysV2 } from "./gratitude-three-ways-v2/data";
 import { twoWingsBalance } from "./two-wings-balance/data";
+import { twoWingsBalanceV2 } from "./two-wings-balance-v2/data";
 import { raniaTwoOffers } from "./rania-two-offers/data";
 import { raniaAsksTheRightPeople } from "./rania-asks-the-right-people/data";
 import { istikharaInOrder } from "./istikhara-in-order/data";
+import { istikharaInOrderV2 } from "./istikhara-in-order-v2/data";
 import { sameWorkTwoIntentions } from "./same-work-two-intentions/data";
+import { sameWorkTwoIntentionsV2 } from "./same-work-two-intentions-v2/data";
 import { littleAndOften } from "./little-and-often/data";
 import { startingAgainSteps } from "./starting-again-steps/data";
+import { startingAgainStepsV2 } from "./starting-again-steps-v2/data";
 import { helpPassesOn } from "./help-passes-on/data";
+import { helpPassesOnV2 } from "./help-passes-on-v2/data";
 import { whoToTell } from "./who-to-tell/data";
+import { whoToTellV2 } from "./who-to-tell-v2/data";
 import { aiMissingContext } from "./ai-missing-context/data";
 import { whoMakesTheCall } from "./who-makes-the-call/data";
 import { answersOrHints } from "./answers-or-hints/data";
@@ -1220,24 +1234,38 @@ export const canvasRegistry: Record<CanvasSlug, CanvasSpec> = {
   "weak-strong-fixes": weakStrongFixes,
   "who-got-the-survey": whoGotTheSurvey,
   "worry-or-next-step": worryOrNextStep,
+  "worry-or-next-step-v2": worryOrNextStepV2,
   "a-hard-week-two-readings": aHardWeekTwoReadings,
   "act-not-if-only": actNotIfOnly,
   "birds-go-out": birdsGoOut,
+  "birds-go-out-v2": birdsGoOutV2,
   "interview-power-plan": interviewPowerPlan,
+  "interview-power-plan-v2": interviewPowerPlanV2,
   "hijra-planned-steps": hijraPlannedSteps,
+  "hijra-planned-steps-v2": hijraPlannedStepsV2,
   "sabr-keeps-moving": sabrKeepsMoving,
+  "sabr-keeps-moving-v2": sabrKeepsMovingV2,
   "words-for-the-day": wordsForTheDay,
+  "words-for-the-day-v2": wordsForTheDayV2,
   "yusuf-waiting-well": yusufWaitingWell,
+  "yusuf-waiting-well-v2": yusufWaitingWellV2,
   "gratitude-three-ways": gratitudeThreeWays,
+  "gratitude-three-ways-v2": gratitudeThreeWaysV2,
   "two-wings-balance": twoWingsBalance,
+  "two-wings-balance-v2": twoWingsBalanceV2,
   "rania-two-offers": raniaTwoOffers,
   "rania-asks-the-right-people": raniaAsksTheRightPeople,
   "istikhara-in-order": istikharaInOrder,
+  "istikhara-in-order-v2": istikharaInOrderV2,
   "same-work-two-intentions": sameWorkTwoIntentions,
+  "same-work-two-intentions-v2": sameWorkTwoIntentionsV2,
   "little-and-often": littleAndOften,
   "starting-again-steps": startingAgainSteps,
+  "starting-again-steps-v2": startingAgainStepsV2,
   "help-passes-on": helpPassesOn,
+  "help-passes-on-v2": helpPassesOnV2,
   "who-to-tell": whoToTell,
+  "who-to-tell-v2": whoToTellV2,
   "ai-missing-context": aiMissingContext,
   "who-makes-the-call": whoMakesTheCall,
   "answers-or-hints": answersOrHints,

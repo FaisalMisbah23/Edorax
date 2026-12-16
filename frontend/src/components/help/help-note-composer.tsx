@@ -41,7 +41,10 @@ export function HelpNoteComposer({
   leading,
   trailing,
   screenshots,
+  minLength = MIN_LENGTH,
 }: {
+  /** Shortest message that can be sent: a new question needs detail, a reply in a conversation does not. */
+  minLength?: number;
   id: string;
   /** Accessible name for the text field (not shown). */
   label: string;
@@ -70,8 +73,8 @@ export function HelpNoteComposer({
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const length = body.trim().length;
-  const canSubmit = length >= MIN_LENGTH && !pending && !screenshots?.busy;
-  const tooShort = length > 0 && length < MIN_LENGTH;
+  const canSubmit = length >= minLength && !pending && !screenshots?.busy;
+  const tooShort = length > 0 && length < minLength;
 
   // Grow with the text (up to a few lines) and shrink back after sending.
   useIsoLayoutEffect(() => {
@@ -177,7 +180,7 @@ export function HelpNoteComposer({
 
       {tooShort && (
         <p className="mt-1.5 px-4 text-xs text-muted-foreground">
-          Add a little more detail to send (at least {MIN_LENGTH} characters).
+          Add a little more detail to send (at least {minLength} characters).
         </p>
       )}
       {error && (

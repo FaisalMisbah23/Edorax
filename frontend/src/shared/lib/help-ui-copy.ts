@@ -2,13 +2,13 @@
 /** User-facing labels for chapter questions (learner ↔ mentor). */
 
 export const helpUiCopy = {
-  learnerNav: "Your questions",
+  learnerNav: "Messages",
   askQuestion: "Ask a question",
   askQuestionShort: "Question",
   questionSent: "Question sent",
   mentorReplied: "Mentor replied",
   dialogTitle: "Ask your question",
-  allQuestionsLink: "All your questions",
+  allQuestionsLink: "All your messages",
 
   pageEyebrow: "Support",
   pageTitle: "Your questions",
@@ -30,7 +30,7 @@ export const helpUiCopy = {
     "Questions from your learners. Reply here—they see it on the lesson.",
   mentorEmpty: "When a learner asks a question from a lesson, it appears here.",
   mentorComposerHint:
-    "Your learner sees this when they reopen the lesson or open Your questions.",
+    "Your learner sees this when they reopen the lesson or open Messages.",
   mentorThreadTitle: "Question thread",
 
   resolvedAskAgain: "Ask a question",
@@ -44,7 +44,7 @@ export const helpUiCopy = {
 
   dashboardTitleUnread: "Mentor replied",
   dashboardTitleOpen: "Question open",
-  dashboardReasonUnread: "A reply is waiting in Your questions.",
+  dashboardReasonUnread: "A reply is waiting in Messages.",
   dashboardReasonOpen: "Your question is still open.",
 
   activitySectionTitle: "Questions",

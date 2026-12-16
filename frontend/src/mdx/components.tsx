@@ -21,6 +21,7 @@ import { Checklist } from "@/components/learn/checklist";
 import { LearningLog } from "@/components/learn/learning-log";
 import { cn } from "@/lib/utils";
 import { slugify } from "@/shared/lib/mdx-headings";
+import { isContextLine, isMeaningLine, quoteDirectionProps } from "@/mdx/arabic-quote";
 import { MdxCodeElement, MdxCodeFigure, MdxCodePre } from "@/mdx/code-block";
 import { HeadingNoteButton } from "@/components/learn/heading-note";
 import { sharedLessonBlocks } from "@buildment/learning-ui/lesson-blocks";
@@ -57,8 +58,8 @@ export const mdxComponents: MDXComponents = {
   StateMachine: MermaidDiagram,
   EntityDiagram: MermaidDiagram,
   EcosystemGallery,
-  p: ({ children, ...props }: React.ComponentProps<"p">) => (
-    <p {...props}>
+  p: ({ children, className, ...props }: React.ComponentProps<"p">) => (
+    <p {...props} className={cn(className, isMeaningLine(children) && "arabic-meaning", isContextLine(children) && "arabic-context")}>
       <ChapterRefChildren>{children}</ChapterRefChildren>
     </p>
   ),
@@ -67,11 +68,16 @@ export const mdxComponents: MDXComponents = {
       <ChapterRefChildren>{children}</ChapterRefChildren>
     </li>
   ),
-  blockquote: ({ children, ...props }: React.ComponentProps<"blockquote">) => (
-    <blockquote {...props}>
-      <ChapterRefChildren>{children}</ChapterRefChildren>
-    </blockquote>
-  ),
+  blockquote: ({ children, className, ...props }: React.ComponentProps<"blockquote">) => {
+    // An ayah or hadith quoted in Arabic reads right to left, at a size that
+    // keeps the harakat readable on a phone (see mdx/arabic-quote.ts).
+    const direction = quoteDirectionProps(children);
+    return (
+      <blockquote {...props} dir={direction.dir} lang={direction.lang} className={cn(className, direction.className)}>
+        <ChapterRefChildren>{children}</ChapterRefChildren>
+      </blockquote>
+    );
+  },
   h2: ({ children, ...props }: React.ComponentProps<"h2">) => {
     const text = typeof children === "string" ? children : undefined;
     const id = text ? slugify(text) : undefined;

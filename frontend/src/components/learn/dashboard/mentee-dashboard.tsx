@@ -16,9 +16,14 @@ import { Progress, ProgressLabel } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { formatStudyAmount } from "@/lib/format-study-duration";
 import { CourseCertificateLink } from "@/components/learn/course-certificate-link";
+import { CourseCardArchiveMenu, RestoreCourseButton } from "@/components/learn/course-archive-control";
 import { WeeklyGoalEditor } from "@/components/learn/dashboard/weekly-goal-editor";
 import { WeeklyQuests } from "@/components/learn/dashboard/weekly-quests";
 import { UnclaimedAchievementsBanner } from "@/components/learn/dashboard/unclaimed-achievements-banner";
+import { LearnerKudosCard } from "@/components/learn/dashboard/learner-kudos-card";
+import { OrgTrainingBanner } from "@/components/learn/org-training-banner";
+import type { LearnerKudosView } from "@/shared/api/kudos";
+import type { LearnerOrgTrainingView } from "@/shared/api/learner-org-training";
 import { LeagueGoalCard } from "@/components/learn/dashboard/league-goal-card";
 import { WeeklyLeagueCelebration } from "@/components/learn/leaderboard/weekly-league-celebration";
 import { CourseStageLine, LearningMomentum } from "@/components/learn/dashboard/gamification";
@@ -429,6 +434,8 @@ function CourseListPreview({ courses }: { courses: DashboardCourse[] }) {
 
 function CourseCard({ course, featured }: { course: DashboardCourse; featured: boolean }) {
   const status = statusDetails(course.state);
+  const isArchived = Boolean(course.archivedAt);
+  const canManageArchive = Boolean(course.canArchive) || isArchived;
   return (
     <article className={cn("overflow-hidden rounded-2xl border bg-card transition-shadow duration-200  focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none", featured && "border-primary/40")}>
       {featured ? <p className="border-b border-border bg-muted px-4 py-3 text-sm font-medium">{course.state === "IN_PROGRESS" ? "Continue where you left off" : "Your next step"}</p> : null}
@@ -436,13 +443,24 @@ function CourseCard({ course, featured }: { course: DashboardCourse; featured: b
       <CourseCover coverUrl={course.coverUrl} title={course.title} aspect="banner" className="rounded-none" />
       <div className="flex min-h-24 items-stretch border-b bg-muted/30">
         <div className="min-w-0 flex-1 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={status.variant}>{status.label}</Badge>
-            {course.pendingReviews > 0 ? (
-              <Badge variant="secondary" className="gap-1">
-                <MessageSquareText className="size-3" aria-hidden />
-                {course.pendingReviews} review
-              </Badge>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={status.variant}>{status.label}</Badge>
+              {isArchived ? <Badge variant="outline">Archived</Badge> : null}
+              {course.pendingReviews > 0 ? (
+                <Badge variant="secondary" className="gap-1">
+                  <MessageSquareText className="size-3" aria-hidden />
+                  {course.pendingReviews} review
+                </Badge>
+              ) : null}
+            </div>
+            {canManageArchive ? (
+              <CourseCardArchiveMenu
+                courseSlug={course.slug}
+                courseTitle={course.title}
+                canArchive={Boolean(course.canArchive)}
+                isArchived={isArchived}
+              />
             ) : null}
           </div>
           <h3 className="mt-2 line-clamp-2 font-semibold">{course.title}</h3>
@@ -462,12 +480,16 @@ function CourseCard({ course, featured }: { course: DashboardCourse; featured: b
           {course.maxScore > 0 ? <span>{Math.round((course.totalScore / course.maxScore) * 100)}% scored accuracy</span> : null}
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href={course.href}
-            className={cn(buttonVariants({ variant: "default" }), "h-auto min-h-11 max-w-full whitespace-normal py-3 text-center transition-colors duration-200 active:bg-primary/80 motion-reduce:transition-none")}
-          >
-            {course.actionLabel}
-          </Link>
+          {isArchived ? (
+            <RestoreCourseButton courseSlug={course.slug} courseTitle={course.title} size="lg" />
+          ) : (
+            <Link
+              href={course.href}
+              className={cn(buttonVariants({ variant: "default" }), "h-auto min-h-11 max-w-full whitespace-normal py-3 text-center transition-colors duration-200 active:bg-primary/80 motion-reduce:transition-none")}
+            >
+              {course.actionLabel}
+            </Link>
+          )}
           {course.state === "COMPLETED" ? <CourseCertificateLink courseSlug={course.slug} /> : null}
           <Link href={course.overviewHref} className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Course overview</Link>
         </div>
@@ -517,9 +539,14 @@ function RecentEvents({ events }: { events: DashboardEvent[] }) {
 export function MenteeDashboard({
   model,
   starterCourses = [],
+  kudos = null,
+  orgTraining = null,
 }: {
   model: MenteeDashboardViewModel;
   starterCourses?: CatalogCourseSummary[];
+  /** Kudos from instructors and milestones; null when there are none or the API is older. */
+  kudos?: LearnerKudosView | null;
+  orgTraining?: LearnerOrgTrainingView | null;
 }) {
   const stage = getLearnerOnboardingStage(model);
   const visibility = dashboardVisibility(stage);
@@ -535,22 +562,27 @@ export function MenteeDashboard({
       <DashboardHeader model={model} stage={stage} showGoalEditor={showGoalEditor} />
 
       {stage === "choose_course" ? (
-        <div className="mt-8">
+        <div className="mt-8 space-y-6">
+          <OrgTrainingBanner orgTraining={orgTraining} />
           <StarterOnboarding name={model.learner.name} courses={starterCourses} />
         </div>
       ) : stage === "first_lesson" ? (
         <div className="mt-6 space-y-6">
+          <OrgTrainingBanner orgTraining={orgTraining} />
           {model.primaryCourse ? <ContinueLearning course={model.primaryCourse} firstLesson /> : null}
+          <LearnerKudosCard kudos={kudos} />
           {model.courses.length > 1 ? <CourseListPreview courses={model.courses} /> : null}
         </div>
       ) : (
         <div className="mt-6 space-y-6">
           {model.activity.runningSession ? <ResumeBanner session={model.activity.runningSession} /> : null}
+          <OrgTrainingBanner orgTraining={orgTraining} />
           {/* Primary learning always sits first above the fold; habit & competition follow underneath. */}
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
             {model.primaryCourse ? <ContinueLearning course={model.primaryCourse} /> : null}
             {visibility.showWeeklySnapshot ? <WeeklySnapshot model={model} /> : null}
           </div>
+          <LearnerKudosCard kudos={kudos} />
           {visibility.showQuickGoalNudge && !hasGoal && model.overview.chaptersCompleted > 0 ? (
             <QuickGoalNudge />
           ) : null}

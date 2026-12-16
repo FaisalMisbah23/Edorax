@@ -121,7 +121,7 @@ export function CourseScoreReportView({
                 {chapters.map((chapter) => {
                   const low = chapter.average !== null && chapter.average < thresholds.attentionBelow;
                   return (
-                    <tr key={chapter.chapterId} className={cn("align-middle", low && "bg-amber-500/5")}>
+                    <tr key={chapter.chapterId} id={`chapter-${chapter.chapterId}`} className={cn("scroll-mt-24 align-middle target:bg-brand-yellow/20", low && "bg-amber-500/5")}>
                       <td className="px-4 py-3">
                         <p className="font-medium text-foreground">
                           <span className="mr-2 font-mono text-xs tabular-nums text-muted-foreground">{chapter.label}</span>

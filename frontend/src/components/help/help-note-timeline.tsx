@@ -1,11 +1,13 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import { HelpScreenshot } from "./help-screenshot";
 import {
   AlertCircle,
   Check,
   CheckCheck,
   Clock,
+  PartyPopper,
   Reply as ReplyIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -295,6 +297,18 @@ export function HelpNoteTimeline({
                         </p>
                       )}
 
+                      {message.kudos && (
+                        <p
+                          className={cn(
+                            "mb-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                            isMine ? "bg-brand-yellow text-[#0a0f2c]" : "bg-brand-yellow/30 text-foreground",
+                          )}
+                        >
+                          <PartyPopper className="size-3" aria-hidden />
+                          {message.automated ? "Kudos for a milestone" : "Kudos"}
+                        </p>
+                      )}
+
                       {message.replyTo && (
                         <blockquote
                           className={cn(
@@ -324,22 +338,7 @@ export function HelpNoteTimeline({
                           )}
                         >
                           {message.attachments.map((attachment, attachmentIndex) => (
-                            <a
-                              key={attachment.id}
-                              href={attachment.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              aria-label={`Open screenshot ${attachmentIndex + 1} full size`}
-                              className="block overflow-hidden rounded-lg outline-none ring-1 ring-black/10 focus-visible:ring-2 focus-visible:ring-brand-yellow"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element -- a private, session-gated image */}
-                              <img
-                                src={attachment.url}
-                                alt={`Screenshot ${attachmentIndex + 1} from ${message.authorName}`}
-                                loading="lazy"
-                                className="max-h-64 w-full bg-background object-cover"
-                              />
-                            </a>
+                            <HelpScreenshot key={attachment.id} url={attachment.url} label={`Screenshot ${attachmentIndex + 1} from ${message.authorName}`} />
                           ))}
                         </div>
                       )}

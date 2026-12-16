@@ -30,6 +30,7 @@ import {
   sendReviewDigestPreview,
   updateReviewDigestSettings,
 } from "../services/review-digest/service.js";
+import { loadLearnerOrgTraining } from "../services/learner/org-training.js";
 import type { LeaderboardHubQuery } from "../validations/learner.js";
 
 function displayName(user: { name: string | null; email: string }) {
@@ -219,4 +220,9 @@ export async function reviewDigestPut(req: Request, res: Response) {
 // POST /api/v1/learner/review-digest/send-now
 export async function reviewDigestSendNow(req: Request, res: Response) {
   ok(res, await sendReviewDigestPreview(req.user!.id));
+}
+
+// GET /api/v1/learner/org-training
+export async function orgTraining(req: Request, res: Response) {
+  ok(res, await loadLearnerOrgTraining(req.user!.id));
 }

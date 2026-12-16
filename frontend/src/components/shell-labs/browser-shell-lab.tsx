@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
 import { BrowserLabRuntime, BrowserLabUnsupportedError, type BrowserLabStage } from "@/lib/browser-lab/runtime";
 import type { BrowserLab, BrowserLabStep, BrowserLabStepResult } from "@/lib/browser-lab/types";
+import { hostedLabRuntime } from "@/lib/hosted-lab/runtime";
 import { firePartyPopper } from "@/lib/party-popper";
 import { isSoundEnabled, playFeedback, setSoundEnabled } from "@/lib/sound-feedback";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,40 @@ const STAGES: { id: BrowserLabStage; label: string }[] = [
   { id: "boot", label: "Start Linux" },
   { id: "setup", label: "Prepare the lab" },
 ];
+/** A hosted lab starts on Community Cloud's lab machines: the stages name what happens there. */
+const HOSTED_STAGES: { id: BrowserLabStage; label: string }[] = [
+  { id: "support", label: "Reach the lab machines" },
+  { id: "download", label: "Prepare the lab's image" },
+  { id: "boot", label: "Start the machines" },
+  { id: "setup", label: "Prepare the lab" },
+];
 const LIVE_CHECK_MS = 4000;
+/** A hosted lab's live check is a call to the server each time, so it runs less often. */
+const HOSTED_LIVE_CHECK_MS = 6000;
+/** Restart would replace a hosted lab's machines; a reload connects to the same ones again. */
+const HOSTED_SHELL_ENDED = "\r\n[The connection to the lab machines closed. Reload the page to connect again: your machines keep their work.]\r\n";
+/** Shown when a hosted session stops running: its time ran out, it was idle, or another lab started. */
+const HOSTED_ENDED = "Your lab machines are no longer running. Press Try again to start them again.";
+/**
+ * The live check counts as activity on the lab machines, so it pauses after this long without a key
+ * press or click on the page. Their idle limit can then stop machines nobody uses.
+ */
+const HOSTED_IDLE_MS = 10 * 60_000;
+
+/** What the page needs from a runtime: the browser's own (BrowserLabRuntime) or a hosted one. */
+interface LabPty {
+  output: ReadableStream<Uint8Array | string>;
+  write(data: string): Promise<unknown>;
+  resize(cols: number, rows: number): unknown;
+  close(): Promise<unknown>;
+}
+interface LabRuntime {
+  readonly running: boolean;
+  start(onStage: (stage: BrowserLabStage) => void): Promise<void>;
+  openTerminal(cols: number, rows: number): Promise<LabPty>;
+  check(steps: BrowserLabStep[], options?: { mistakes?: boolean }): Promise<BrowserLabStepResult[]>;
+  stop(): Promise<void>;
+}
 const noSubscription = () => () => {};
 const focusRing = "outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-brand-yellow";
 
@@ -62,7 +96,7 @@ function Body({ text }: { text: string }) {
   );
 }
 
-function LabTerminal({ runtime, onError }: { runtime: BrowserLabRuntime; onError: (message: string) => void }) {
+function LabTerminal({ runtime, onError, hosted }: { runtime: LabRuntime; onError: (message: string) => void; hosted: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const onErrorRef = useRef(onError);
   useEffect(() => {
@@ -109,13 +143,13 @@ function LabTerminal({ runtime, onError }: { runtime: BrowserLabRuntime; onError
         if (done) break;
         terminal.write(value);
       }
-      if (active) terminal.write("\r\n[The shell ended. Use Restart to open a new one.]\r\n");
+      if (active) terminal.write(hosted ? HOSTED_SHELL_ENDED : "\r\n[The shell ended. Use Restart to open a new one.]\r\n");
     })().catch((error: unknown) => active && onErrorRef.current(error instanceof Error ? error.message : String(error)));
     return () => {
       active = false;
       cleanup();
     };
-  }, [runtime]);
+  }, [runtime, hosted]);
 
   return <div ref={host} className="size-full" aria-label="Lab terminal" />;
 }
@@ -163,8 +197,9 @@ function Quiz({ step, done, onAnswer }: { step: BrowserLabStep; done: boolean; o
   );
 }
 
-export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initialDone: string[] }) {
-  const [runtime] = useState(() => new BrowserLabRuntime(lab));
+export function BrowserShellLab({ lab, initialDone, hosted = false }: { lab: BrowserLab; initialDone: string[]; hosted?: boolean }) {
+  const [runtime] = useState<LabRuntime>(() => (hosted ? hostedLabRuntime(lab.slug) : new BrowserLabRuntime(lab)));
+  const stages = hosted ? HOSTED_STAGES : STAGES;
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [done, setDone] = useState<string[]>(initialDone);
@@ -183,6 +218,10 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
   const workspace = useRef<HTMLElement>(null);
   const stepsPane = useRef<HTMLDivElement>(null);
   const doneRef = useRef(done);
+  /** False once the page has left: a Restart in progress must not start machines nobody sees. */
+  const mounted = useRef(true);
+  /** When the learner last pressed a key or clicked on the page (hosted labs only). */
+  const lastInput = useRef(0);
 
   useEffect(() => {
     doneRef.current = done;
@@ -247,13 +286,43 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
     setAsked({});
     setPhase("boot");
     await runtime.stop();
+    if (!mounted.current) return;
     await start();
   }, [runtime, start]);
 
-  useEffect(() => () => void runtime.stop(), [runtime]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void runtime.stop();
+    };
+  }, [runtime]);
+
+  /** A hosted session that stopped running: say so, and offer a new start instead of a dead terminal. */
+  const ended = useCallback(() => {
+    setError(HOSTED_ENDED);
+    setPhase("error");
+  }, []);
+
+  useEffect(() => {
+    if (!hosted) return;
+    const seen = () => {
+      lastInput.current = Date.now();
+    };
+    seen();
+    window.addEventListener("keydown", seen, true);
+    window.addEventListener("pointerdown", seen, true);
+    return () => {
+      window.removeEventListener("keydown", seen, true);
+      window.removeEventListener("pointerdown", seen, true);
+    };
+  }, [hosted]);
 
   const check = async () => {
-    if (!runtime.running) return;
+    if (!runtime.running) {
+      if (hosted && ready) ended();
+      return;
+    }
     setChecking(true);
     playFeedback("submit");
     try {
@@ -263,7 +332,8 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
       if (outcome.passed) complete(step.id);
       else playFeedback("error");
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : String(problem));
+      if (hosted && !runtime.running) ended();
+      else setError(problem instanceof Error ? problem.message : String(problem));
     } finally {
       setChecking(false);
     }
@@ -275,21 +345,23 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
     let stopped = false;
     const tick = async () => {
       if (stopped || document.hidden || !runtime.running) return;
+      if (hosted && Date.now() - lastInput.current > HOSTED_IDLE_MS) return;
       const [outcome] = await runtime.check([step], { mistakes: false }).catch(() => []);
+      if (!stopped && hosted && !runtime.running) ended();
       if (stopped || !outcome) return;
       // Keep what the last "Check my work" said about a mistake until the step passes.
       setResults((current) => ({ ...current, [step.id]: { ...outcome, mistake: current[step.id]?.mistake } }));
       if (outcome.passed) complete(step.id);
     };
-    const timer = setInterval(() => void tick(), LIVE_CHECK_MS);
+    const timer = setInterval(() => void tick(), hosted ? HOSTED_LIVE_CHECK_MS : LIVE_CHECK_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
     };
-  }, [ready, step, stepDone, runtime, complete]);
+  }, [ready, step, stepDone, runtime, complete, hosted, ended]);
 
   const shownHints = hints[step.id] ?? 0;
-  const stageIndex = STAGES.findIndex((item) => item.id === phase);
+  const stageIndex = stages.findIndex((item) => item.id === phase);
   const section = "border-t border-border pt-4";
   const status = ready ? "Running" : busy ? "Starting" : phase === "error" || phase === "unsupported" ? "Not running" : "Not started";
 
@@ -577,11 +649,11 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
             </span>
             <SquareTerminal className="ml-2 size-4 text-white/60" aria-hidden />
             <span className="font-mono text-sm text-white/80">root@{lab.machine.name}</span>
-            <span className="ml-auto text-xs text-white/50">Linux, in this tab</span>
+            <span className="ml-auto text-xs text-white/50">{hosted ? "Linux, on the lab machines" : "Linux, in this tab"}</span>
           </div>
           <div className="min-h-0 flex-1 p-2">
             {ready ? (
-              <LabTerminal key={session} runtime={runtime} onError={setError} />
+              <LabTerminal key={session} runtime={runtime} onError={setError} hosted={hosted} />
             ) : (
               <div className="flex size-full flex-col items-center justify-center gap-5 p-6 text-center text-white">
                 {phase === "unsupported" ? (
@@ -594,7 +666,7 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
                   </>
                 ) : busy ? (
                   <ol className="w-full max-w-xs space-y-3 text-left" role="status" aria-label="Starting the lab">
-                    {STAGES.map((item, index) => (
+                    {stages.map((item, index) => (
                       <li key={item.id} className={cn("flex items-center gap-3 text-base", index > stageIndex && "text-white/40")}>
                         {index < stageIndex ? (
                           <Check className="size-5 shrink-0 text-emerald-400" aria-hidden />
@@ -611,8 +683,12 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
                   <>
                     <SquareTerminal className="size-10 text-white/70" aria-hidden />
                     <div className="space-y-1.5">
-                      <p className="text-xl font-bold">A real Linux machine, in this tab</p>
-                      <p className="max-w-sm text-base text-white/70">Nothing is installed on your computer. It starts in a few seconds.</p>
+                      <p className="text-xl font-bold">{hosted ? "Real Linux machines, ready for you" : "A real Linux machine, in this tab"}</p>
+                      <p className="max-w-sm text-base text-white/70">
+                        {hosted
+                          ? "They run on Edorax's lab machines, so nothing is installed on your computer."
+                          : "Nothing is installed on your computer. It starts in a few seconds."}
+                      </p>
                     </div>
                     <Button
                       size="lg"
@@ -631,7 +707,13 @@ export function BrowserShellLab({ lab, initialDone }: { lab: BrowserLab; initial
             )}
           </div>
           <p className="border-t border-white/10 px-3 py-1.5 text-xs text-white/50">
-            {ready && error ? <span className="text-[#ff8a80]">{error}</span> : "A reload gives you a new machine. Passed steps stay saved."}
+            {ready && error ? (
+              <span className="text-[#ff8a80]">{error}</span>
+            ) : hosted ? (
+              "Restart gives you new machines. Passed steps stay saved."
+            ) : (
+              "A reload gives you a new machine. Passed steps stay saved."
+            )}
           </p>
         </div>
       </div>

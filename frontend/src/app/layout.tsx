@@ -67,6 +67,14 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${dmSans.variable} ${unbounded.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
+      <head>
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title={`${SITE_NAME} Catalog & Updates`}
+          href={`${SITE_URL}/feed.xml`}
+        />
+      </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <script
           dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}

@@ -3,6 +3,7 @@ import type { CatalogCourseSummary } from "@/shared/api/catalog";
 import { getHomeCatalogResult } from "@/lib/home-catalog";
 import { HOME_SKILLS, skillsForCourse, sortHomeCourses } from "@/lib/home-course-skills";
 import { withoutGuidedTracks } from "@/lib/guided-labs";
+import { AUTHORITATIVE_REFERENCES, HOME_FAQS } from "@/lib/geo";
 import type { CourseCategory } from "@/shared/domain/enums";
 import { Dot } from "@/components/brand/dot";
 import { TopCourses, type CourseCard, type CourseTone } from "./home-courses";
@@ -142,7 +143,7 @@ export async function CatalogSections() {
         <div className={s.numbersRow}>
           <div>
             <span className={s.bigNum}>{number(catalog.length)}</span>
-            <span className={s.numLabel}>courses, tech and people skills</span>
+            <span className={s.numLabel}>tracks, tech and people skills</span>
           </div>
           <div>
             <span className={s.bigNum}>{number(hours)}</span>
@@ -187,7 +188,7 @@ export function ShellLabs() {
             {SHELL_LABS.map(([name, count]) => (
               <li key={name}>
                 <span className={s.labNum}>{count}</span>
-                <span className={s.labName}>{name} labs</span>
+                <span className={s.labName}>{name} challenges</span>
               </li>
             ))}
           </ul>
@@ -211,6 +212,7 @@ export function ShellLabs() {
             aria-label="The Edorax desktop app running a shell lab: real Linux commands, and checks that tick themselves"
           >
             <source src="/video/edorax-desktop-labs.mp4" type="video/mp4" />
+            <track kind="captions" srcLang="en" label="English" src="/video/edorax-desktop-labs.vtt" />
           </video>
         </div>
       </div>
@@ -263,41 +265,72 @@ export function Pricing() {
           <div className={s.plan}>
             <span className={s.planName}>Free</span>
             <span className={s.planPrice}>0 USD</span>
-            <span className={s.planBody}>HTML, CSS and the Dev Weekends levels, plus every lab on this page.</span>
+            <span className={s.planBody}>HTML, CSS and the Dev Weekends levels, plus every sandbox preview on this page.</span>
             <Link href="/catalog" className={s.btnGhost}>
-              See the free courses
+              Browse free tracks
             </Link>
           </div>
           <div className={`${s.plan} ${s.planMain}`}>
             <span className={s.planTag}>Most learners start here</span>
-            <span className={s.planName}>One course</span>
+            <span className={s.planName}>One program</span>
             <span className={s.planPrice}>10 USD</span>
-            <span className={s.planBody}>Every chapter, the labs, the audio, the quizzes and the certificate for that course.</span>
+            <span className={s.planBody}>Every chapter, interactive workspace, audio lesson, quiz and certificate for that track.</span>
             <a href="#courses" className={s.btnYellow}>
-              Pick a course
+              Pick a track
             </a>
           </div>
           <div className={s.plan}>
             <span className={s.planName}>Shell labs</span>
             <span className={s.planPrice}>Free</span>
-            <span className={s.planBody}>{SHELL_LAB_COUNT} labs on real Linux machines in the desktop app. Sign in and your progress follows you.</span>
+            <span className={s.planBody}>{SHELL_LAB_COUNT} hands-on Linux environments in the desktop app. Sign in and your progress follows you.</span>
             <a href="#labs" className={s.btnGhost}>
               Get the app
             </a>
           </div>
         </div>
+        <p style={{ marginTop: "20px", fontSize: "14px", color: "#46507A" }}>
+          Live pricing synced from our catalog —{" "}
+          <Link href="/catalog" style={{ color: "#2434E0", fontWeight: 700 }}>
+            view current pricing
+          </Link>
+          .
+        </p>
       </div>
     </section>
   );
 }
 
-const FAQ = [
-  ["Do I need to install anything?", "No. Courses, quizzes, the visual labs and the audio all run in your browser. Only the shell labs use the free desktop app, because they need a real Linux machine."],
-  ["What does a course cost?", "Most courses are 10 USD each, and some are free. There is no subscription: you pay for one course at a time."],
-  ["Can I learn on my phone?", "Yes. Courses, quizzes and audio work on a phone, and the audio files are small enough for a slow connection."],
-  ["Do I get a certificate?", "Yes. Finish every chapter and pass the checks, and you get a certificate with a link anyone can verify. Add it to LinkedIn or download the PDF."],
-  ["What if I get stuck?", "The shell labs have hints, the visual labs show a solution, and Dot offers a nudge, then a hint, then an example. You choose how much help you get."],
-] as const;
+/** Peer-reviewed retrieval-practice papers and primary documentation cited for Edorax's pedagogy and labs. */
+export function ResearchReferences() {
+  return (
+    <section id="references" className={`${s.section} ${s.white}`}>
+      <div className={s.wrap}>
+        <SectionHead
+          eyebrow="Research & documentation"
+          title="Built on retrieval practice and primary docs."
+          line="Every chapter opens with a question because active recall outperforms passive re-reading, and every hands-on lab maps back to official upstream tools."
+        />
+        <div className={s.refsGrid}>
+          {AUTHORITATIVE_REFERENCES.map((ref) => (
+            <a
+              key={ref.id}
+              href={ref.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={s.refCard}
+            >
+              <span className={s.refCategory}>{ref.category}</span>
+              <span className={s.refTitle}>{ref.title}</span>
+              <span className={s.refSource}>{ref.source}</span>
+              <p className={s.refSummary}>{ref.summary}</p>
+              <span className={s.refUrl}>Read source &rarr;</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 // Native details elements: open and close with no JavaScript, so the page stays light.
 export function Faq() {
@@ -306,7 +339,7 @@ export function Faq() {
       <div className={`${s.wrap} ${s.faqWrap}`}>
         <h2 className={s.h2}>Questions before you start</h2>
         <div className={s.faq}>
-          {FAQ.map(([q, a], i) => (
+          {HOME_FAQS.map(([q, a], i) => (
             <details key={q} className={s.faqItem} open={i === 0}>
               <summary className={s.faqQ}>{q}</summary>
               <p className={s.faqA}>{a}</p>
@@ -323,14 +356,14 @@ export function FinalCall() {
     <section className={s.final}>
       <div className={s.finalWrap}>
         <div>
-          <h2 className={s.finalTitle}>Start with one lab. See where it takes you.</h2>
+          <h2 className={s.finalTitle}>Start with one lesson. See where it takes you.</h2>
           <p className={s.finalLine}>No account needed to try. Make one when you want to keep your progress.</p>
           <div className={s.ctaRow}>
             <Link href="/signup" className={s.btnYellow}>
               Start free
             </Link>
             <Link href="/catalog" className={s.btnLightGhost}>
-              Browse courses
+              Browse catalog
             </Link>
           </div>
         </div>

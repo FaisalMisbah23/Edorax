@@ -1,28 +1,35 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
+  ArrowLeft,
+  Award,
   BarChart3,
-  Bot,
-  Headphones,
   BookOpenText,
+  Bot,
   Building2,
-  ChevronDown,
   ChevronsUpDown,
   CircleHelp,
+  Eye,
+  Flag,
+  Gauge,
+  GraduationCap,
+  Headphones,
   LayoutDashboard,
   LibraryBig,
   Megaphone,
   Menu,
   MessageSquareText,
+  Search,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Flag,
-  GraduationCap,
+  Stethoscope,
   Users,
   Wallet,
   type LucideIcon,
@@ -30,11 +37,6 @@ import {
 import { WorkspaceAccountMenu } from "@/components/workspace/workspace-account-menu";
 import { Logo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,16 +48,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { CourseSwitcherDialog, courseCoverSrc } from "@/components/teach/course-switcher-dialog";
 import { helpUiCopy } from "@/shared/lib/help-ui-copy";
 import type { InstructorAccessView } from "@/shared/lib/instructor-access";
-
-const LAST_COURSE_KEY = "buildment:mentor:last-course";
-const LAST_COURSE_EVENT = "buildment:last-course-change";
 
 export type MentorSidebarCourse = {
   id: string;
   slug: string;
   title: string;
+  coverUrl?: string | null;
   status: string;
   organizationOwned?: boolean;
   chapterCount: number;
@@ -71,10 +72,45 @@ type NavItem = {
   icon: LucideIcon;
   active: boolean;
   count?: number;
-  disabled?: boolean;
   /** Never fetch ahead: the target changes state when opened. */
   noPrefetch?: boolean;
 };
+
+/** Course sub-pages that exist on every course and can be kept when switching courses. */
+const SAFE_COURSE_SUBPAGES = new Set([
+  "edit",
+  "preview",
+  "reports",
+  "diagnostics",
+  "activity",
+  "scores",
+  "integrity",
+  "mentees",
+  "announce",
+  "settings",
+]);
+
+function statusLabel(status: string): string {
+  const upper = status.toUpperCase();
+  if (upper === "PUBLISHED") return "Published";
+  if (upper === "ARCHIVED") return "Archived";
+  return "Draft";
+}
+
+function targetCourseHref(pathname: string, fromSlug: string | null, toSlug: string): string {
+  if (!fromSlug) return `/courses/${toSlug}/edit`;
+  const prefix = `/courses/${fromSlug}/`;
+  if (!pathname.startsWith(prefix)) return `/courses/${toSlug}/edit`;
+  const rest = pathname.slice(prefix.length).split("/").filter(Boolean);
+  const section = rest[0];
+  if (section && rest.length === 1 && SAFE_COURSE_SUBPAGES.has(section)) {
+    return `/courses/${toSlug}/${section}`;
+  }
+  if (section === "mentees") {
+    return `/courses/${toSlug}/mentees`;
+  }
+  return `/courses/${toSlug}/edit`;
+}
 
 export function MentorWorkspaceSidebar({
   courses,
@@ -89,33 +125,44 @@ export function MentorWorkspaceSidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+
   const routeCourseSlug = courseSlugFromPath(pathname, courses);
-  const rememberedSlug = useSyncExternalStore(
-    subscribeToLastCourse,
-    readLastCourse,
-    () => null
+  const activeCourse = useMemo(
+    () => (routeCourseSlug ? courses.find((course) => course.slug === routeCourseSlug) ?? null : null),
+    [courses, routeCourseSlug]
   );
+  const inCourseMode = Boolean(activeCourse);
+  const courseBase = activeCourse ? `/courses/${activeCourse.slug}` : null;
 
   useEffect(() => {
-    if (routeCourseSlug) {
-      writeLastCourse(routeCourseSlug);
-    }
-  }, [routeCourseSlug]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSwitcherOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
-  // No course is forced on the instructor: with nothing picked, the workspace is on "All courses".
-  const selectedSlug =
-    routeCourseSlug ??
-    (rememberedSlug && courses.some((course) => course.slug === rememberedSlug) ? rememberedSlug : null);
-
-  const selectedCourse = useMemo(
-    () => courses.find((course) => course.slug === selectedSlug) ?? null,
-    [courses, selectedSlug]
+  const handleSelectCourse = useCallback(
+    (course: MentorSidebarCourse) => {
+      router.push(targetCourseHref(pathname, routeCourseSlug, course.slug));
+    },
+    [pathname, routeCourseSlug, router]
   );
-  const courseBase = selectedCourse ? `/courses/${selectedCourse.slug}` : null;
 
-  // Pricing, discounts and earnings of an organization's course belong to its organization. An instructor who only teaches
-  // organization courses has no wallet or campaigns of their own, so those entries are not shown.
+  const handleViewAllCourses = useCallback(() => {
+    router.push("/courses");
+  }, [router]);
+
   const ownsCourses = courses.length === 0 || courses.some((course) => !course.organizationOwned);
+
+  const total = (pick: (course: MentorSidebarCourse) => number | undefined) =>
+    courses.reduce((sum, course) => sum + (pick(course) ?? 0), 0);
+
+  // ── Mode 1: Workspace navigation (when outside a course) ────────────────────
   const workspaceItems: NavItem[] = [
     {
       label: "Dashboard",
@@ -130,80 +177,42 @@ export function MentorWorkspaceSidebar({
       active: pathname === "/courses",
       count: courses.length,
     },
-    ...(ownsCourses ? [
     {
-      label: "Wallet & Payouts",
-      href: "/wallet",
-      icon: Wallet,
-      active: pathname.startsWith("/wallet"),
-    }
-    ] : []),
+      label: "Courses overview",
+      href: "/courses-overview",
+      icon: Gauge,
+      active: pathname.startsWith("/courses-overview"),
+    },
     {
       label: "Audiobooks",
       href: "/workspace/audiobooks",
       icon: Headphones,
       active: pathname.startsWith("/workspace/audiobooks"),
     },
-    ...(ownsCourses ? [
-    {
-      label: "Campaigns",
-      href: "/campaigns",
-      icon: Sparkles,
-      active: pathname.startsWith("/campaigns"),
-    }
-    ] : []),
+    ...(ownsCourses
+      ? [
+          {
+            label: "Wallet & Payouts",
+            href: "/wallet",
+            icon: Wallet,
+            active: pathname.startsWith("/wallet"),
+          },
+          {
+            label: "Campaigns",
+            href: "/campaigns",
+            icon: Sparkles,
+            active: pathname.startsWith("/campaigns"),
+          },
+        ]
+      : []),
   ];
-  const courseItems: NavItem[] = [
-    {
-      label: "Curriculum",
-      href: courseBase ? `${courseBase}/edit` : "/courses",
-      icon: BookOpenText,
-      active:
-        Boolean(routeCourseSlug) &&
-        (pathname.endsWith("/edit") || pathname.includes("/chapters/")),
-      count: selectedCourse?.chapterCount,
-      disabled: !selectedCourse,
-    },
-    {
-      label: "Settings",
-      href: courseBase ? `${courseBase}/settings` : "/courses",
-      icon: Settings2,
-      active: Boolean(routeCourseSlug) && pathname.endsWith("/settings"),
-      disabled: !selectedCourse,
-    },
-    {
-      label: "Announce",
-      href: courseBase ? `${courseBase}/announce` : "/courses",
-      icon: Megaphone,
-      active: Boolean(routeCourseSlug) && pathname.endsWith("/announce"),
-      disabled: !selectedCourse,
-    },
-  ];
-  const insightItems: NavItem[] = [
-    {
-      label: "Reports",
-      href: courseBase ? `${courseBase}/reports` : "/courses",
-      icon: BarChart3,
-      active: Boolean(routeCourseSlug) && pathname.includes("/reports"),
-      disabled: !selectedCourse,
-    },
-    {
-      label: "Daily activity",
-      href: courseBase ? `${courseBase}/activity` : "/courses",
-      icon: Activity,
-      active: Boolean(routeCourseSlug) && pathname.includes("/activity"),
-      disabled: !selectedCourse,
-    },
-  ];
-  // Cross-course lists open on all courses; each page has its own course filter.
-  const total = (pick: (course: MentorSidebarCourse) => number | undefined) =>
-    courses.reduce((sum, course) => sum + (pick(course) ?? 0), 0);
-  const workflowItems: NavItem[] = [
+
+  const teachingItems: NavItem[] = [
     {
       label: "Learners",
       href: "/learners",
       icon: Users,
-      active: pathname.startsWith("/learners") || (Boolean(routeCourseSlug) && pathname.includes("/mentees")),
+      active: pathname.startsWith("/learners"),
       count: total((course) => course.learnerCount),
     },
     {
@@ -211,14 +220,6 @@ export function MentorWorkspaceSidebar({
       href: "/classes",
       icon: GraduationCap,
       active: pathname.startsWith("/classes"),
-    },
-    {
-      label: "Organisations",
-      // Switches to the learner side, where the organisation pages live.
-      href: "/open-organizations",
-      noPrefetch: true,
-      icon: Building2,
-      active: pathname.startsWith("/organizations"),
     },
     {
       label: "Answers to check",
@@ -247,34 +248,142 @@ export function MentorWorkspaceSidebar({
       icon: Bot,
       active: pathname.startsWith("/ai-grading"),
     },
+    {
+      label: "Organisations",
+      href: "/open-organizations",
+      noPrefetch: true,
+      icon: Building2,
+      active: pathname.startsWith("/organizations"),
+    },
   ];
 
-  /** Back to all courses: forget the remembered course and leave any course-only page. */
-  const chooseAllCourses = () => {
-    clearLastCourse();
-    if (routeCourseSlug) router.push("/courses");
-    else if (pathname.startsWith("/review")) router.push("/review");
-    else if (pathname.startsWith("/help")) router.push("/help");
-    else if (pathname.startsWith("/learners")) router.push("/learners");
-  };
+  // ── Mode 2: Course navigation (when inside /courses/[slug]/*) ───────────────
+  const courseContentItems: NavItem[] = courseBase
+    ? [
+        {
+          label: "Curriculum",
+          href: `${courseBase}/edit`,
+          icon: BookOpenText,
+          active: pathname.endsWith("/edit") || pathname.includes("/chapters/"),
+          count: activeCourse?.chapterCount,
+        },
+        {
+          label: "Preview draft",
+          href: `${courseBase}/preview`,
+          icon: Eye,
+          active: pathname.endsWith("/preview"),
+        },
+      ]
+    : [];
 
-  const chooseCourse = (course: MentorSidebarCourse) => {
-    writeLastCourse(course.slug);
+  const courseInsightItems: NavItem[] = courseBase
+    ? [
+        {
+          label: "Reports",
+          href: `${courseBase}/reports`,
+          icon: BarChart3,
+          active: pathname.includes("/reports"),
+        },
+        {
+          label: "Diagnostics",
+          href: `${courseBase}/diagnostics`,
+          icon: Stethoscope,
+          active: pathname.includes("/diagnostics"),
+        },
+        {
+          label: "Daily activity",
+          href: `${courseBase}/activity`,
+          icon: Activity,
+          active: pathname.includes("/activity"),
+        },
+        {
+          label: "Scores",
+          href: `${courseBase}/scores`,
+          icon: Award,
+          active: pathname.includes("/scores"),
+        },
+        {
+          label: "Integrity",
+          href: `${courseBase}/integrity`,
+          icon: ShieldAlert,
+          active: pathname.includes("/integrity"),
+        },
+      ]
+    : [];
 
-    if (routeCourseSlug) {
-      router.push(pathname.replace(`/courses/${routeCourseSlug}`, `/courses/${course.slug}`));
-    } else if (pathname.startsWith("/review")) {
-      router.push(`/review?courseId=${course.id}`);
-    } else if (pathname.startsWith("/help")) {
-      router.push(`/help?courseId=${course.id}`);
-    }
-  };
+  const courseManageItems: NavItem[] =
+    courseBase && activeCourse
+      ? [
+          {
+            label: "Learners",
+            href: `${courseBase}/mentees`,
+            icon: Users,
+            active: pathname.includes("/mentees"),
+            count: activeCourse.learnerCount,
+          },
+          {
+            label: "Answers to check",
+            href: `/review?courseId=${encodeURIComponent(activeCourse.id)}`,
+            icon: MessageSquareText,
+            active: false,
+            count: activeCourse.pendingReviews,
+          },
+          {
+            label: helpUiCopy.mentorNav,
+            href: `/help?courseId=${encodeURIComponent(activeCourse.id)}`,
+            icon: CircleHelp,
+            active: false,
+            count: activeCourse.openHelpRequests,
+          },
+          {
+            label: "Announce",
+            href: `${courseBase}/announce`,
+            icon: Megaphone,
+            active: pathname.endsWith("/announce"),
+          },
+          {
+            label: "Settings",
+            href: `${courseBase}/settings`,
+            icon: Settings2,
+            active: pathname.endsWith("/settings"),
+          },
+        ]
+      : [];
 
   return (
     <>
-      <div className="sticky top-0 z-40 flex h-16 items-center justify-between border-b bg-background/95 px-4 backdrop-blur lg:hidden">
+      {/* Mobile top bar */}
+      <div className="sticky top-0 z-40 flex h-16 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur lg:hidden">
         <Logo size="sm" />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSwitcherOpen(true)}
+            className="inline-flex h-9 max-w-[11rem] items-center gap-2 rounded-lg border border-border bg-card px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            aria-label="Switch course"
+          >
+            {activeCourse ? (
+              <>
+                <span className="relative size-5 shrink-0 overflow-hidden rounded border border-border bg-muted">
+                  <Image
+                    unoptimized
+                    src={courseCoverSrc(activeCourse)}
+                    alt=""
+                    fill
+                    sizes="20px"
+                    className="object-cover"
+                  />
+                </span>
+                <span className="truncate">{activeCourse.title}</span>
+                <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+              </>
+            ) : (
+              <>
+                <Search className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate text-muted-foreground">Courses</span>
+              </>
+            )}
+          </button>
           <NotificationBell />
           <WorkspaceAccountMenu current="teach" user={user} instructorAccess={instructorAccess} signOutAction={signOutAction} compact />
           <DropdownMenu>
@@ -282,7 +391,7 @@ export function MentorWorkspaceSidebar({
               render={
                 <button
                   type="button"
-                  className="grid size-11 place-items-center rounded-lg border bg-card outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  className="grid size-10 place-items-center rounded-lg border bg-card outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Open mentor workspace navigation"
                 />
               }
@@ -290,25 +399,28 @@ export function MentorWorkspaceSidebar({
               <Menu className="size-5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-[calc(100dvh-5rem)] w-[min(21rem,calc(100vw-2rem))] overflow-y-auto p-1.5">
-              {/* On a phone the daily work comes first: learners, answers and questions across all courses. */}
-              <MobileItems label="All courses" items={workflowItems} router={router} />
-              <DropdownMenuSeparator />
-              <MobileItems label="Workspace" items={workspaceItems} router={router} />
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Course tools</DropdownMenuLabel>
-                {selectedCourse ? (
-                  <DropdownMenuItem className="min-h-11 py-2 text-[15px]" onClick={() => router.push("/courses")}>
-                    <span className="min-w-0 flex-1 truncate font-medium">{selectedCourse.title}</span>
-                    <span className="text-xs font-medium text-primary">Change</span>
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuItem className="min-h-11 py-2 text-[15px]" onClick={() => router.push("/courses")}>
-                    {courses.length ? "Pick a course to see its tools" : "Create your first course"}
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuGroup>
-              {selectedCourse ? <MobileItems items={[...courseItems, ...insightItems]} router={router} /> : null}
+              {inCourseMode ? (
+                <>
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem className="min-h-11 py-2 text-[15px]" onClick={() => router.push("/workspace")}>
+                      <ArrowLeft />
+                      <span>Back to workspace</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <MobileItems label="Content" items={courseContentItems} router={router} />
+                  <DropdownMenuSeparator />
+                  <MobileItems label="Insights" items={courseInsightItems} router={router} />
+                  <DropdownMenuSeparator />
+                  <MobileItems label="Manage" items={courseManageItems} router={router} />
+                </>
+              ) : (
+                <>
+                  <MobileItems label="Teaching" items={teachingItems} router={router} />
+                  <DropdownMenuSeparator />
+                  <MobileItems label="Workspace" items={workspaceItems} router={router} />
+                </>
+              )}
               {user.role === "ADMIN" ? (
                 <>
                   <DropdownMenuSeparator />
@@ -325,6 +437,7 @@ export function MentorWorkspaceSidebar({
         </div>
       </div>
 
+      {/* Desktop two-mode sidebar */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r bg-card lg:flex lg:flex-col">
         <div className="flex h-16 shrink-0 items-center justify-between gap-3 border-b px-4">
           <Link href="/workspace" className="inline-flex outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -333,70 +446,120 @@ export function MentorWorkspaceSidebar({
           <NotificationBell />
         </div>
 
+        {/* Mode-aware top context block */}
         <div className="shrink-0 border-b p-3">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-lg border bg-background px-2.5 py-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
-                  aria-label="Select course context"
-                  disabled={courses.length === 0}
-                />
-              }
+          {inCourseMode && activeCourse ? (
+            <div className="space-y-2.5">
+              <Link
+                href="/workspace"
+                className="inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <ArrowLeft className="size-3.5" aria-hidden />
+                Back to workspace
+              </Link>
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen(true)}
+                className="group block w-full overflow-hidden rounded-xl border border-border bg-background text-left outline-none transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Switch course"
+              >
+                <div className="relative aspect-[16/8] w-full overflow-hidden border-b border-border bg-muted">
+                  <Image
+                    unoptimized
+                    src={courseCoverSrc(activeCourse)}
+                    alt=""
+                    fill
+                    sizes="216px"
+                    className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  />
+                  <span className="absolute left-2 top-2 rounded border border-foreground/15 bg-background/95 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                    {statusLabel(activeCourse.status)}
+                  </span>
+                  <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded border border-foreground/15 bg-background/95 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                    Switch
+                    <ChevronsUpDown className="size-3 text-muted-foreground" aria-hidden />
+                  </span>
+                </div>
+                <div className="px-2.5 py-2">
+                  <span className="block truncate text-sm font-semibold text-foreground">
+                    {activeCourse.title}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                    {activeCourse.learnerCount} {activeCourse.learnerCount === 1 ? "learner" : "learners"} · {activeCourse.chapterCount} ch
+                  </span>
+                </div>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSwitcherOpen(true)}
+              className="flex w-full items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-2 text-left text-sm text-muted-foreground outline-none transition-colors hover:border-foreground/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Jump to a course"
             >
-              <span className="min-w-0 flex-1">
-                <span className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  Active course
-                </span>
-                <span className="mt-0.5 block truncate text-sm font-semibold">
-                  {selectedCourse?.title ?? "All courses"}
-                </span>
-              </span>
-              <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-60">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Switch course</DropdownMenuLabel>
-                <DropdownMenuItem className={cn(!selectedCourse && "bg-accent")} onClick={chooseAllCourses}>
-                  <span className="min-w-0 flex-1 truncate font-medium">All courses</span>
-                </DropdownMenuItem>
-                {courses.map((course) => (
-                  <DropdownMenuItem
-                    key={course.id}
-                    className={cn(course.id === selectedCourse?.id && "bg-accent")}
-                    onClick={() => chooseCourse(course)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{course.title}</span>
-                    <span className="text-[10px] capitalize text-muted-foreground">
-                      {course.status.toLowerCase()}
+              {courses.length > 0 ? (
+                <span className="flex shrink-0 -space-x-1.5" aria-hidden>
+                  {courses.slice(0, 3).map((course) => (
+                    <span
+                      key={course.id}
+                      className="relative size-5 overflow-hidden rounded border border-background bg-muted ring-1 ring-border"
+                    >
+                      <Image
+                        unoptimized
+                        src={courseCoverSrc(course)}
+                        alt=""
+                        fill
+                        sizes="20px"
+                        className="object-cover"
+                      />
                     </span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  ))}
+                </span>
+              ) : (
+                <Search className="size-3.5 shrink-0" aria-hidden />
+              )}
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                Jump to course...
+              </span>
+              <kbd className="rounded border border-border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                ⌘K
+              </kbd>
+            </button>
+          )}
         </div>
 
-        <nav aria-label="Mentor workspace" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
-          <SidebarGroup label="Workspace" items={workspaceItems} />
-          <SidebarGroup label="Course" items={courseItems} />
-          <Collapsible defaultOpen>
-            <CollapsibleTrigger className="group flex w-full items-center justify-between px-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Insights
-              <ChevronDown className="size-3.5 transition-transform group-data-panel-open:rotate-180" />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-1.5">
-              <SidebarItems items={insightItems} />
-            </CollapsibleContent>
-          </Collapsible>
-          <SidebarGroup label="Workflow" items={workflowItems} />
+        {/* Mode-aware navigation */}
+        <nav
+          aria-label={inCourseMode ? "Course navigation" : "Instructor workspace"}
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto p-3"
+        >
+          {inCourseMode ? (
+            <>
+              <SidebarGroup label="Content" items={courseContentItems} />
+              <SidebarGroup label="Insights" items={courseInsightItems} />
+              <SidebarGroup label="Manage" items={courseManageItems} />
+            </>
+          ) : (
+            <>
+              <SidebarGroup label="Workspace" items={workspaceItems} />
+              <SidebarGroup label="Teaching" items={teachingItems} />
+            </>
+          )}
         </nav>
 
         <div className="shrink-0 border-t p-2">
           <WorkspaceAccountMenu current="teach" user={user} instructorAccess={instructorAccess} signOutAction={signOutAction} />
         </div>
       </aside>
+
+      <CourseSwitcherDialog
+        open={switcherOpen}
+        onClose={() => setSwitcherOpen(false)}
+        courses={courses}
+        activeCourseSlug={routeCourseSlug}
+        onSelectCourse={handleSelectCourse}
+        onViewAllCourses={handleViewAllCourses}
+      />
     </>
   );
 }
@@ -416,21 +579,26 @@ function SidebarGroup({ label, items }: { label: string; items: NavItem[] }) {
 
 function SidebarItems({ items }: { items: NavItem[] }) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       {items.map((item) => {
         const Icon = item.icon;
         const classes = cn(
           "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
           item.active
-            ? "bg-foreground text-background shadow-sm"
-            : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          item.disabled && "cursor-not-allowed opacity-45 hover:bg-transparent hover:text-muted-foreground"
+            ? "bg-foreground text-background"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground"
         );
-        const content = (
-          <>
-            <Icon className="size-4" />
+        return (
+          <Link
+            key={item.label}
+            href={item.href}
+            prefetch={item.noPrefetch ? false : undefined}
+            aria-current={item.active ? "page" : undefined}
+            className={classes}
+          >
+            <Icon className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.count !== undefined ? (
+            {item.count !== undefined && item.count > 0 ? (
               <span
                 className={cn(
                   "min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] tabular-nums",
@@ -440,16 +608,6 @@ function SidebarItems({ items }: { items: NavItem[] }) {
                 {item.count > 99 ? "99+" : item.count}
               </span>
             ) : null}
-          </>
-        );
-
-        return item.disabled ? (
-          <span key={item.label} className={classes} aria-disabled="true" title="Pick a course first">
-            {content}
-          </span>
-        ) : (
-          <Link key={item.label} href={item.href} prefetch={item.noPrefetch ? false : undefined} aria-current={item.active ? "page" : undefined} className={classes}>
-            {content}
           </Link>
         );
       })}
@@ -474,13 +632,12 @@ function MobileItems({
         return (
           <DropdownMenuItem
             key={item.label}
-            disabled={item.disabled}
             className={cn("min-h-11 py-2 text-[15px]", item.active && "bg-accent font-medium")}
             onClick={() => router.push(item.href)}
           >
             <Icon />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.count !== undefined ? (
+            {item.count !== undefined && item.count > 0 ? (
               <Badge variant="secondary" className="h-5 min-w-5 justify-center px-1.5 text-[10px]">
                 {item.count > 99 ? "99+" : item.count}
               </Badge>
@@ -496,28 +653,4 @@ function courseSlugFromPath(pathname: string, courses: MentorSidebarCourse[]): s
   const match = pathname.match(/^\/courses\/([^/]+)(?:\/|$)/);
   const slug = match?.[1];
   return slug && courses.some((course) => course.slug === slug) ? slug : null;
-}
-
-function subscribeToLastCourse(onStoreChange: () => void): () => void {
-  window.addEventListener("storage", onStoreChange);
-  window.addEventListener(LAST_COURSE_EVENT, onStoreChange);
-  return () => {
-    window.removeEventListener("storage", onStoreChange);
-    window.removeEventListener(LAST_COURSE_EVENT, onStoreChange);
-  };
-}
-
-function readLastCourse(): string | null {
-  return window.localStorage.getItem(LAST_COURSE_KEY);
-}
-
-function clearLastCourse(): void {
-  window.localStorage.removeItem(LAST_COURSE_KEY);
-  window.dispatchEvent(new Event(LAST_COURSE_EVENT));
-}
-
-function writeLastCourse(slug: string): void {
-  if (window.localStorage.getItem(LAST_COURSE_KEY) === slug) return;
-  window.localStorage.setItem(LAST_COURSE_KEY, slug);
-  window.dispatchEvent(new Event(LAST_COURSE_EVENT));
 }

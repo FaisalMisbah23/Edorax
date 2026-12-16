@@ -1,4 +1,5 @@
 import type { CoursePricingType } from "../domain/enums.js";
+import type { OrganizationType } from "./organizations.js";
 
 // Wire contract for classes: a teacher's named group of learners who join with a
 // code and follow the same courses. Teacher routes live under /api/v1/teach/classes,
@@ -133,6 +134,7 @@ export type MyClass = {
   id: string;
   name: string;
   teacherName: string | null;
+  organization?: { id: string; name: string; type: OrganizationType } | null;
   startsAt: string | null;
   endsAt: string | null;
   joinedAt: string;

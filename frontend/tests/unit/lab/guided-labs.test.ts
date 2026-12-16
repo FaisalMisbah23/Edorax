@@ -31,8 +31,8 @@ function course(slug: string, over: Partial<CatalogCourseSummary> = {}): Catalog
 const price = (cents: number, currency: string) => `${currency} ${cents / 100}`;
 
 describe("guided labs", () => {
-  it("lists the three Dev Weekends levels in order", () => {
-    expect(GUIDED_TRACKS.map((t) => t.slug)).toEqual(["dw-level-1", "site-and-outreach", "dw-level-3"]);
+  it("lists the four Dev Weekends levels in order", () => {
+    expect(GUIDED_TRACKS.map((t) => t.slug)).toEqual(["dw-level-0", "dw-level-1", "site-and-outreach", "dw-level-3"]);
   });
 
   it("opens a track that is in the catalog, with its title, length, price and link", () => {
@@ -54,17 +54,17 @@ describe("guided labs", () => {
 
   it("still lists every track when the catalog is unavailable", () => {
     const views = guidedTrackViews(null, price);
-    expect(views).toHaveLength(3);
+    expect(views).toHaveLength(4);
     expect(views.every((v) => !v.open && v.href === null)).toBe(true);
   });
 
   it("calls a free course free", () => {
-    const one = guidedTrackViews([course("dw-level-1", { pricingType: "FREE", priceCents: 0 })], price)[0];
+    const one = guidedTrackViews([course("dw-level-1", { pricingType: "FREE", priceCents: 0 })], price).find((v) => v.track.slug === "dw-level-1")!;
     expect(one.price).toBe("Free");
   });
 
-  it("leaves the three tracks out of course lists and keeps every other course", () => {
-    const list = [course("dw-level-1"), course("aws-in-practice"), course("site-and-outreach"), course("dw-level-3"), course("communication")];
+  it("leaves the guided tracks out of course lists and keeps every other course", () => {
+    const list = [course("dw-level-0"), course("dw-level-1"), course("aws-in-practice"), course("site-and-outreach"), course("dw-level-3"), course("communication")];
     expect(withoutGuidedTracks(list).map((c) => c.slug)).toEqual(["aws-in-practice", "communication"]);
   });
 

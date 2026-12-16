@@ -1,4 +1,6 @@
 import type { Prisma, CapstoneCheck } from "../../generated/prisma/index.js";
+import { queueMilestoneKudos } from "../kudos/service.js";
+import { kudosForCapstonePassed } from "../kudos/milestones.js";
 import { capstoneCheckAvailable, env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
 import {
@@ -261,8 +263,12 @@ export async function runCapstoneCheck(checkId: string, deps: CapstoneDeps = {})
   const config = CapstoneCheckConfigSchema.parse(check.block.config);
   const source = deps.source ?? githubRepoSource({ token: env.GITHUB_TOKEN });
   const fetchPage = deps.fetchPage ?? ((url: string) => fetchPublicPage(url));
-  const finish = (data: Prisma.CapstoneCheckUpdateInput) =>
-    prisma.capstoneCheck.update({ where: { id: checkId }, data: { finishedAt: new Date(), ...data } });
+  const finish = async (data: Prisma.CapstoneCheckUpdateInput) => {
+    const row = await prisma.capstoneCheck.update({ where: { id: checkId }, data: { finishedAt: new Date(), ...data } });
+    // A passing capstone earns automatic kudos (once per learner and capstone).
+    if (data.completed === true) queueMilestoneKudos(() => kudosForCapstonePassed(checkId));
+    return row;
+  };
 
   let automated: AutomatedCheckResult[] = [];
   try {

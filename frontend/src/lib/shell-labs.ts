@@ -18,6 +18,8 @@ export interface PublicShellLab {
   steps: PublicShellLabStep[];
   /** True when the lab can run in the browser. Older API versions do not send it. */
   browser?: boolean;
+  /** True when the lab runs on the lab machines (Community Cloud) instead. Older API versions do not send it. */
+  hosted?: boolean;
 }
 
 const TOPIC_LABEL: Record<string, string> = {
@@ -50,5 +52,6 @@ export function shellLabMeta(lab: PublicShellLab): string {
   if (lab.minutes > 0) parts.push(`${lab.minutes} min`);
   if (lab.steps.length > 0) parts.push(`${lab.steps.length} ${lab.steps.length === 1 ? "step" : "steps"}`);
   if (lab.browser) parts.push("In your browser");
+  else if (lab.hosted) parts.push("Nothing to install");
   return parts.join(" · ");
 }
