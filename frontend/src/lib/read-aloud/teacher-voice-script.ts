@@ -3,6 +3,7 @@ import type {
   PracticeQuizCheckItemResult,
   PracticeQuizQuestion,
 } from "@/shared/api/chapters";
+import type { NativeActivityKind } from "./types";
 
 const OPTION_LETTERS = ["Option A", "Option B", "Option C", "Option D", "Option E", "Option F"];
 
@@ -105,11 +106,177 @@ export function buildCheckpointPauseSpeech(topic?: string, isChapterEnd = false)
   return "We reached a reading checkpoint. Ready for a quick quiz, explanation, or voice teach-back?";
 }
 
-/** Spoken cue when Read-Aloud pauses automatically for an on-page interactive card. */
-export function buildActivityPauseSpeech(label: string): string {
+/** Formats spoken quiz choices ("Option A: ...") appended after reading a quiz prompt. */
+export function formatQuizChoicesSpeech(choices: ReadonlyArray<string>): string {
+  const parts = choices
+    .map((choice, idx) => {
+      const clean = cleanSpeechText(choice);
+      if (!clean) return "";
+      const label = OPTION_LETTERS[idx] ?? `Option ${idx + 1}`;
+      const suffix = /[.!?]$/.test(clean) ? "" : ".";
+      return `${label}: ${clean}${suffix}`;
+    })
+    .filter(Boolean);
+  return parts.join(" ");
+}
+
+function pickVariant(variants: ReadonlyArray<string>, variantIndex = 0): string {
+  const safeIndex = Number.isFinite(variantIndex) ? Math.abs(Math.trunc(variantIndex)) : 0;
+  return variants[safeIndex % variants.length] ?? variants[0] ?? "";
+}
+
+/** Spoken intro cue immediately before reading an inline chapter activity or quiz aloud. */
+export function buildActivityIntroSpeech(
+  label: string,
+  kind: NativeActivityKind,
+  variantIndex = 0
+): string {
+  if (kind === "diagram" || kind === "code") return "";
+  if (kind === "quiz") {
+    return pickVariant(
+      [
+        "Here is a quick quiz.",
+        "Let's check that with a quick quiz.",
+        "Time for a quick quiz.",
+      ],
+      variantIndex
+    );
+  }
+  if (kind === "predict") {
+    return pickVariant(
+      [
+        "Here is a quick prediction.",
+        "Pause and predict what happens next.",
+        "Let's make a quick prediction.",
+      ],
+      variantIndex
+    );
+  }
+  if (kind === "open-question") {
+    return pickVariant(
+      [
+        "Here is a quick reflection question.",
+        "Here is an open question to think through.",
+        "Take a moment with this question.",
+      ],
+      variantIndex
+    );
+  }
+  const cleanLabel = cleanSpeechText(label);
+  if (/code exercise/i.test(cleanLabel)) {
+    return pickVariant(
+      [
+        "Here is a quick coding exercise.",
+        "Let's practice with this code exercise.",
+        "Time for a hands-on code check.",
+      ],
+      variantIndex
+    );
+  }
+  if (/ai interview/i.test(cleanLabel)) {
+    return pickVariant(
+      [
+        "Here is a quick AI interview check.",
+        "Let's try this interview prompt.",
+      ],
+      variantIndex
+    );
+  }
+  if (/capstone/i.test(cleanLabel)) {
+    return pickVariant(
+      [
+        "Here is a capstone check.",
+        "Let's test this with a capstone exercise.",
+      ],
+      variantIndex
+    );
+  }
+  if (/lab/i.test(cleanLabel)) {
+    return pickVariant(
+      [
+        "Here is a hands-on lab.",
+        "Let's try this hands-on lab check.",
+      ],
+      variantIndex
+    );
+  }
+  return pickVariant(
+    [
+      "Here is a quick interactive exercise.",
+      "Let's try this interactive check.",
+      "Time for a quick hands-on check.",
+    ],
+    variantIndex
+  );
+}
+
+/** Spoken cue when Read-Aloud pauses for a diagram, code block, or interactive card. */
+export function buildActivityPauseSpeech(
+  label: string,
+  kind?: NativeActivityKind,
+  title?: string,
+  variantIndex = 0
+): string {
   const cleanLabel = cleanSpeechText(label) || "activity";
-  const article = /^[aeiou]|^ai\b/i.test(cleanLabel) ? "an" : "a";
-  return `There is ${article} ${cleanLabel} check on the page. Try answering it right there, or click Hint for a clue.`;
+  const cleanTitle = title ? cleanSpeechText(title) : "";
+  if (kind === "diagram") {
+    if (cleanTitle) {
+      if (/\bdiagram\b/i.test(cleanTitle)) {
+        return pickVariant(
+          [
+            `Here is the ${cleanTitle}. Take a look at the visual, click Explain for a guided walkthrough, or click Continue.`,
+            `Let's pause on the ${cleanTitle}. Inspect it above, or tap Explain to break it down.`,
+            `Take a moment with the ${cleanTitle}. Review the visual above, or click Explain to walk through it.`,
+          ],
+          variantIndex
+        );
+      }
+      return pickVariant(
+        [
+          `Here is a diagram of ${cleanTitle}. Take a look at the visual, click Explain for a guided walkthrough, or click Continue.`,
+          `Here is the ${cleanTitle} diagram. Inspect the visual above, or tap Explain for a walkthrough.`,
+          `Take a moment to look at ${cleanTitle}. Click Explain to walk through the diagram, or click Continue.`,
+        ],
+        variantIndex
+      );
+    }
+    return pickVariant(
+      [
+        "Here is a diagram. Take a look at the visual, click Explain for a walkthrough, or click Continue.",
+        "Here is a visual walkthrough. Inspect it above, or tap Explain to break it down.",
+        `Pause here to look over this ${cleanLabel.toLowerCase()}. Click Explain for a walkthrough, or click Continue.`,
+      ],
+      variantIndex
+    );
+  }
+  if (kind === "code") {
+    if (cleanTitle) {
+      return pickVariant(
+        [
+          `Here is a code example for ${cleanTitle}. Review it above, click Explain for a walkthrough, or click Continue.`,
+          `Here is the ${cleanTitle} snippet. Look it over, or tap Explain for a line-by-line walkthrough.`,
+          `Take a moment to inspect ${cleanTitle}. Click Explain to walk through the code, or click Continue.`,
+        ],
+        variantIndex
+      );
+    }
+    return pickVariant(
+      [
+        "Here is a code example. Review it above, click Explain for a walkthrough, or click Continue.",
+        "Here is a quick code snippet to inspect. Tap Explain for a walkthrough, or click Continue.",
+        `Pause here to review the ${cleanLabel.toLowerCase()}. Click Explain for a walkthrough, or click Continue.`,
+      ],
+      variantIndex
+    );
+  }
+  return pickVariant(
+    [
+      `Try the ${cleanLabel} check on the page, or click Hint for a clue.`,
+      `Give this ${cleanLabel.toLowerCase()} check a try above, or tap Hint if you want a nudge.`,
+      `Take a moment to try the ${cleanLabel.toLowerCase()} check above, then click Continue when you're ready.`,
+    ],
+    variantIndex
+  );
 }
 
 /** Spoken verdict and key takeaway after evaluating a 1-shot Voice Teach-Back explanation. */

@@ -45,8 +45,43 @@ export function buildCheckpointExplainPrompt(heading: string, excerpt: string): 
   );
 }
 
+/** Formats a Tutor prompt to explain the active chapter diagram, flow, or visual canvas. */
+export function buildDiagramExplainPrompt(label: string, title?: string, summary?: string): string {
+  const cleanTitle = title?.trim() || "";
+  const cleanSummary = summary?.trim() || "";
+  if (cleanTitle && cleanSummary && cleanSummary !== cleanTitle) {
+    return buildQuotedQuestion(
+      `Walk me through this ${label.toLowerCase()} ("${cleanTitle}") step by step based on its details: `,
+      cleanSummary
+    );
+  }
+  if (cleanTitle) {
+    return `Walk me through the "${cleanTitle}" ${label.toLowerCase()} in plain words: what each part does and what happens if one part fails.`;
+  }
+  return `Explain what this ${label.toLowerCase()} shows step by step and what key idea to take away from it.`;
+}
+
+/** Formats a Tutor prompt to explain the active code snippet, diff, terminal command, or API request. */
+export function buildCodeExplainPrompt(label: string, title?: string, snippet?: string): string {
+  const cleanTitle = title?.trim() || "";
+  const cleanSnippet = snippet?.trim() || "";
+  if (cleanSnippet) {
+    const prefix = cleanTitle
+      ? `Walk me through this ${label.toLowerCase()} ("${cleanTitle}") line by line and explain why it works: `
+      : `Walk me through this ${label.toLowerCase()} line by line and explain why it works: `;
+    return buildQuotedQuestion(prefix, cleanSnippet);
+  }
+  if (cleanTitle) {
+    return `Walk me through the "${cleanTitle}" ${label.toLowerCase()} line by line and explain what it demonstrates.`;
+  }
+  return `Explain this ${label.toLowerCase()} example clearly and highlight what to pay attention to.`;
+}
+
 /** Formats the chapter-end summary prompt covering key takeaways across the full chapter. */
-export function buildChapterEndSummaryPrompt(): string {
+export function buildChapterEndSummaryPrompt(hasChapterRecap = false): string {
+  if (hasChapterRecap) {
+    return "This chapter already has a recap list. Highlight the 2-3 trickiest pitfalls, how the ideas connect in practice, and what to try next.";
+  }
   return "We just finished this chapter. Summarize the 3-5 most important takeaways and what to remember going forward.";
 }
 

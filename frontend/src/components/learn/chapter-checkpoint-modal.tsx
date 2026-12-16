@@ -73,7 +73,7 @@ function dispatchCheckpointAction(
     case "summarize":
       void target.sendAsk(
         checkpoint.kind === "chapter-end"
-          ? buildChapterEndSummaryPrompt()
+          ? buildChapterEndSummaryPrompt(checkpoint.hasChapterRecap)
           : buildCheckpointSummaryPrompt(checkpoint.heading, checkpoint.excerpt),
         { previous: null }
       );
@@ -237,7 +237,7 @@ function ChapterCheckpointDialog({ checkpoint }: { checkpoint: GuidedCheckpointI
       ? buildCheckpointExplainPrompt(checkpoint.heading, checkpoint.excerpt)
       : activeView === "summarize"
         ? checkpoint.kind === "chapter-end"
-          ? buildChapterEndSummaryPrompt()
+          ? buildChapterEndSummaryPrompt(checkpoint.hasChapterRecap)
           : buildCheckpointSummaryPrompt(checkpoint.heading, checkpoint.excerpt)
         : null;
   const qaBelongsToCheckpoint =
@@ -834,7 +834,7 @@ function ChapterEndDialog({
   }, [hasCheckIn]);
 
   const activeView: ModalView = viewOverride ?? checkpoint.resolvedAction;
-  const expectedPrompt = buildChapterEndSummaryPrompt();
+  const expectedPrompt = buildChapterEndSummaryPrompt(checkpoint.hasChapterRecap);
   const qaBelongsToCheckpoint =
     hadLocalTurn || (activeView === "summarize" && ask.asked === expectedPrompt);
   const quizBelongsToCheckpoint =

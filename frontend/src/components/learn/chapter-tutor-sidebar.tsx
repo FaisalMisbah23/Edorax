@@ -25,6 +25,8 @@ import {
   buildActivityHintPrompt,
   buildChapterEndSummaryPrompt,
   buildCheckpointSummaryPrompt,
+  buildCodeExplainPrompt,
+  buildDiagramExplainPrompt,
   buildQuotedQuestion,
 } from "@/lib/read-aloud/prompts";
 import { cn } from "@/lib/utils";
@@ -168,7 +170,9 @@ export function ChapterTutorSidebar({ docked }: { docked: boolean }) {
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
               <Lightbulb className="size-3.5 text-primary" aria-hidden />
-              Paused for {pausedActivity.label}
+              {pausedActivity.kind === "diagram" || pausedActivity.kind === "code"
+                ? `Paused on ${pausedActivity.label}`
+                : `Paused for ${pausedActivity.label}`}
             </span>
             <button
               type="button"
@@ -183,19 +187,44 @@ export function ChapterTutorSidebar({ docked }: { docked: boolean }) {
             <p className="line-clamp-2 text-xs text-muted-foreground">{pausedActivity.promptText}</p>
           ) : null}
           <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() =>
-                askWithAutoPause(
-                  buildActivityHintPrompt(pausedActivity.label, pausedActivity.promptText),
-                  "socratic"
-                )
-              }
-              className="inline-flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
-            >
-              <Lightbulb className="size-3" aria-hidden />
-              Hint (no spoiler)
-            </button>
+            {pausedActivity.kind === "diagram" || pausedActivity.kind === "code" ? (
+              <button
+                type="button"
+                onClick={() =>
+                  askWithAutoPause(
+                    pausedActivity.kind === "diagram"
+                      ? buildDiagramExplainPrompt(
+                          pausedActivity.label,
+                          pausedActivity.promptText,
+                          pausedActivity.summary
+                        )
+                      : buildCodeExplainPrompt(
+                          pausedActivity.label,
+                          pausedActivity.promptText,
+                          pausedActivity.summary
+                        )
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
+              >
+                <Lightbulb className="size-3" aria-hidden />
+                {pausedActivity.kind === "diagram" ? "Explain diagram" : "Explain code"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  askWithAutoPause(
+                    buildActivityHintPrompt(pausedActivity.label, pausedActivity.promptText),
+                    "socratic"
+                  )
+                }
+                className="inline-flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
+              >
+                <Lightbulb className="size-3" aria-hidden />
+                Hint (no spoiler)
+              </button>
+            )}
           </div>
         </div>
       ) : pausedCheckpoint && pausedCheckpoint.kind === "chapter-end" ? (
@@ -227,7 +256,7 @@ export function ChapterTutorSidebar({ docked }: { docked: boolean }) {
             </button>
             <button
               type="button"
-              onClick={() => askWithAutoPause(buildChapterEndSummaryPrompt())}
+              onClick={() => askWithAutoPause(buildChapterEndSummaryPrompt(pausedCheckpoint.hasChapterRecap))}
               className="hover:text-foreground hover:underline"
             >
               Summarize

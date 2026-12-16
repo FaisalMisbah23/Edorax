@@ -2,7 +2,9 @@ export type HighlightTheme = "amber" | "cobalt" | "mint";
 
 export type ReadAloudEngine = "browser" | "cloud";
 
-export type NativeActivityKind = "predict" | "quiz" | "open-question" | "activity";
+export type NativeActivityKind = "predict" | "quiz" | "open-question" | "activity" | "diagram" | "code";
+
+export type CodeBlockMode = "pause" | "skip" | "read";
 
 export interface WordSpan {
   index: number;
@@ -19,9 +21,21 @@ export interface TextSegment {
   end: number;
 }
 
+export interface NativeActivityAnchor {
+  id: string;
+  kind: NativeActivityKind;
+  label: string;
+  promptText: string;
+  summary?: string;
+  containerEl: Element;
+  completed?: boolean;
+}
+
 export interface ExtractedSentence {
   index: number;
   text: string;
+  /** Optional expanded text spoken aloud (e.g. reading Quiz options aloud while keeping clean highlight text). */
+  spokenText?: string;
   words: WordSpan[];
   paragraphIndex: number;
   paragraphText: string;
@@ -29,14 +43,13 @@ export interface ExtractedSentence {
   blockTag?: string;
   isHeading?: boolean;
   headingLevel?: number;
-  nativeActivity?: {
+  activityIntro?: {
     id: string;
     kind: NativeActivityKind;
     label: string;
-    promptText: string;
-    containerEl: Element;
-    completed?: boolean;
   };
+  nativeActivity?: NativeActivityAnchor;
+  nativeActivities?: NativeActivityAnchor[];
   segments: TextSegment[];
   startOffset: number;
   endOffset: number;
@@ -86,6 +99,11 @@ export interface ReadAloudSettings {
   cloudTtsModel: "" | VoiceTtsModelName;
   highlightTheme: HighlightTheme;
   skipCodeBlocks: boolean;
+  codeBlockMode: CodeBlockMode;
+  pauseOnDiagrams: boolean;
+  pauseOnExercises: boolean;
+  readInlineQuizChoices: boolean;
+  readGoDeeper: boolean;
   guidedMode: boolean;
   guidedBoundary: GuidedBoundaryMode;
   guidedDisplay: GuidedDisplayMode;
@@ -98,9 +116,11 @@ export interface ReadAloudSettings {
 }
 
 export interface ActivityPauseInfo {
+  id?: string;
   label: string;
   kind: NativeActivityKind;
   promptText: string;
+  summary?: string;
   feedback?: string;
 }
 
@@ -114,6 +134,7 @@ export interface GuidedCheckpointInfo {
   suggestedAction: ChapterCheckpointSuggestedAction;
   resolvedAction: Exclude<GuidedActionMode, "auto"> | "live-call";
   quizCount?: number;
+  hasChapterRecap?: boolean;
   displayMode: GuidedDisplayMode;
 }
 
@@ -143,6 +164,11 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettings = {
   cloudTtsModel: "",
   highlightTheme: "amber",
   skipCodeBlocks: false,
+  codeBlockMode: "pause",
+  pauseOnDiagrams: true,
+  pauseOnExercises: true,
+  readInlineQuizChoices: false,
+  readGoDeeper: false,
   guidedMode: false,
   guidedBoundary: "ai",
   guidedDisplay: "sidepanel",

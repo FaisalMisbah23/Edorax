@@ -7,8 +7,11 @@ import {
 } from "@/lib/read-aloud/segmentation";
 import { createDomRange } from "@/lib/read-aloud/extractor";
 import {
+  detectCodeBlockContainer,
   detectNativeActivityContainer,
   extractActivityFeedbackText,
+  extractBlockSummaryText,
+  extractQuizOptionLabels,
   isCardOrActivityContainer,
   isPromptElementInsideActivity,
 } from "@/lib/read-aloud/page-activity";
@@ -29,20 +32,29 @@ import {
   buildChapterEndSummaryPrompt,
   buildCheckpointExplainPrompt,
   buildCheckpointSummaryPrompt,
+  buildCodeExplainPrompt,
+  buildDiagramExplainPrompt,
   buildQuotedQuestion,
   buildTeachBackExcerpt,
 } from "@/lib/read-aloud/prompts";
 import {
+  buildActivityIntroSpeech,
   buildActivityPauseSpeech,
   buildCheckpointPauseSpeech,
   buildPracticeQuizFeedbackSpeech,
   buildPracticeQuizQuestionSpeech,
   buildPracticeQuizSummarySpeech,
   buildTeachBackFeedbackSpeech,
+  formatQuizChoicesSpeech,
 } from "@/lib/read-aloud/teacher-voice-script";
 import { filterEnglishVoices, isChildOrNoveltyVoice, pickPreferredBrowserVoice } from "@/lib/read-aloud/voice-selection";
 import { ChapterSpeechController } from "@/lib/read-aloud/controller";
-import { CLOUD_VOICE_OPTIONS, DEFAULT_READ_ALOUD_SETTINGS, type ReadAloudState } from "@/lib/read-aloud/types";
+import {
+  CLOUD_VOICE_OPTIONS,
+  DEFAULT_READ_ALOUD_SETTINGS,
+  type ExtractedSentence,
+  type ReadAloudState,
+} from "@/lib/read-aloud/types";
 
 function makeElementStub(opts: {
   tagName: string;
@@ -818,6 +830,407 @@ describe("PrefetchStore and checkpoint prompt helpers", () => {
       expect(ctrl.getState().speakingSnippet).toBe(false);
       expect(cancelSpy).toHaveBeenCalled();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+interface StubNodeOptions {
+  tagName?: string;
+  attrs?: Record<string, string>;
+  classes?: string[];
+  textContent?: string;
+  parentElement?: Element | null;
+  closestMap?: Record<string, Element | null>;
+  queryMap?: Record<string, Element | null>;
+  queryAllMap?: Record<string, Element[]>;
+  containsSet?: Set<Element>;
+}
+
+function makeStubElement(opts: StubNodeOptions = {}): Element {
+  const attrs = opts.attrs ?? {};
+  const classes = new Set(opts.classes ?? []);
+  const closestMap = opts.closestMap ?? {};
+  const queryMap = opts.queryMap ?? {};
+  const queryAllMap = opts.queryAllMap ?? {};
+  const containsSet = opts.containsSet ?? new Set<Element>();
+  const el = {
+    tagName: (opts.tagName ?? "DIV").toUpperCase(),
+    textContent: opts.textContent ?? "",
+    parentElement: opts.parentElement ?? null,
+    classList: {
+      contains: (cls: string) => classes.has(cls),
+    },
+    hasAttribute: (name: string) => name in attrs,
+    getAttribute: (name: string) => (name in attrs ? attrs[name] : null),
+    contains: (other: Element | null) => Boolean(other && (other === (el as unknown as Element) || containsSet.has(other))),
+    closest: (selector: string) => {
+      if (selector in closestMap) return closestMap[selector];
+      for (const key of selector.split(",").map((part) => part.trim())) {
+        if (key in closestMap) return closestMap[key];
+      }
+      return null;
+    },
+    querySelector: (selector: string) => {
+      if (selector in queryMap) return queryMap[selector];
+      for (const key of selector.split(",").map((part) => part.trim())) {
+        if (key in queryMap) return queryMap[key];
+      }
+      return null;
+    },
+    querySelectorAll: (selector: string) => {
+      if (selector in queryAllMap) return queryAllMap[selector];
+      for (const key of selector.split(",").map((part) => part.trim())) {
+        if (key in queryAllMap) return queryAllMap[key];
+      }
+      return [];
+    },
+  };
+  return el as unknown as Element;
+}
+
+describe("Edorax-core semantic activity, diagram, code, and prompt helpers", () => {
+  it("detects explicit diagrams, Mermaid containers, and promotes question canvases to activities", () => {
+    const diagramFigure = makeStubElement({
+      tagName: "FIGURE",
+      attrs: {
+        "data-read-aloud-kind": "diagram",
+        "data-read-aloud-label": "Diagram",
+        "data-read-aloud-title": "Request Lifecycle",
+        "data-read-aloud-summary": "Browser sends request through middleware to database.",
+      },
+    });
+    expect(detectNativeActivityContainer(diagramFigure)).toEqual({
+      kind: "diagram",
+      label: "Diagram",
+    });
+    expect(extractBlockSummaryText(diagramFigure, "diagram")).toBe(
+      "Browser sends request through middleware to database."
+    );
+
+    const visualCanvas = makeStubElement({
+      tagName: "FIGURE",
+      attrs: {
+        "data-read-aloud-kind": "diagram",
+        "data-read-aloud-label": "Interactive visual",
+      },
+      queryMap: { "[data-read-aloud-prompt]": null },
+    });
+    expect(detectNativeActivityContainer(visualCanvas)).toEqual({
+      kind: "diagram",
+      label: "Interactive visual",
+    });
+
+    const promptChild = makeStubElement({
+      tagName: "P",
+      attrs: { "data-read-aloud-prompt": "true" },
+      textContent: "What happens when the queue fills up?",
+    });
+    const questionCanvas = makeStubElement({
+      tagName: "FIGURE",
+      attrs: {
+        "data-read-aloud-kind": "diagram",
+        "data-read-aloud-label": "Interactive visual",
+      },
+      queryMap: { "[data-read-aloud-prompt]": promptChild },
+    });
+    expect(detectNativeActivityContainer(questionCanvas)).toEqual({
+      kind: "activity",
+      label: "Interactive exercise",
+    });
+  });
+
+  it("detects code, diff, terminal, and API panes and ignores code nested inside exercises", () => {
+    const codePre = makeStubElement({
+      tagName: "PRE",
+      textContent: "const retryLimit = 3;\nreturn fetch(url);",
+    });
+    expect(detectCodeBlockContainer(codePre)).toEqual({ label: "Code block" });
+    expect(detectNativeActivityContainer(codePre)).toEqual({
+      kind: "code",
+      label: "Code block",
+    });
+    expect(extractBlockSummaryText(codePre, "code")).toContain("const retryLimit = 3;");
+
+    const nestedQuizCode = makeStubElement({
+      tagName: "PRE",
+      closestMap: {
+        '[data-read-aloud-kind="quiz"]': makeStubElement(),
+      },
+      textContent: "const answer = true;",
+    });
+    expect(detectNativeActivityContainer(nestedQuizCode)).toBeNull();
+
+    const apiPanel = makeStubElement({
+      tagName: "SECTION",
+      attrs: {
+        "data-api-request-panel": "true",
+        "data-read-aloud-label": "API request",
+      },
+    });
+    expect(detectCodeBlockContainer(apiPanel)).toEqual({ label: "API request" });
+    expect(detectNativeActivityContainer(apiPanel)).toEqual({
+      kind: "code",
+      label: "API request",
+    });
+  });
+
+  it("reads explicit prompts inside activities, skips non-prompt noise, and formats quiz choices", () => {
+    const promptWrapper = makeStubElement({
+      tagName: "DIV",
+      attrs: { "data-read-aloud-prompt": "true" },
+      textContent: "Which retry strategy prevents thundering herds?",
+    });
+    const markedPrompt = makeStubElement({
+      tagName: "P",
+      textContent: "Which retry strategy prevents thundering herds?",
+      closestMap: { "[data-read-aloud-prompt]": promptWrapper },
+    });
+    const eyebrowBadge = makeStubElement({
+      tagName: "P",
+      attrs: { "data-read-aloud-skip": "true" },
+      textContent: "QUIZ · 1 QUESTION",
+      closestMap: { "[data-read-aloud-skip='true']": makeStubElement() },
+    });
+    const quizCard = makeStubElement({
+      tagName: "DIV",
+      attrs: { "data-read-aloud-kind": "quiz", "data-read-aloud-label": "Quiz" },
+      containsSet: new Set([promptWrapper, markedPrompt, eyebrowBadge]),
+    });
+
+    expect(isPromptElementInsideActivity(markedPrompt, quizCard, "quiz")).toBe(true);
+    expect(isPromptElementInsideActivity(eyebrowBadge, quizCard, "quiz")).toBe(false);
+
+    const optA = makeStubElement({ textContent: "Retry with jitter" });
+    const optB = makeStubElement({ textContent: "Drop all requests" });
+    const quizWithOptions = makeStubElement({
+      tagName: "DIV",
+      queryAllMap: { "[data-read-aloud-option]": [optA, optB] },
+    });
+    const labels = extractQuizOptionLabels(quizWithOptions);
+    expect(labels).toEqual(["Retry with jitter", "Drop all requests"]);
+    expect(formatQuizChoicesSpeech(labels)).toBe(
+      "Option A: Retry with jitter. Option B: Drop all requests."
+    );
+  });
+
+  it("builds varied intro & pause speech, explain prompts, and recap-aware chapter end prompts", () => {
+    expect(DEFAULT_READ_ALOUD_SETTINGS.codeBlockMode).toBe("pause");
+    expect(DEFAULT_READ_ALOUD_SETTINGS.pauseOnDiagrams).toBe(true);
+    expect(DEFAULT_READ_ALOUD_SETTINGS.pauseOnExercises).toBe(true);
+    expect(DEFAULT_READ_ALOUD_SETTINGS.readInlineQuizChoices).toBe(false);
+    expect(DEFAULT_READ_ALOUD_SETTINGS.readGoDeeper).toBe(false);
+
+    const quizIntros = [0, 1, 2].map((i) => buildActivityIntroSpeech("Quiz", "quiz", i));
+    expect(new Set(quizIntros).size).toBe(3);
+    expect(quizIntros[0]).toContain("quick quiz");
+    expect(buildActivityIntroSpeech("Predict", "predict", 0).toLowerCase()).toContain("predict");
+    expect(buildActivityIntroSpeech("Open question", "open-question", 0).toLowerCase()).toContain("question");
+    expect(buildActivityIntroSpeech("Interactive exercise", "activity", 0).toLowerCase()).toContain("exercise");
+    expect(buildActivityIntroSpeech("Diagram", "diagram", 0)).toBe("");
+    expect(buildActivityIntroSpeech("Code block", "code", 0)).toBe("");
+
+    const diagramPause0 = buildActivityPauseSpeech("Diagram", "diagram", "Event Loop", 0);
+    const diagramPause1 = buildActivityPauseSpeech("Diagram", "diagram", "Event Loop", 1);
+    expect(diagramPause0).toContain("Here is a diagram of Event Loop");
+    expect(diagramPause1).toContain("Event Loop diagram");
+    expect(buildActivityPauseSpeech("Diagram", "diagram", "System Diagram", 0)).not.toMatch(/diagram.*diagram/i);
+
+    expect(buildActivityPauseSpeech("Code block", "code", "server.ts", 0)).toContain(
+      "Here is a code example for server.ts"
+    );
+    expect(buildActivityPauseSpeech("Code block", "code", "", 1)).toContain("code snippet");
+    expect(buildActivityPauseSpeech("Quiz", "quiz", "Prompt", 0)).toContain("Quiz check on the page");
+
+    expect(buildDiagramExplainPrompt("Diagram", "Event Loop", "Queue pushes tasks onto stack.")).toContain(
+      "Event Loop"
+    );
+    expect(buildCodeExplainPrompt("Code block", "retry.ts", "await backoff();")).toContain("retry.ts");
+
+    expect(buildChapterEndSummaryPrompt(true)).toContain("already has a recap list");
+    expect(buildChapterEndSummaryPrompt(false)).toContain("Summarize the 3-5");
+  });
+
+  it("pauses sequentially for multiple blocks on the same sentence and prevents premature/backwards word highlights", () => {
+    vi.useFakeTimers();
+    const cancelSpy = vi.fn();
+    const utterances: Array<{
+      text: string;
+      onstart: (() => void) | null;
+      onboundary: ((e: { name?: string; charIndex: number }) => void) | null;
+      onend: (() => void) | null;
+    }> = [];
+
+    class FakeUtterance {
+      text: string;
+      rate = 1;
+      pitch = 1;
+      voice: unknown = null;
+      onstart: (() => void) | null = null;
+      onboundary: ((e: { name?: string; charIndex: number }) => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: ((e: { error: string }) => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+
+    vi.stubGlobal("window", {
+      speechSynthesis: {
+        getVoices: () => [],
+        speak: (u: FakeUtterance) => {
+          utterances.push(u);
+        },
+        cancel: cancelSpy,
+        pause: vi.fn(),
+        resume: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+    });
+    vi.stubGlobal("SpeechSynthesisUtterance", FakeUtterance);
+
+    try {
+      const states: ReadAloudState[] = [];
+      const ctrl = new ChapterSpeechController(
+        { ...DEFAULT_READ_ALOUD_SETTINGS, engine: "browser", autoScroll: false },
+        (next) => states.push(next)
+      );
+
+      const wordStarts: number[] = [];
+      const fakeTextNode = { textContent: "One two three four." } as unknown as Text;
+      const fakeRange = {
+        start: 0,
+        setStart: (_n: Node, offset: number) => {
+          fakeRange.start = offset;
+        },
+        setEnd: vi.fn(),
+      };
+      const fakeDoc = {
+        createRange: () => ({
+          setStart: (_n: Node, offset: number) => {
+            fakeRange.start = offset;
+          },
+          setEnd: vi.fn(),
+        }),
+      } as unknown as Document;
+
+      (ctrl as unknown as { articleEl: HTMLElement }).articleEl = {
+        ownerDocument: fakeDoc,
+      } as unknown as HTMLElement;
+
+      const highlighter = (
+        ctrl as unknown as {
+          highlighter: {
+            highlightSentenceAndWord: (s: unknown, w: unknown, scroll: boolean) => void;
+            highlightWordOnly: (r: unknown) => void;
+            clear: () => void;
+          };
+        }
+      ).highlighter;
+      vi.spyOn(highlighter, "highlightSentenceAndWord").mockImplementation(() => {});
+      vi.spyOn(highlighter, "clear").mockImplementation(() => {});
+      vi.spyOn(highlighter, "highlightWordOnly").mockImplementation((range: unknown) => {
+        if (range && typeof range === "object") {
+          void range;
+        }
+        wordStarts.push(fakeRange.start);
+      });
+
+      const diagEl = makeStubElement({ tagName: "FIGURE", attrs: { id: "diag-1" } });
+      const codeEl = makeStubElement({ tagName: "PRE", attrs: { id: "code-1" } });
+      const s0: ExtractedSentence = {
+        index: 0,
+        text: "One two three four.",
+        words: [
+          { index: 0, text: "One", start: 0, end: 3, domStart: 0, domEnd: 3 },
+          { index: 1, text: "two", start: 4, end: 7, domStart: 4, domEnd: 7 },
+          { index: 2, text: "three", start: 8, end: 13, domStart: 8, domEnd: 13 },
+          { index: 3, text: "four.", start: 14, end: 19, domStart: 14, domEnd: 19 },
+        ],
+        paragraphIndex: 0,
+        paragraphText: "One two three four.",
+        nativeActivity: {
+          id: "diag-1",
+          kind: "diagram",
+          label: "Diagram",
+          promptText: "Flow",
+          containerEl: diagEl,
+        },
+        nativeActivities: [
+          {
+            id: "diag-1",
+            kind: "diagram",
+            label: "Diagram",
+            promptText: "Flow",
+            containerEl: diagEl,
+          },
+          {
+            id: "code-1",
+            kind: "code",
+            label: "Code block",
+            promptText: "server.ts",
+            containerEl: codeEl,
+          },
+        ],
+        segments: [{ node: fakeTextNode, start: 0, end: 19 }],
+        startOffset: 0,
+        endOffset: 19,
+      };
+      const s1: ExtractedSentence = {
+        index: 1,
+        text: "Next sentence.",
+        words: [
+          { index: 0, text: "Next", start: 0, end: 4, domStart: 0, domEnd: 4 },
+          { index: 1, text: "sentence.", start: 5, end: 14, domStart: 5, domEnd: 14 },
+        ],
+        paragraphIndex: 1,
+        paragraphText: "Next sentence.",
+        segments: [{ node: { textContent: "Next sentence." } as unknown as Text, start: 0, end: 14 }],
+        startOffset: 0,
+        endOffset: 14,
+      };
+
+      (ctrl as unknown as { pageSentences: ExtractedSentence[] }).pageSentences = [s0, s1];
+      (ctrl as unknown as { activeSentences: ExtractedSentence[] }).activeSentences = [s0, s1];
+      (ctrl as unknown as { speakIndex: (i: number) => void }).speakIndex(0);
+
+      const u0 = utterances[0]!;
+      expect(u0.text).toBe("One two three four.");
+
+      // Before utterance.onstart fires, timers must NOT highlight any words prematurely.
+      vi.advanceTimersByTime(600);
+      expect(wordStarts).toHaveLength(0);
+
+      // Simulate onstart followed by genuine boundary events + an out-of-order backwards offset (0).
+      u0.onstart?.();
+      vi.advanceTimersByTime(100);
+      u0.onboundary?.({ name: "word", charIndex: 8 });
+      u0.onboundary?.({ name: "word", charIndex: 0 });
+      u0.onboundary?.({ name: "word", charIndex: 14 });
+      expect(wordStarts).toEqual([8, 14]);
+
+      // Completing sentence 0 pauses first on Diagram, then on resume pauses on Code block, then advances to sentence 1.
+      u0.onend?.();
+      expect(ctrl.getState().status).toBe("paused");
+      expect(ctrl.getState().pausedForActivity?.id).toBe("diag-1");
+
+      ctrl.resume();
+      expect(ctrl.getState().status).toBe("paused");
+      expect(ctrl.getState().pausedForActivity?.id).toBe("code-1");
+
+      ctrl.resume();
+      expect(ctrl.getState().status).toBe("playing");
+      expect(ctrl.getState().pausedForActivity).toBeNull();
+      expect(ctrl.getState().sentenceIndex).toBe(1);
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

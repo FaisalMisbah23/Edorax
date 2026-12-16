@@ -14,13 +14,14 @@ import {
 } from "./extractor";
 import { ChapterHighlighter } from "./highlighter";
 import { extractActivityFeedbackText } from "./page-activity";
-import { chunkLongSentence, findWordIndexAtCharOffset } from "./segmentation";
+import { findWordIndexAtCharOffset, chunkLongSentence } from "./segmentation";
+import { buildActivityIntroSpeech } from "./teacher-voice-script";
 import {
   INITIAL_READ_ALOUD_STATE,
   type AiCheckpointsStatus,
   type ExtractedSentence,
   type GuidedCheckpointInfo,
-  type NativeActivityKind,
+  type NativeActivityAnchor,
   type ReadAloudSettings,
   type ReadAloudState,
 } from "./types";
@@ -45,12 +46,16 @@ export class ChapterSpeechController {
   private cloudTtsAvailable = true;
   private ttsCache = new CloudTtsCache();
   private wordTimer: number | null = null;
+  private wordFallbackDelayTimer: number | null = null;
+  private boundarySupportedVoiceKey: string | null = null;
   private cloudAudio: HTMLAudioElement | null = null;
   private cloudObjectUrl: string | null = null;
   private activityObserver: MutationObserver | null = null;
   private activityContainer: Element | null = null;
   private activityTimer: number | null = null;
   private handledActivityIds = new Set<string>();
+  private announcedActivityIntroIds = new Set<string>();
+  private activityCueVariantCounter = 0;
   private externalAudioPlayHandler: ((event: Event) => void) | null = null;
 
   constructor(
@@ -95,8 +100,13 @@ export class ChapterSpeechController {
       }
       return [];
     }
+    this.announcedActivityIntroIds.clear();
     this.pageSentences = extractArticleSentences(this.articleEl, {
-      skipCodeBlocks: this.settings.skipCodeBlocks,
+      skipCodeBlocks: this.settings.codeBlockMode === "skip",
+      codeBlockMode: this.settings.codeBlockMode,
+      pauseOnDiagrams: this.settings.pauseOnDiagrams,
+      readInlineQuizChoices: this.settings.readInlineQuizChoices,
+      readGoDeeper: this.settings.readGoDeeper,
     });
     if (!this.state.readingSelection) {
       this.activeSentences = this.pageSentences;
@@ -154,6 +164,10 @@ export class ChapterSpeechController {
 
   public updateSettings(next: ReadAloudSettings): void {
     const prevSkip = this.settings.skipCodeBlocks;
+    const prevCodeMode = this.settings.codeBlockMode;
+    const prevDiagrams = this.settings.pauseOnDiagrams;
+    const prevChoices = this.settings.readInlineQuizChoices;
+    const prevDeeper = this.settings.readGoDeeper;
     const prevCloudVoice = this.settings.cloudVoiceName;
     const prevCloudModel = this.settings.cloudTtsModel;
     this.settings = next;
@@ -169,7 +183,14 @@ export class ChapterSpeechController {
     if (this.cloudAudio) {
       this.cloudAudio.playbackRate = clampRate(next.rate);
     }
-    if (prevSkip !== next.skipCodeBlocks && this.state.status === "idle") {
+    if (
+      (prevSkip !== next.skipCodeBlocks ||
+        prevCodeMode !== next.codeBlockMode ||
+        prevDiagrams !== next.pauseOnDiagrams ||
+        prevChoices !== next.readInlineQuizChoices ||
+        prevDeeper !== next.readGoDeeper) &&
+      this.state.status === "idle"
+    ) {
       this.scan();
     }
   }
@@ -302,8 +323,23 @@ export class ChapterSpeechController {
   public resume(): void {
     if (this.state.status !== "paused") return;
     this.pauseExternalAudios();
+    const wasActivityPause = Boolean(this.state.pausedForActivity);
+    const currentSentence = this.activeSentences[this.state.sentenceIndex];
+    const nextPendingActivity = wasActivityPause
+      ? this.findNextPendingActivity(currentSentence)
+      : undefined;
+
+    if (nextPendingActivity) {
+      this.handledActivityIds.add(nextPendingActivity.id);
+      this.state.pausedForParagraph = false;
+      this.state.pausedForCheckpoint = null;
+      this.state.speakingSnippet = false;
+      this.pauseForNativeActivity(nextPendingActivity);
+      return;
+    }
+
     const nextIdx =
-      this.state.pausedForActivity || this.state.pausedForParagraph || this.state.pausedForCheckpoint
+      wasActivityPause || this.state.pausedForParagraph || this.state.pausedForCheckpoint
         ? this.state.sentenceIndex + 1
         : Math.max(0, this.state.sentenceIndex);
 
@@ -335,20 +371,30 @@ export class ChapterSpeechController {
     this.state.status = "playing";
     this.emit();
 
+    const advanceOrPauseNextActivity = () => {
+      const nextPending = this.findNextPendingActivity(this.activeSentences[this.state.sentenceIndex]);
+      if (nextPending) {
+        this.handledActivityIds.add(nextPending.id);
+        this.pauseForNativeActivity(nextPending);
+        return;
+      }
+      const nextIdx = this.state.sentenceIndex + 1;
+      if (nextIdx >= this.activeSentences.length) {
+        this.stop();
+        return;
+      }
+      this.speakIndex(nextIdx);
+    };
+
     this.speakPlainText(feedback, run, {
       onComplete: () => {
         if (this.runId !== run) return;
-        const nextIdx = this.state.sentenceIndex + 1;
-        if (nextIdx >= this.activeSentences.length) {
-          this.stop();
-          return;
-        }
-        this.speakIndex(nextIdx);
+        advanceOrPauseNextActivity();
       },
       onFail: (msg) => {
         if (this.runId !== run) return;
         this.state.error = msg;
-        this.resume();
+        advanceOrPauseNextActivity();
       },
     });
   }
@@ -358,6 +404,8 @@ export class ChapterSpeechController {
     this.stopActiveAudio();
     this.clearActivityObserver();
     this.highlighter.clear();
+    this.announcedActivityIntroIds.clear();
+    this.activityCueVariantCounter = 0;
     this.activeSentences = this.pageSentences;
     this.state = {
       ...INITIAL_READ_ALOUD_STATE,
@@ -421,10 +469,25 @@ export class ChapterSpeechController {
     }
 
     const run = ++this.runId;
+    const intro = sentence.activityIntro;
+    const shouldSpeakIntro =
+      Boolean(intro) &&
+      !this.announcedActivityIntroIds.has(intro!.id) &&
+      this.settings.autoSpeakAnswers &&
+      (this.settings.guidedMode || this.settings.pauseOnExercises);
+    const introText =
+      shouldSpeakIntro && intro
+        ? buildActivityIntroSpeech(intro.label, intro.kind, this.activityCueVariantCounter++)
+        : "";
+    if (shouldSpeakIntro && intro && introText) {
+      this.announcedActivityIntroIds.add(intro.id);
+    }
+
     const keepTexts = [
-      sentence.text,
-      this.activeSentences[index + 1]?.text,
-      this.activeSentences[index + 2]?.text,
+      introText || undefined,
+      sentence.spokenText ?? sentence.text,
+      this.activeSentences[index + 1]?.spokenText ?? this.activeSentences[index + 1]?.text,
+      this.activeSentences[index + 2]?.spokenText ?? this.activeSentences[index + 2]?.text,
     ].filter((t): t is string => Boolean(t));
     this.stopActiveAudio({ abortTts: "except-text", keepTexts });
 
@@ -445,14 +508,10 @@ export class ChapterSpeechController {
     const finishSentence = () => {
       if (this.runId !== run) return;
 
-      if (
-        this.settings.guidedMode &&
-        sentence.nativeActivity &&
-        !sentence.nativeActivity.completed &&
-        !this.handledActivityIds.has(sentence.nativeActivity.id)
-      ) {
-        this.handledActivityIds.add(sentence.nativeActivity.id);
-        this.pauseForNativeActivity(sentence.nativeActivity);
+      const nextActivity = this.findNextPendingActivity(sentence);
+      if (nextActivity) {
+        this.handledActivityIds.add(nextActivity.id);
+        this.pauseForNativeActivity(nextActivity);
         return;
       }
 
@@ -491,23 +550,45 @@ export class ChapterSpeechController {
       this.highlighter.highlightWordOnly(wordRange, this.settings.autoScroll);
     };
 
-    if (this.settings.engine === "cloud" && this.cloudTtsAvailable) {
-      void this.speakCloud(sentence.text, run, {
-        wordsCount: Math.max(1, sentence.words.length),
-        onWordIndex,
-        onPlaybackStarted: () => this.scheduleCloudPrefetch(index, run),
-        onComplete: finishSentence,
-        onFallback: (notice) => {
-          if (this.runId !== run) return;
-          this.state.error = notice;
-          this.emit();
-          this.speakBrowserSentence(sentence, run, onWordIndex, finishSentence);
-        },
+    const speechText = sentence.spokenText ?? sentence.text;
+    let maxCloudWordIdx = -1;
+
+    const startSentenceSpeech = () => {
+      if (this.runId !== run) return;
+      if (this.settings.engine === "cloud" && this.cloudTtsAvailable) {
+        void this.speakCloud(speechText, run, {
+          onProgress: (ratio) => {
+            const charPos = Math.min(sentence.text.length, Math.floor(ratio * sentence.text.length));
+            const wordIdx = findWordIndexAtCharOffset(sentence.words, charPos);
+            if (wordIdx >= 0 && wordIdx >= maxCloudWordIdx) {
+              maxCloudWordIdx = wordIdx;
+              onWordIndex(wordIdx);
+            }
+          },
+          onPlaybackStarted: () => this.scheduleCloudPrefetch(index, run),
+          onComplete: finishSentence,
+          onFallback: (notice) => {
+            if (this.runId !== run) return;
+            this.state.error = notice;
+            this.emit();
+            this.speakBrowserSentence(sentence, run, onWordIndex, finishSentence);
+          },
+        });
+        return;
+      }
+
+      this.speakBrowserSentence(sentence, run, onWordIndex, finishSentence);
+    };
+
+    if (introText) {
+      this.speakPlainText(introText, run, {
+        onComplete: startSentenceSpeech,
+        onFail: startSentenceSpeech,
       });
       return;
     }
 
-    this.speakBrowserSentence(sentence, run, onWordIndex, finishSentence);
+    startSentenceSpeech();
   }
 
   private speakBrowserSentence(
@@ -523,7 +604,9 @@ export class ChapterSpeechController {
       return;
     }
 
-    const chunks = chunkLongSentence(sentence.text, 220);
+    const speechText = sentence.spokenText ?? sentence.text;
+    const chunks = chunkLongSentence(speechText, 220);
+    let maxWordIdx = -1;
     const speakChunk = (chunkIdx: number) => {
       if (this.runId !== run) return;
       const chunk = chunks[chunkIdx];
@@ -542,31 +625,51 @@ export class ChapterSpeechController {
         this.settings.browserVoiceUri
       );
       if (voice) utterance.voice = voice;
+      const voiceKey = voice ? voice.voiceURI || voice.name || "default" : "default";
 
       let gotBoundary = false;
       utterance.onboundary = (event) => {
         if (this.runId !== run) return;
         if (event.name && event.name !== "word") return;
         gotBoundary = true;
+        this.boundarySupportedVoiceKey = voiceKey;
         this.clearWordTimer();
-        const wordIdx = findWordIndexAtCharOffset(sentence.words, chunk.startOffset + event.charIndex);
-        if (wordIdx >= 0) onWordIndex(wordIdx);
+        const clampedOffset = Math.min(sentence.text.length, chunk.startOffset + event.charIndex);
+        const wordIdx = findWordIndexAtCharOffset(sentence.words, clampedOffset);
+        if (wordIdx >= 0 && wordIdx >= maxWordIdx) {
+          maxWordIdx = wordIdx;
+          onWordIndex(wordIdx);
+        }
       };
 
-      // Fallback pulse if the host browser omits SpeechSynthesis boundary events.
-      const chunkWords = chunk.text.split(/\s+/).filter(Boolean).length;
-      const approxMs = Math.max(400, (chunkWords / Math.max(0.6, this.settings.rate * 2.7)) * 1000);
-      const startedAt = Date.now();
-      this.wordTimer = window.setInterval(() => {
-        if (this.runId !== run || gotBoundary) {
-          this.clearWordTimer();
-          return;
-        }
-        const ratio = Math.min(0.98, (Date.now() - startedAt) / approxMs);
-        const charApprox = chunk.startOffset + Math.floor(ratio * chunk.text.length);
-        const wordIdx = findWordIndexAtCharOffset(sentence.words, charApprox);
-        if (wordIdx >= 0) onWordIndex(wordIdx);
-      }, 120);
+      // Defer fallback word pulse until audio actually begins and give native boundary events a short grace window.
+      utterance.onstart = () => {
+        if (this.runId !== run || gotBoundary) return;
+        const startedAt = Date.now();
+        const graceMs = this.boundarySupportedVoiceKey === voiceKey ? 900 : 450;
+        this.wordFallbackDelayTimer = window.setTimeout(() => {
+          this.wordFallbackDelayTimer = null;
+          if (this.runId !== run || gotBoundary) return;
+          const chunkWords = chunk.text.split(/\s+/).filter(Boolean).length;
+          const approxMs = Math.max(400, (chunkWords / Math.max(0.6, this.settings.rate * 2.7)) * 1000);
+          this.wordTimer = window.setInterval(() => {
+            if (this.runId !== run || gotBoundary) {
+              this.clearWordTimer();
+              return;
+            }
+            const ratio = Math.min(0.98, (Date.now() - startedAt) / approxMs);
+            const charApprox = Math.min(
+              sentence.text.length,
+              chunk.startOffset + Math.floor(ratio * chunk.text.length)
+            );
+            const wordIdx = findWordIndexAtCharOffset(sentence.words, charApprox);
+            if (wordIdx >= 0 && wordIdx >= maxWordIdx) {
+              maxWordIdx = wordIdx;
+              onWordIndex(wordIdx);
+            }
+          }, 120);
+        }, graceMs);
+      };
 
       utterance.onend = () => {
         if (this.runId !== run) return;
@@ -653,8 +756,9 @@ export class ChapterSpeechController {
     text: string,
     run: number,
     options: {
-      wordsCount: number;
+      wordsCount?: number;
       onWordIndex?: (wordIdx: number) => void;
+      onProgress?: (ratio: number) => void;
       onPlaybackStarted?: () => void;
       onComplete: () => void;
       onFallback: (notice: string) => void;
@@ -675,12 +779,6 @@ export class ChapterSpeechController {
       (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
       this.cloudAudio = audio;
 
-      this.wordTimer = window.setInterval(() => {
-        if (this.runId !== run || !audio.duration || !Number.isFinite(audio.duration)) return;
-        const ratio = Math.min(0.99, Math.max(0, audio.currentTime / audio.duration));
-        options.onWordIndex?.(Math.floor(ratio * options.wordsCount));
-      }, 90);
-
       audio.onended = () => {
         if (this.runId !== run) return;
         this.clearWordTimer();
@@ -693,9 +791,25 @@ export class ChapterSpeechController {
       };
 
       await audio.play();
-      if (this.runId === run) {
-        options.onPlaybackStarted?.();
-      }
+      if (this.runId !== run) return;
+      options.onPlaybackStarted?.();
+      this.wordTimer = window.setInterval(() => {
+        if (
+          this.runId !== run ||
+          audio.paused ||
+          audio.currentTime <= 0 ||
+          !audio.duration ||
+          !Number.isFinite(audio.duration)
+        ) {
+          return;
+        }
+        const ratio = Math.min(0.99, Math.max(0, audio.currentTime / audio.duration));
+        if (options.onProgress) {
+          options.onProgress(ratio);
+        } else if (options.onWordIndex && options.wordsCount) {
+          options.onWordIndex(Math.floor(ratio * options.wordsCount));
+        }
+      }, 90);
     } catch (err) {
       if (this.runId !== run) return;
       if (err instanceof CloudTtsError && err.permanent) {
@@ -707,16 +821,37 @@ export class ChapterSpeechController {
     }
   }
 
+  private getSentenceActivities(sentence: ExtractedSentence | undefined): NativeActivityAnchor[] {
+    if (!sentence) return [];
+    if (sentence.nativeActivities && sentence.nativeActivities.length > 0) {
+      return sentence.nativeActivities;
+    }
+    return sentence.nativeActivity ? [sentence.nativeActivity] : [];
+  }
+
+  private findNextPendingActivity(sentence: ExtractedSentence | undefined): NativeActivityAnchor | undefined {
+    return this.getSentenceActivities(sentence).find((activity) => this.shouldPauseForActivity(activity));
+  }
+
+  private shouldPauseForActivity(activity: NativeActivityAnchor | undefined): boolean {
+    if (!activity || activity.completed || this.handledActivityIds.has(activity.id)) {
+      return false;
+    }
+    if (activity.kind === "diagram") {
+      return this.settings.pauseOnDiagrams;
+    }
+    if (activity.kind === "code") {
+      return this.settings.codeBlockMode === "pause";
+    }
+    return this.settings.guidedMode || this.settings.pauseOnExercises;
+  }
+
   private isGuidedPauseAtSentence(index: number): boolean {
-    if (!this.settings.guidedMode) return false;
     const sentence = this.activeSentences[index];
-    if (
-      sentence?.nativeActivity &&
-      !sentence.nativeActivity.completed &&
-      !this.handledActivityIds.has(sentence.nativeActivity.id)
-    ) {
+    if (this.findNextPendingActivity(sentence)) {
       return true;
     }
+    if (!this.settings.guidedMode) return false;
     if (
       !this.state.readingSelection &&
       this.settings.guidedBoundary === "ai" &&
@@ -742,7 +877,7 @@ export class ChapterSpeechController {
         if (!upcoming) break;
 
         await this.ttsCache.prefetch(
-          upcoming.text,
+          upcoming.spokenText ?? upcoming.text,
           this.settings.cloudVoiceName,
           this.settings.cloudTtsModel || undefined
         );
@@ -767,11 +902,7 @@ export class ChapterSpeechController {
       current &&
       next &&
       next.text.length < 70 &&
-      !(
-        current.nativeActivity &&
-        !current.nativeActivity.completed &&
-        !this.handledActivityIds.has(current.nativeActivity.id)
-      )
+      !this.findNextPendingActivity(current)
     ) {
       return this.resolveCheckpointAt(index + 1);
     }
@@ -782,11 +913,7 @@ export class ChapterSpeechController {
     if (!this.settings.guidedMode || this.state.readingSelection) return null;
     const sentence = this.activeSentences[index];
     if (!sentence) return null;
-    if (
-      sentence.nativeActivity &&
-      !sentence.nativeActivity.completed &&
-      !this.handledActivityIds.has(sentence.nativeActivity.id)
-    ) {
+    if (this.findNextPendingActivity(sentence)) {
       return null;
     }
 
@@ -801,6 +928,7 @@ export class ChapterSpeechController {
         this.articleEl?.ownerDocument?.querySelector("h1")?.textContent?.trim() ||
         sentence.sectionHeading ||
         "This chapter";
+      const hasChapterRecap = Boolean(this.articleEl?.querySelector("[data-chapter-recap]"));
       return {
         kind: "chapter-end",
         heading,
@@ -809,6 +937,7 @@ export class ChapterSpeechController {
         suggestedAction: endSpec.resolvedAction === "summarize" ? "summarize" : "quiz",
         resolvedAction: endSpec.resolvedAction,
         ...(endSpec.quizCount ? { quizCount: endSpec.quizCount } : {}),
+        ...(hasChapterRecap ? { hasChapterRecap: true } : {}),
         displayMode: this.settings.guidedDisplay,
       };
     }
@@ -905,27 +1034,30 @@ export class ChapterSpeechController {
     return { excerpt: parts.join(" ").slice(0, 1000), sentenceCount: parts.length };
   }
 
-  private pauseForNativeActivity(activity: {
-    id: string;
-    kind: NativeActivityKind;
-    label: string;
-    promptText: string;
-    containerEl: Element;
-  }): void {
+  private pauseForNativeActivity(activity: NativeActivityAnchor): void {
     this.clearActivityObserver();
     this.activityContainer = activity.containerEl;
-    const initialFeedback = extractActivityFeedbackText(activity.containerEl);
+    if (
+      this.settings.autoScroll &&
+      typeof (activity.containerEl as { scrollIntoView?: unknown }).scrollIntoView === "function"
+    ) {
+      (activity.containerEl as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    const isInteractiveExercise = activity.kind !== "diagram" && activity.kind !== "code";
+    const initialFeedback = isInteractiveExercise ? extractActivityFeedbackText(activity.containerEl) : "";
 
     this.state.status = "paused";
     this.state.pausedForActivity = {
+      id: activity.id,
       label: activity.label,
       kind: activity.kind,
       promptText: activity.promptText,
+      ...(activity.summary ? { summary: activity.summary } : {}),
       ...(initialFeedback ? { feedback: initialFeedback } : {}),
     };
     this.emit();
 
-    if (typeof MutationObserver === "undefined") return;
+    if (!isInteractiveExercise || typeof MutationObserver === "undefined") return;
     this.activityObserver = new MutationObserver(() => {
       if (this.activityTimer !== null) window.clearTimeout(this.activityTimer);
       this.activityTimer = window.setTimeout(() => {
@@ -975,6 +1107,10 @@ export class ChapterSpeechController {
   }
 
   private clearWordTimer(): void {
+    if (this.wordFallbackDelayTimer !== null) {
+      window.clearTimeout(this.wordFallbackDelayTimer);
+      this.wordFallbackDelayTimer = null;
+    }
     if (this.wordTimer !== null) {
       window.clearInterval(this.wordTimer);
       this.wordTimer = null;

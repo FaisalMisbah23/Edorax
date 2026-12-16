@@ -27,9 +27,11 @@ import {
   buildActivityHintPrompt,
   buildChapterEndSummaryPrompt,
   buildCheckpointSummaryPrompt,
+  buildCodeExplainPrompt,
+  buildDiagramExplainPrompt,
   buildQuotedQuestion,
 } from "@/lib/read-aloud/prompts";
-import { HIGHLIGHT_THEMES, type HighlightTheme } from "@/lib/read-aloud/types";
+import { HIGHLIGHT_THEMES, type CodeBlockMode, type HighlightTheme } from "@/lib/read-aloud/types";
 import { cn } from "@/lib/utils";
 
 const SPEED_OPTIONS = [0.75, 0.9, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0];
@@ -150,12 +152,23 @@ export function ChapterReadAloudBar({ focusMode = false }: { focusMode?: boolean
     );
   };
 
+  const handleExplainActivity = () => {
+    if (!ask.available || !state.pausedForActivity) return;
+    openWindow();
+    const { kind, label, promptText, summary } = state.pausedForActivity;
+    const prompt =
+      kind === "diagram"
+        ? buildDiagramExplainPrompt(label, promptText, summary)
+        : buildCodeExplainPrompt(label, promptText, summary);
+    void sendAsk(prompt);
+  };
+
   const handleCheckpointSummary = () => {
     if (!ask.available || !state.pausedForCheckpoint) return;
     openWindow();
     void sendAsk(
       state.pausedForCheckpoint.kind === "chapter-end"
-        ? buildChapterEndSummaryPrompt()
+        ? buildChapterEndSummaryPrompt(state.pausedForCheckpoint.hasChapterRecap)
         : buildCheckpointSummaryPrompt(
             state.pausedForCheckpoint.heading,
             state.pausedForCheckpoint.excerpt
@@ -203,28 +216,52 @@ export function ChapterReadAloudBar({ focusMode = false }: { focusMode?: boolean
 
       {state.pausedForActivity ? (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground shadow-md">
-          <span className="font-semibold">
-            Paused for {state.pausedForActivity.label}
-          </span>
-          <span className="text-muted-foreground">Try it above, then continue.</span>
-          {ask.available && !windowOpen ? (
-            <button
-              type="button"
-              onClick={handleActivityHint}
-              className="rounded border border-border px-2 py-1 font-medium hover:bg-muted"
-            >
-              Hint
-            </button>
-          ) : null}
-          {state.pausedForActivity.feedback ? (
-            <button
-              type="button"
-              onClick={speakFeedbackAndContinue}
-              className="rounded bg-primary px-2.5 py-1 font-semibold text-primary-foreground hover:bg-primary/90"
-            >
-              Read feedback
-            </button>
-          ) : null}
+          {state.pausedForActivity.kind === "diagram" || state.pausedForActivity.kind === "code" ? (
+            <>
+              <span className="font-semibold">
+                Paused on {state.pausedForActivity.label}
+              </span>
+              <span className="text-muted-foreground">
+                {state.pausedForActivity.kind === "diagram"
+                  ? "Inspect the visual above, or ask the Tutor to explain it."
+                  : "Review the code above, or ask the Tutor to explain it."}
+              </span>
+              {ask.available && !windowOpen ? (
+                <button
+                  type="button"
+                  onClick={handleExplainActivity}
+                  className="rounded border border-border px-2 py-1 font-medium hover:bg-muted"
+                >
+                  {state.pausedForActivity.kind === "diagram" ? "Explain diagram" : "Explain code"}
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <span className="font-semibold">
+                Paused for {state.pausedForActivity.label}
+              </span>
+              <span className="text-muted-foreground">Try it above, then continue.</span>
+              {ask.available && !windowOpen ? (
+                <button
+                  type="button"
+                  onClick={handleActivityHint}
+                  className="rounded border border-border px-2 py-1 font-medium hover:bg-muted"
+                >
+                  Hint
+                </button>
+              ) : null}
+              {state.pausedForActivity.feedback ? (
+                <button
+                  type="button"
+                  onClick={speakFeedbackAndContinue}
+                  className="rounded bg-primary px-2.5 py-1 font-semibold text-primary-foreground hover:bg-primary/90"
+                >
+                  Read feedback
+                </button>
+              ) : null}
+            </>
+          )}
           <button
             type="button"
             onClick={resume}
@@ -522,12 +559,74 @@ export function ChapterReadAloudBar({ focusMode = false }: { focusMode?: boolean
                   />
                 </label>
 
+                <div className="flex items-center justify-between gap-2">
+                  <span>Code & diffs</span>
+                  <div className="inline-flex rounded border border-border p-0.5 text-[11px]">
+                    {(
+                      [
+                        { id: "pause", label: "Pause" },
+                        { id: "skip", label: "Skip" },
+                        { id: "read", label: "Read" },
+                      ] as const satisfies ReadonlyArray<{ id: CodeBlockMode; label: string }>
+                    ).map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() =>
+                          updateSettings({
+                            codeBlockMode: option.id,
+                            skipCodeBlocks: option.id === "skip",
+                          })
+                        }
+                        aria-pressed={settings.codeBlockMode === option.id}
+                        className={`rounded px-1.5 py-0.5 font-medium transition-colors ${
+                          settings.codeBlockMode === option.id
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <label className="flex cursor-pointer items-center justify-between gap-2">
-                  <span>Skip code blocks</span>
+                  <span>Pause on diagrams & visuals</span>
                   <input
                     type="checkbox"
-                    checked={settings.skipCodeBlocks}
-                    onChange={(e) => updateSettings({ skipCodeBlocks: e.target.checked })}
+                    checked={settings.pauseOnDiagrams}
+                    onChange={(e) => updateSettings({ pauseOnDiagrams: e.target.checked })}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>Pause on exercises</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.pauseOnExercises}
+                    onChange={(e) => updateSettings({ pauseOnExercises: e.target.checked })}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>Read inline quiz options</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.readInlineQuizChoices}
+                    onChange={(e) => updateSettings({ readInlineQuizChoices: e.target.checked })}
+                    className="size-4 accent-primary"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>Read &ldquo;Go deeper&rdquo; sections</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.readGoDeeper}
+                    onChange={(e) => updateSettings({ readGoDeeper: e.target.checked })}
                     className="size-4 accent-primary"
                   />
                 </label>

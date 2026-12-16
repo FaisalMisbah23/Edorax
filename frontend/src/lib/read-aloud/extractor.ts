@@ -1,13 +1,27 @@
 import {
+  detectCodeBlockContainer,
   detectNativeActivityContainer,
+  extractBlockSummaryText,
+  extractQuizOptionLabels,
   isCardOrActivityContainer,
   isPromptElementInsideActivity,
 } from "./page-activity";
 import { segmentSentences, segmentWords } from "./segmentation";
-import type { ExtractedSentence, NativeActivityKind, TextSegment } from "./types";
+import { formatQuizChoicesSpeech } from "./teacher-voice-script";
+import type {
+  CodeBlockMode,
+  ExtractedSentence,
+  NativeActivityAnchor,
+  NativeActivityKind,
+  TextSegment,
+} from "./types";
 
 export interface ExtractOptions {
   skipCodeBlocks?: boolean;
+  codeBlockMode?: CodeBlockMode;
+  pauseOnDiagrams?: boolean;
+  readInlineQuizChoices?: boolean;
+  readGoDeeper?: boolean;
 }
 
 const SKIP_CLASS_NAMES = new Set(["xterm", "react-flow", "monaco-editor", "cm-editor"]);
@@ -57,6 +71,11 @@ const BLOCK_TAGS = new Set([
 
 const BLOCK_DISPLAY_VALUES = new Set(["block", "flex", "grid", "list-item", "table-cell", "table-caption"]);
 
+function effectiveCodeMode(options: ExtractOptions): CodeBlockMode {
+  if (options.codeBlockMode) return options.codeBlockMode;
+  return options.skipCodeBlocks ? "skip" : "read";
+}
+
 function isBlockElement(el: Element): boolean {
   if (BLOCK_TAGS.has(el.tagName.toUpperCase())) return true;
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
@@ -66,16 +85,46 @@ function isBlockElement(el: Element): boolean {
   return false;
 }
 
-function isElementVisible(el: Element, options: ExtractOptions = {}): boolean {
+function isInsideClosedDetails(el: Element, root: Element, readGoDeeper: boolean): boolean {
+  let curr: Element | null = el;
+  let passedSummary = false;
+  while (curr && curr !== root) {
+    const tag = curr.tagName.toUpperCase();
+    if (tag === "SUMMARY") {
+      passedSummary = true;
+    } else if (tag === "DETAILS") {
+      const isOpen = curr.hasAttribute("open");
+      if (!isOpen) {
+        if (curr.hasAttribute("data-go-deeper")) {
+          if (!readGoDeeper) return true;
+          return !passedSummary;
+        }
+        return !passedSummary;
+      }
+      passedSummary = false;
+    }
+    curr = curr.parentElement;
+  }
+  return false;
+}
+
+function isElementVisible(el: Element, root: Element, options: ExtractOptions = {}): boolean {
   if (el.hasAttribute("data-hl-toolbar") || el.hasAttribute("data-hl-card")) return false;
-  if (el.classList.contains("sr-only")) return false;
+  if (el.getAttribute("data-read-aloud-skip") === "true") return false;
+  if (el.getAttribute("role") === "tooltip") return false;
+  if (el.classList?.contains("sr-only")) return false;
   if (el.getAttribute("aria-hidden") === "true") return false;
   if (el.hasAttribute("hidden")) return false;
   for (const cls of SKIP_CLASS_NAMES) {
-    if (el.classList.contains(cls)) return false;
+    if (el.classList?.contains(cls)) return false;
   }
+
   const tag = el.tagName.toUpperCase();
-  if (SKIP_TAGS.has(tag)) return false;
+  const isInlineButton = tag === "BUTTON" && el.hasAttribute("data-read-aloud-inline");
+  const isCalloutAside =
+    tag === "ASIDE" && (el.hasAttribute("data-read-aloud-callout") || el.getAttribute("role") === "note");
+  if (SKIP_TAGS.has(tag) && !isInlineButton && !isCalloutAside) return false;
+
   if (tag === "SECTION" || tag === "DIV") {
     const ariaLabel = (el.getAttribute("aria-label") || "").trim().toLowerCase();
     if (
@@ -86,14 +135,41 @@ function isElementVisible(el: Element, options: ExtractOptions = {}): boolean {
       return false;
     }
   }
-  if (
-    options.skipCodeBlocks &&
-    (tag === "PRE" ||
-      el.classList.contains("shiki-figure") ||
-      el.hasAttribute("data-rehype-pretty-code-figure") ||
-      el.hasAttribute("data-rehype-pretty-code-fragment"))
-  ) {
+
+  if (isInsideClosedDetails(el, root, Boolean(options.readGoDeeper))) {
     return false;
+  }
+
+  const codeMode = effectiveCodeMode(options);
+  if (codeMode === "skip") {
+    if (
+      tag === "PRE" ||
+      tag === "CODE" && el.parentElement?.tagName.toUpperCase() === "PRE" ||
+      el.classList?.contains("shiki-figure") ||
+      el.hasAttribute("data-rehype-pretty-code-figure") ||
+      el.hasAttribute("data-rehype-pretty-code-fragment") ||
+      el.hasAttribute("data-api-request-panel") ||
+      ["diff", "terminal", "repo", "html-preview"].includes((el.getAttribute("data-learn-panel") || "").toLowerCase())
+    ) {
+      return false;
+    }
+  } else if (codeMode === "pause") {
+    const inHeader = typeof el.closest === "function" && Boolean(el.closest("header"));
+    if (!inHeader && detectCodeBlockContainer(el) !== null) {
+      return false;
+    }
+    if (
+      !inHeader &&
+      (tag === "PRE" || tag === "TABLE") &&
+      typeof el.closest === "function" &&
+      Boolean(
+        el.closest(
+          '[data-api-request-panel], [data-learn-panel="diff"], [data-learn-panel="terminal"], [data-learn-panel="repo"], [data-learn-panel="html-preview"]'
+        )
+      )
+    ) {
+      return false;
+    }
   }
 
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
@@ -163,7 +239,6 @@ function collectBlockGroups(
   let lastBlock: Element | null = null;
   let currentNodes: Text[] = [];
 
-  // NodeFilter constant 4 = SHOW_TEXT, 1 = FILTER_ACCEPT, 2 = FILTER_REJECT
   const SHOW_TEXT = typeof NodeFilter !== "undefined" ? NodeFilter.SHOW_TEXT : 4;
   const FILTER_ACCEPT = typeof NodeFilter !== "undefined" ? NodeFilter.FILTER_ACCEPT : 1;
   const FILTER_REJECT = typeof NodeFilter !== "undefined" ? NodeFilter.FILTER_REJECT : 2;
@@ -172,7 +247,11 @@ function collectBlockGroups(
     acceptNode(node) {
       if (!node.nodeValue || !node.nodeValue.trim()) {
         if (node.nodeValue && /\s/.test(node.nodeValue) && node.parentElement) {
-          if (!isElementVisible(node.parentElement, options)) return FILTER_REJECT;
+          let curr: Element | null = node.parentElement;
+          while (curr && curr !== root) {
+            if (!isElementVisible(curr, root, options)) return FILTER_REJECT;
+            curr = curr.parentElement;
+          }
           return FILTER_ACCEPT;
         }
         return FILTER_REJECT;
@@ -180,7 +259,7 @@ function collectBlockGroups(
 
       let curr: Element | null = node.parentElement;
       while (curr && curr !== root) {
-        if (!isElementVisible(curr, options)) return FILTER_REJECT;
+        if (!isElementVisible(curr, root, options)) return FILTER_REJECT;
         curr = curr.parentElement;
       }
       return FILTER_ACCEPT;
@@ -230,14 +309,15 @@ function findNativeActivityAncestor(
   root: Element
 ): { containerEl: Element; kind: NativeActivityKind; label: string; completed?: boolean } | null {
   let curr: Element | null = block;
+  let match: { containerEl: Element; kind: NativeActivityKind; label: string; completed?: boolean } | null = null;
   while (curr && curr !== root) {
     const detected = detectNativeActivityContainer(curr);
     if (detected) {
-      return { containerEl: curr, ...detected };
+      match = { containerEl: curr, ...detected };
     }
     curr = curr.parentElement;
   }
-  return null;
+  return match;
 }
 
 function normalizeWithOffsetMap(raw: string): { normalized: string; toRawOffset: number[] } {
@@ -267,6 +347,58 @@ function normalizeWithOffsetMap(raw: string): { normalized: string; toRawOffset:
   return { normalized, toRawOffset };
 }
 
+function collectStandaloneVisualAndCodeContainers(
+  article: HTMLElement,
+  options: ExtractOptions,
+  alreadyAttached: Set<Element>
+): Array<{ el: Element; kind: "diagram" | "code"; label: string }> {
+  const codeMode = effectiveCodeMode(options);
+  const wantDiagrams = options.pauseOnDiagrams !== false;
+  const wantCode = codeMode === "pause";
+  if (!wantDiagrams && !wantCode) return [];
+  if (typeof article.querySelectorAll !== "function") return [];
+
+  const candidates = Array.from(
+    article.querySelectorAll(
+      '[data-read-aloud-kind="diagram"], [data-visual-walkthrough], .diagram-scroll-container, [data-learn-panel], [data-api-request-panel], .shiki-figure, [data-rehype-pretty-code-figure], [data-rehype-pretty-code-fragment], pre'
+    )
+  );
+
+  const selected: Array<{ el: Element; kind: "diagram" | "code"; label: string }> = [];
+  for (const el of candidates) {
+    if (alreadyAttached.has(el)) continue;
+    if (selected.some((existing) => existing.el.contains(el))) continue;
+    if (
+      typeof el.closest === "function" &&
+      (el.closest('[data-read-aloud-skip="true"], [hidden], [aria-hidden="true"]') ||
+        isInsideClosedDetails(el, article, Boolean(options.readGoDeeper)))
+    ) {
+      continue;
+    }
+
+    const detected = detectNativeActivityContainer(el);
+    if (!detected) continue;
+    if (detected.kind !== "diagram" && detected.kind !== "code") continue;
+    if (detected.kind === "diagram" && !wantDiagrams) continue;
+    if (detected.kind === "code" && !wantCode) continue;
+
+    // Skip code blocks embedded inside exercises or diagrams.
+    if (
+      detected.kind === "code" &&
+      typeof el.closest === "function" &&
+      el.closest(
+        '[data-read-aloud-kind="quiz"], [data-read-aloud-kind="open-question"], [data-read-aloud-kind="predict"], [data-read-aloud-kind="diagram"], [data-code-exercise]'
+      )
+    ) {
+      continue;
+    }
+
+    selected.push({ el, kind: detected.kind, label: detected.label });
+  }
+
+  return selected;
+}
+
 /** Extracts ordered readable sentences and DOM text-node segments from a chapter article element. */
 export function extractArticleSentences(
   article: HTMLElement,
@@ -278,15 +410,31 @@ export function extractArticleSentences(
   let paragraphIndex = 0;
   let currentSectionHeading = "";
   let activityCounter = 0;
+  const codeMode = effectiveCodeMode(options);
+  const readInlineQuizChoices = options.readInlineQuizChoices === true;
   const activityRecords = new Map<
     Element,
-    { id: string; kind: NativeActivityKind; label: string; completed?: boolean; promptParts: string[]; lastIdx: number }
+    {
+      id: string;
+      kind: NativeActivityKind;
+      label: string;
+      completed?: boolean;
+      promptParts: string[];
+      firstIdx: number;
+      lastIdx: number;
+    }
   >();
 
   for (const group of groups) {
     const actInfo = findNativeActivityAncestor(group.block, article);
-    if (actInfo && !isPromptElementInsideActivity(group.block, actInfo.containerEl, actInfo.label)) {
-      continue;
+    if (actInfo) {
+      if (actInfo.kind === "code" && codeMode === "skip") {
+        continue;
+      }
+      const allowBodyRead = actInfo.kind === "code" && codeMode === "read";
+      if (!allowBodyRead && !isPromptElementInsideActivity(group.block, actInfo.containerEl, actInfo.label, actInfo.kind)) {
+        continue;
+      }
     }
 
     const { fullText, segments } = buildSegmentsFromNodes(group.nodes);
@@ -351,7 +499,7 @@ export function extractArticleSentences(
         endOffset: rawEnd,
       });
 
-      if (actInfo) {
+      if (actInfo && !(actInfo.kind === "code" && codeMode === "read")) {
         let rec = activityRecords.get(actInfo.containerEl);
         if (!rec) {
           const stableId = actInfo.containerEl.id || `native-act-${++activityCounter}`;
@@ -361,6 +509,7 @@ export function extractArticleSentences(
             label: actInfo.label,
             ...(actInfo.completed ? { completed: true } : {}),
             promptParts: [],
+            firstIdx: sentIdx,
             lastIdx: sentIdx,
           };
           activityRecords.set(actInfo.containerEl, rec);
@@ -373,18 +522,85 @@ export function extractArticleSentences(
     paragraphIndex++;
   }
 
+  const appendActivityAnchor = (sentence: ExtractedSentence, anchor: NativeActivityAnchor) => {
+    const existing = sentence.nativeActivities ? [...sentence.nativeActivities] : [];
+    if (existing.some((item) => item.containerEl === anchor.containerEl)) return;
+    existing.push(anchor);
+    sentence.nativeActivities = existing;
+    sentence.nativeActivity ??= existing[0];
+  };
+
   for (const [containerEl, rec] of activityRecords.entries()) {
-    const target = sentences[rec.lastIdx];
-    if (target) {
-      target.nativeActivity = {
-        id: rec.id,
-        kind: rec.kind,
-        label: rec.label,
-        promptText: rec.promptParts.join(" ").trim().slice(0, 600),
-        containerEl,
-        ...(rec.completed ? { completed: true } : {}),
-      };
+    const first = sentences[rec.firstIdx];
+    if (
+      first &&
+      rec.kind !== "diagram" &&
+      rec.kind !== "code" &&
+      !rec.completed &&
+      !first.activityIntro
+    ) {
+      first.activityIntro = { id: rec.id, kind: rec.kind, label: rec.label };
     }
+
+    const target = sentences[rec.lastIdx];
+    if (!target) continue;
+
+    const titleFallback = containerEl.getAttribute("data-read-aloud-title")?.trim() || "";
+    const promptText = (rec.promptParts.join(" ").trim() || titleFallback).slice(0, 600);
+    const summary = extractBlockSummaryText(containerEl, rec.kind);
+
+    if (readInlineQuizChoices && (rec.kind === "quiz" || rec.kind === "predict")) {
+      const choices = extractQuizOptionLabels(containerEl);
+      if (choices.length >= 2) {
+        const spokenChoices = formatQuizChoicesSpeech(choices);
+        if (spokenChoices) {
+          target.spokenText = `${target.text} ${spokenChoices}`;
+        }
+      }
+    }
+
+    appendActivityAnchor(target, {
+      id: rec.id,
+      kind: rec.kind,
+      label: rec.label,
+      promptText,
+      ...(summary ? { summary } : {}),
+      containerEl,
+      ...(rec.completed ? { completed: true } : {}),
+    });
+  }
+
+  // Attach pause anchors for untitled diagrams (SVG-only Mermaid/BeatFrame) and bare fenced code blocks
+  // onto the immediately preceding extracted sentence when no inner title sentence was emitted.
+  const attachedContainers = new Set<Element>(activityRecords.keys());
+  const standaloneContainers = collectStandaloneVisualAndCodeContainers(article, options, attachedContainers);
+  const DOCUMENT_POSITION_PRECEDING = 2;
+
+  for (const item of standaloneContainers) {
+    if (typeof item.el.compareDocumentPosition !== "function") continue;
+    let attachIdx = -1;
+    for (let i = sentences.length - 1; i >= 0; i--) {
+      const node = sentences[i]?.segments[0]?.node;
+      if (!node) continue;
+      if (item.el.compareDocumentPosition(node) & DOCUMENT_POSITION_PRECEDING) {
+        attachIdx = i;
+        break;
+      }
+    }
+    if (attachIdx < 0) continue;
+    const host = sentences[attachIdx];
+    if (!host) continue;
+
+    const title = item.el.getAttribute("data-read-aloud-title")?.trim() || item.label;
+    const summary = extractBlockSummaryText(item.el, item.kind);
+    appendActivityAnchor(host, {
+      id: item.el.id || `native-act-${++activityCounter}`,
+      kind: item.kind,
+      label: item.label,
+      promptText: title.slice(0, 600),
+      ...(summary ? { summary } : {}),
+      containerEl: item.el,
+    });
   }
 
   return sentences;

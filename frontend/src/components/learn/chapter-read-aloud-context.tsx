@@ -107,6 +107,15 @@ const VALID_CLOUD_TTS_MODELS = new Set<string>(VOICE_TTS_MODELS);
 function parseSettings(raw: string): ReadAloudSettings {
   try {
     const parsed = JSON.parse(raw) as Partial<ReadAloudSettings>;
+    const legacySkip = parsed.skipCodeBlocks === true;
+    const codeBlockMode =
+      parsed.codeBlockMode === "pause" ||
+      parsed.codeBlockMode === "skip" ||
+      parsed.codeBlockMode === "read"
+        ? parsed.codeBlockMode
+        : legacySkip
+          ? "skip"
+          : DEFAULT_READ_ALOUD_SETTINGS.codeBlockMode;
     const chapterEndAction =
       typeof parsed.chapterEndAction === "string" &&
       VALID_CHAPTER_END_ACTIONS.has(parsed.chapterEndAction as ReadAloudSettings["chapterEndAction"])
@@ -123,6 +132,24 @@ function parseSettings(raw: string): ReadAloudSettings {
     return {
       ...DEFAULT_READ_ALOUD_SETTINGS,
       ...parsed,
+      codeBlockMode,
+      skipCodeBlocks: codeBlockMode === "skip",
+      pauseOnDiagrams:
+        typeof parsed.pauseOnDiagrams === "boolean"
+          ? parsed.pauseOnDiagrams
+          : DEFAULT_READ_ALOUD_SETTINGS.pauseOnDiagrams,
+      pauseOnExercises:
+        typeof parsed.pauseOnExercises === "boolean"
+          ? parsed.pauseOnExercises
+          : DEFAULT_READ_ALOUD_SETTINGS.pauseOnExercises,
+      readInlineQuizChoices:
+        typeof parsed.readInlineQuizChoices === "boolean"
+          ? parsed.readInlineQuizChoices
+          : DEFAULT_READ_ALOUD_SETTINGS.readInlineQuizChoices,
+      readGoDeeper:
+        typeof parsed.readGoDeeper === "boolean"
+          ? parsed.readGoDeeper
+          : DEFAULT_READ_ALOUD_SETTINGS.readGoDeeper,
       chapterEndAction,
       cloudVoiceName,
       cloudTtsModel,
@@ -236,6 +263,7 @@ export function ChapterReadAloudProvider({
   const checkpointListenersRef = useRef(new Set<(checkpoint: GuidedCheckpointInfo) => void>());
   const lastEmittedCheckpointIdRef = useRef<string>("");
   const lastSpokenActivityKeyRef = useRef<string>("");
+  const activityPauseCountRef = useRef(0);
   const lastLookaheadSentenceRef = useRef<number>(-1);
   const ensureAiCheckpointsRef = useRef<(targetIndex?: number) => void>(() => {});
 
@@ -449,7 +477,7 @@ export function ChapterReadAloudProvider({
                   chapterId,
                   question:
                     imminent.kind === "chapter-end"
-                      ? buildChapterEndSummaryPrompt()
+                      ? buildChapterEndSummaryPrompt(imminent.hasChapterRecap)
                       : buildCheckpointSummaryPrompt(imminent.heading, imminent.excerpt),
                   style: ask.style,
                   depth: ask.depth,
@@ -466,13 +494,23 @@ export function ChapterReadAloudProvider({
           setActiveSnippetId(null);
           ctrl.stopSnippet();
         }
-        const actKey = `${nextState.pausedForActivity.label}::${nextState.pausedForActivity.promptText}`;
+        const actKey =
+          nextState.pausedForActivity.id ||
+          `${nextState.pausedForActivity.label}::${nextState.pausedForActivity.promptText}`;
         if (actKey !== lastSpokenActivityKeyRef.current) {
           lastSpokenActivityKeyRef.current = actKey;
           if (settingsRef.current.autoSpeakAnswers && !nextState.pausedForActivity.feedback) {
+            const variantIndex = activityPauseCountRef.current++;
             activeSnippetIdRef.current = "activity-pause";
             setActiveSnippetId("activity-pause");
-            ctrl.speakSnippet(buildActivityPauseSpeech(nextState.pausedForActivity.label));
+            ctrl.speakSnippet(
+              buildActivityPauseSpeech(
+                nextState.pausedForActivity.label,
+                nextState.pausedForActivity.kind,
+                nextState.pausedForActivity.promptText,
+                variantIndex
+              )
+            );
           }
         }
       } else {
