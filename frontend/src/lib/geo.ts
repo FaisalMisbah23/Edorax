@@ -7,9 +7,21 @@ export const CONTACT_EMAIL = "support@edorax.com";
 export const BRAND_SAME_AS = ["https://github.com/devweekends/Edorax"] as const;
 export const SITE_PUBLISHED_ISO = "2025-01-01";
 
-/** Current UTC date (YYYY-MM-DD) for structured metadata and AI discovery feeds. */
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Current UTC date (YYYY-MM-DD) for live catalog discovery feeds. */
 export function currentIsoDate(date = new Date()): string {
   return date.toISOString().slice(0, 10);
+}
+
+/** Build/deploy UTC date (YYYY-MM-DD) for static page, FAQ, and service metadata. */
+export const CONTENT_MODIFIED_ISO: string =
+  process.env.NEXT_PUBLIC_CONTENT_UPDATED_ISO && ISO_DATE_RE.test(process.env.NEXT_PUBLIC_CONTENT_UPDATED_ISO)
+    ? process.env.NEXT_PUBLIC_CONTENT_UPDATED_ISO
+    : currentIsoDate();
+
+function safeIsoDate(value: string): string {
+  return ISO_DATE_RE.test(value) ? value : CONTENT_MODIFIED_ISO;
 }
 
 export type AuthoritativeReference = {
@@ -168,7 +180,8 @@ function organizationEntity() {
 }
 
 /** Structured JSON-LD graph for the Edorax homepage. */
-export function buildHomeJsonLd(updatedAtIso = currentIsoDate()) {
+export function buildHomeJsonLd(updatedAtIso = CONTENT_MODIFIED_ISO) {
+  const modifiedDate = safeIsoDate(updatedAtIso);
   const citationUrls = AUTHORITATIVE_REFERENCES.map((ref) => ref.url);
   return {
     "@context": "https://schema.org",
@@ -196,7 +209,7 @@ export function buildHomeJsonLd(updatedAtIso = currentIsoDate()) {
         isPartOf: { "@id": `${SITE_URL}/#website` },
         about: { "@id": `${SITE_URL}/#organization` },
         datePublished: SITE_PUBLISHED_ISO,
-        dateModified: updatedAtIso,
+        dateModified: modifiedDate,
         inLanguage: "en-US",
         citation: citationUrls,
       },
@@ -219,7 +232,7 @@ export function buildHomeJsonLd(updatedAtIso = currentIsoDate()) {
       {
         "@type": "FAQPage",
         "@id": `${SITE_URL}/#faq`,
-        dateModified: updatedAtIso,
+        dateModified: modifiedDate,
         mainEntity: HOME_FAQS.map(([question, answer]) => ({
           "@type": "Question",
           name: question,
@@ -247,7 +260,8 @@ export function buildHomeJsonLd(updatedAtIso = currentIsoDate()) {
 }
 
 /** Structured JSON-LD graph for /about. */
-export function buildAboutJsonLd(updatedAtIso = currentIsoDate()) {
+export function buildAboutJsonLd(updatedAtIso = CONTENT_MODIFIED_ISO) {
+  const modifiedDate = safeIsoDate(updatedAtIso);
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -258,7 +272,7 @@ export function buildAboutJsonLd(updatedAtIso = currentIsoDate()) {
         name: `About ${SITE_NAME}`,
         description: ABOUT_META_DESCRIPTION,
         datePublished: SITE_PUBLISHED_ISO,
-        dateModified: updatedAtIso,
+        dateModified: modifiedDate,
         citation: AUTHORITATIVE_REFERENCES.map((ref) => ref.url),
         mainEntity: { "@id": `${SITE_URL}/#organization` },
       },
@@ -291,7 +305,10 @@ export function buildLlmsTxt(courses: CatalogCourseSummary[]): string {
     ...LEARN_AREAS.filter((area) => area.href !== "/catalog").map((area) => `- [${area.name}](${SITE_URL}${area.href})`),
     "",
     "## Research & Standards",
-    ...AUTHORITATIVE_REFERENCES.map((ref) => `- [${ref.title}](${ref.url}) (${ref.source}): ${ref.summary}`),
+    ...AUTHORITATIVE_REFERENCES.map(
+      (ref) =>
+        `- [${sanitizeMarkdownInline(ref.title)}](${ref.url}) (${sanitizeMarkdownInline(ref.source)}): ${sanitizeMarkdownInline(ref.summary)}`,
+    ),
     "",
     "## Frequently Asked Questions",
     ...HOME_FAQS.flatMap(([q, a]) => [`### ${q}`, a, ""]),
@@ -344,7 +361,7 @@ export function buildAiFaqJson() {
   return {
     name: `${SITE_NAME} FAQ`,
     url: `${SITE_URL}/#faq`,
-    updatedAt: currentIsoDate(),
+    updatedAt: CONTENT_MODIFIED_ISO,
     items: HOME_FAQS.map(([question, answer]) => ({ question, answer })),
   };
 }
@@ -368,7 +385,7 @@ export function buildAiServiceJson() {
       "Verifiable completion certificates with QR and LinkedIn links",
     ],
     supportEmail: CONTACT_EMAIL,
-    updatedAt: currentIsoDate(),
+    updatedAt: CONTENT_MODIFIED_ISO,
   };
 }
 
@@ -404,7 +421,6 @@ export function buildRssFeedXml(courses: CatalogCourseSummary[]): string {
         `      <link>${escapeXml(item.link)}</link>`,
         `      <guid isPermaLink="true">${escapeXml(item.guid)}</guid>`,
         `      <description>${escapeXml(item.description)}</description>`,
-        `      <pubDate>${nowRfc}</pubDate>`,
         "    </item>",
       ].join("\n"),
     )

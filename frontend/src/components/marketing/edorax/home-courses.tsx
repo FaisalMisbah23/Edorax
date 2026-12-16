@@ -264,6 +264,7 @@ export function TopCourses({ courses, skills, notice }: { courses: CourseCard[];
                   placeholder="Search tracks, skills, or topics..."
                   aria-label="Search tracks, skills, or topics"
                   toolparamdescription="Keyword, technology, or skill to search for (e.g., Docker, system design, Linux)"
+                  maxLength={120}
                   autoComplete="off"
                 />
               </form>
@@ -276,8 +277,6 @@ export function TopCourses({ courses, skills, notice }: { courses: CourseCard[];
                     onClick={() => { setSortOpen(false); setFiltersOpen((open) => !open); }}
                     aria-expanded={filtersOpen}
                     aria-controls="home-course-filters"
-                    toolname="filter_edorax_catalog"
-                    tooldescription="Filter interactive tracks by price, difficulty level, or category."
                   >
                     <SlidersHorizontal size={16} aria-hidden="true" />
                     Filters
