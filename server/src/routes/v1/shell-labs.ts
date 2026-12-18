@@ -4,7 +4,7 @@ import { authenticate } from "../../middlewares/authenticate.js";
 import { userRateLimit } from "../../middlewares/rate-limit.js";
 import { requireVerified } from "../../middlewares/require-verified.js";
 import { validateBody } from "../../middlewares/validate.js";
-import { hostedCheckBody, hostedTerminalBody } from "../../validations/shell-labs.js";
+import { codespaceAuthorizeBody, codespaceExchangeBody, codespaceReportBody, hostedCheckBody, hostedTerminalBody } from "../../validations/shell-labs.js";
 
 // Shell labs for the signed-in desktop app. The app runs the checks, so the whole
 // lab (checks and solutions) is sent, as the bundled files were before.
@@ -12,6 +12,11 @@ const router = Router();
 
 // Public: names, summaries and step goals only, so the website can list the labs before sign-in.
 router.get("/public", shellLabs.listPublic);
+
+// A Codespace is not a signed-in browser: it swaps a one-time code for a token that can only report
+// this lab's steps. These two routes come before the sign-in wall and check that token themselves.
+router.post("/codespaces/exchange", userRateLimit({ scope: "codespace-exchange", max: 20 }), validateBody(codespaceExchangeBody), shellLabs.codespaceExchange);
+router.post("/codespaces/report", userRateLimit({ scope: "codespace-report", max: 120, windowMs: 10 * 60_000 }), validateBody(codespaceReportBody), shellLabs.codespaceReport);
 
 router.use(authenticate, requireVerified);
 
@@ -35,6 +40,9 @@ router.get("/hosted/sessions/:id", shellLabs.hostedStatus);
 router.post("/hosted/sessions/:id/check", hostedCheckLimiter, validateBody(hostedCheckBody), shellLabs.checkHosted);
 router.post("/hosted/sessions/:id/terminal", hostedTerminalLimiter, validateBody(hostedTerminalBody), shellLabs.hostedTerminal);
 router.delete("/hosted/sessions/:id", shellLabs.stopHosted);
+router.get("/codespaces/labs/:slug", shellLabs.codespaceLab);
+router.post("/codespaces/authorize", userRateLimit({ scope: "codespace-authorize", max: 10 }), validateBody(codespaceAuthorizeBody), shellLabs.codespaceAuthorize);
+router.get("/codespaces/labs/:slug/grade", userRateLimit({ scope: "codespace-grade", max: 30 }), shellLabs.codespaceGrade);
 router.get("/progress", shellLabs.progress);
 router.put("/progress/:slug", shellLabs.saveProgress);
 router.get("/", shellLabs.list);
