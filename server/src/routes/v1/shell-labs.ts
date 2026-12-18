@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Router } from "express";
 import * as shellLabs from "../../controllers/shell-labs.js";
 import { authenticate } from "../../middlewares/authenticate.js";
@@ -15,8 +16,17 @@ router.get("/public", shellLabs.listPublic);
 
 // A Codespace is not a signed-in browser: it swaps a one-time code for a token that can only report
 // this lab's steps. These two routes come before the sign-in wall and check that token themselves.
-router.post("/codespaces/exchange", userRateLimit({ scope: "codespace-exchange", max: 20 }), validateBody(codespaceExchangeBody), shellLabs.codespaceExchange);
-router.post("/codespaces/report", userRateLimit({ scope: "codespace-report", max: 120, windowMs: 10 * 60_000 }), validateBody(codespaceReportBody), shellLabs.codespaceReport);
+// Codespaces leave from GitHub's shared addresses, so many learners can share one IP. The exchange limit is
+// generous for that reason (a code is 256 random bits and works once, so guessing is not the worry), and the
+// report limit is counted per token, not per address.
+const codespaceTokenKey = (req: { headers: { authorization?: string } }) => createHash("sha256").update(req.headers.authorization ?? "").digest("hex").slice(0, 16);
+router.post("/codespaces/exchange", userRateLimit({ scope: "codespace-exchange", max: 60 }), validateBody(codespaceExchangeBody), shellLabs.codespaceExchange);
+router.post(
+  "/codespaces/report",
+  userRateLimit({ scope: "codespace-report", max: 120, windowMs: 10 * 60_000, keyFrom: codespaceTokenKey }),
+  validateBody(codespaceReportBody),
+  shellLabs.codespaceReport,
+);
 
 router.use(authenticate, requireVerified);
 
