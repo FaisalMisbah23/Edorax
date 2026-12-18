@@ -38,8 +38,12 @@ export default async function ShellLabPage({ params, searchParams }: { params: P
   const hosted = !lab.browser && lab.hosted && user ? await loadHostedShellLab(lab.slug) : null;
   const opensHere = lab.browser || lab.hosted;
   // A few labs can also run in the learner's own GitHub Codespace, chosen with ?runner=codespaces.
+  // For now the switch shows only to admins and mentors; anyone with the link (?runner=codespaces) can still open it.
+  // Opening the switch to every learner is a one-line change here, once the pilot has passed its live test.
   const codespaceCapable = Boolean(user) && CODESPACE_LAB_SLUGS.includes(lab.slug);
-  const inCodespace = codespaceCapable && (await searchParams).runner === "codespaces" ? await loadCodespaceShellLab(lab.slug) : null;
+  const wantsCodespace = codespaceCapable && (await searchParams).runner === "codespaces";
+  const showsSwitch = codespaceCapable && (wantsCodespace || user?.role === "ADMIN" || user?.role === "MENTOR");
+  const inCodespace = wantsCodespace ? await loadCodespaceShellLab(lab.slug) : null;
 
   return (
     <AreaPage>
@@ -68,7 +72,7 @@ export default async function ShellLabPage({ params, searchParams }: { params: P
         <AreaHero eyebrow={shellLabMeta(lab)} title={lab.title} mood="determined" intro={<Rich text={lab.scenario ?? lab.summary} />} />
       )}
 
-      {codespaceCapable && (
+      {showsSwitch && (
         <nav aria-label="Where to run this lab" className="mt-4 flex flex-wrap items-center gap-2 text-base">
           <span className="font-bold">Run it on:</span>
           <Link
