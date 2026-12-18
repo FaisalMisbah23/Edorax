@@ -33,6 +33,7 @@ const LAB = {
   setup: "echo secret-setup",
   steps: [
     { id: "install", goal: "Install it", body: "x", hints: [], checks: [{ id: "c1", label: "tree is installed", run: "dpkg -s tree", fail: "no" }], solution: "dpkg -i tree.deb", mistakes: [{ when: "true", say: "oops", repro: "true" }] },
+    { id: "second", goal: "Hold it", body: "x", hints: [], checks: [{ id: "c2", label: "it is held", run: "apt-mark showhold", fail: "no" }], solution: "apt-mark hold tree" },
     { id: "read-the-verify", goal: "Read a line", body: "x", hints: [], quiz: { question: "?", options: ["a", "b"], answer: 0, why: "y" } },
   ],
 };
@@ -118,6 +119,17 @@ describe("Codespace labs: connect and report", () => {
     expect(saved?.steps).toEqual(["install"]);
   });
 
+  it("two reports at the same moment keep both steps", async () => {
+    await prisma.shellLabProgress.deleteMany({ where: { userId, labSlug: slug } });
+    const token = await connect();
+    const report = (steps: string[]) => request(app).post("/api/v1/shell-labs/codespaces/report").set("Authorization", `Bearer ${token}`).send({ steps });
+    const answers = await Promise.all([report(["install"]), report(["second"]), report(["install", "second"]), report(["second"])]);
+    expect(answers.every((answer) => answer.status === 200)).toBe(true);
+    const saved = await prisma.shellLabProgress.findUnique({ where: { userId_labSlug: { userId, labSlug: slug } } });
+    expect([...(saved?.steps ?? [])].sort()).toEqual(["install", "second"]);
+    await prisma.shellLabProgress.deleteMany({ where: { userId, labSlug: slug } });
+  });
+
   it("the report token opens nothing else", async () => {
     const token = await connect();
     const asSession = { Authorization: `Bearer ${token}` };
@@ -145,9 +157,9 @@ describe("Codespace labs: connect and report", () => {
     const response = await request(app).get(`/api/v1/shell-labs/codespaces/labs/${slug}`).set(auth);
     expect(response.status).toBe(200);
     const text = JSON.stringify(response.body);
-    for (const secret of ["dpkg -i tree.deb", "dpkg -s tree", "secret-setup", "repro"]) expect(text).not.toContain(secret);
+    for (const secret of ["dpkg -i tree.deb", "dpkg -s tree", "apt-mark hold tree", "secret-setup", "repro"]) expect(text).not.toContain(secret);
     expect(response.body.data.template.repo).toBe(CODESPACE_LABS[slug]!.template);
-    expect(response.body.data.lab.steps).toHaveLength(2);
+    expect(response.body.data.lab.steps).toHaveLength(3);
   });
 
   it("keeps each learner's progress apart", async () => {
@@ -158,7 +170,7 @@ describe("Codespace labs: connect and report", () => {
 
 describe("Codespace labs: helpers", () => {
   it("only machine steps can be reported", () => {
-    expect([...reportableSteps(LAB as never)]).toEqual(["install"]);
+    expect([...reportableSteps(LAB as never)]).toEqual(["install", "second"]);
   });
 
   it("publicCodespaceLab strips what must stay on the server", () => {

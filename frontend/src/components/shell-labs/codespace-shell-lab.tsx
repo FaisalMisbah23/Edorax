@@ -70,22 +70,34 @@ function Quiz({ step, done, onRight }: { step: BrowserLabStep; done: boolean; on
   );
 }
 
-function GradePanel({ slug, repo, ready }: { slug: string; repo: string; ready: boolean }) {
+function GradePanel({ slug, repo }: { slug: string; repo: string }) {
   const [grade, setGrade] = useState<Grade | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  // The panel is keyed by the repository, so a new name starts empty. This also drops a late answer
+  // that belongs to an earlier request, so a slow reply can never overwrite a newer one.
+  const latest = useRef(0);
   const ask = useCallback(async () => {
+    const mine = ++latest.current;
     setBusy(true);
     setError("");
     try {
-      setGrade(await apiFetch<Grade>(`/api/v1/shell-labs/codespaces/labs/${encodeURIComponent(slug)}/grade?repo=${encodeURIComponent(repo)}`));
+      const answer = await apiFetch<Grade>(`/api/v1/shell-labs/codespaces/labs/${encodeURIComponent(slug)}/grade?repo=${encodeURIComponent(repo)}`);
+      if (mine === latest.current) setGrade(answer);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Edorax could not read the grade just now.");
+      if (mine === latest.current) setError(problem instanceof Error ? problem.message : "Edorax could not read the grade just now.");
     } finally {
-      setBusy(false);
+      if (mine === latest.current) setBusy(false);
     }
   }, [slug, repo]);
+
+  useEffect(() => {
+    const counter = latest;
+    return () => {
+      counter.current += 1; // a reply that arrives after this panel is gone, or after the name changed, is ignored
+    };
+  }, []);
 
   // While GitHub is still grading, look again by itself.
   useEffect(() => {
@@ -104,7 +116,9 @@ function GradePanel({ slug, repo, ready }: { slug: string; repo: string; ready: 
         {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
         Check my grade
       </Button>
-      {!ready && <p className="text-xs text-white/50">You can check at any time. It passes only when every step passes in GitHub Actions.</p>}
+      <p className="text-xs text-white/50">
+        This shows the GitHub Actions result of the repository named above. It is not yet tied to your Edorax account, so it does not change your progress or award anything.
+      </p>
       {error && (
         <p className="text-sm text-[#ff8a80]" role="alert">
           {error}
@@ -389,7 +403,7 @@ export function CodespaceShellLab({ lab, template, initialDone }: { lab: Browser
             </li>
           </ol>
 
-          <GradePanel slug={lab.slug} repo={repo} ready={allDone} />
+          <GradePanel key={repo} slug={lab.slug} repo={repo} />
         </div>
       </div>
     </section>

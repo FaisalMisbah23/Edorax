@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../db/prisma.js";
-import { BadRequestError, NotFoundError, UnauthorizedError } from "../utils/errors.js";
+import { rateLimitsEnabled } from "../config/env.js";
+import { slidingWindowAllows } from "../middlewares/rate-limit.js";
+import { BadRequestError, NotFoundError, TooManyRequestsError, UnauthorizedError } from "../utils/errors.js";
 
 // A shell lab the learner runs in THEIR OWN GitHub Codespace, on their own repository and their own
 // free hours. Edorax never creates or embeds a Codespace and never holds a GitHub token. It does
@@ -116,20 +118,31 @@ export function reportableSteps(lab: LabData): Set<string> {
 /** Adds passed steps to the learner's saved progress for this lab. It never removes a step. */
 export async function reportCodespaceSteps(token: string, steps: unknown): Promise<{ lab: string; steps: string[] }> {
   const { userId, slug } = await reporter(token);
+  // Counted per learner and lab, once the token is known: a bounded key an attacker cannot multiply,
+  // and one that learners sharing GitHub's outbound addresses do not spend between them.
+  if (rateLimitsEnabled && !slidingWindowAllows(`codespace-report:${userId}:${slug}`, 120, 10 * 60_000)) {
+    throw new TooManyRequestsError("This Codespace is reporting too often. It will catch up in a few minutes.");
+  }
   if (!Array.isArray(steps) || steps.length > 100 || steps.some((step) => typeof step !== "string")) {
     throw new BadRequestError("steps must be a short list of step ids");
   }
   const allowed = reportableSteps(await loadLab(slug));
   const reported = [...new Set(steps as string[])].filter((id) => allowed.has(id));
-  const current = (await prisma.shellLabProgress.findUnique({ where: { userId_labSlug: { userId, labSlug: slug } }, select: { steps: true } }))?.steps ?? [];
-  const merged = [...new Set([...current, ...reported])];
-  if (merged.length !== current.length) {
-    await prisma.shellLabProgress.upsert({
-      where: { userId_labSlug: { userId, labSlug: slug } },
-      create: { userId, labSlug: slug, steps: merged },
-      update: { steps: merged },
-    });
-  }
+  // Read, merge and write under one lock per learner and lab, so two reports at once cannot each read the
+  // old list and the later write drop the earlier one's step.
+  const merged = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}), hashtext(${slug}))`;
+    const current = (await tx.shellLabProgress.findUnique({ where: { userId_labSlug: { userId, labSlug: slug } }, select: { steps: true } }))?.steps ?? [];
+    const next = [...new Set([...current, ...reported])];
+    if (next.length !== current.length) {
+      await tx.shellLabProgress.upsert({
+        where: { userId_labSlug: { userId, labSlug: slug } },
+        create: { userId, labSlug: slug, steps: next },
+        update: { steps: next },
+      });
+    }
+    return next;
+  });
   return { lab: slug, steps: merged };
 }
 
