@@ -337,8 +337,8 @@ describe("leaderboards", () => {
     const ready = (await board()).body.data;
     expect(ready).toMatchObject({ status: "ready", groupSize: 2, you: { rank: 1, xp: 155 }, lastWeek: null });
     expect(ready.entries).toEqual([
-      { rank: 1, name: "Test L.", xp: 155, isYou: true },
-      { rank: 2, name: "Ada L.", xp: 100, isYou: false },
+      { rank: 1, name: "Test L.", xp: 155, isYou: true, tier: "BRONZE", avatarUrl: null },
+      { rank: 2, name: "Ada L.", xp: 100, isYou: false, tier: "BRONZE", avatarUrl: null },
     ]);
     expect(JSON.stringify(ready)).not.toContain("Shy");
     expect(JSON.stringify(ready)).not.toContain("@");
@@ -476,9 +476,9 @@ describe("leaderboards", () => {
     expect(view.lastWeek).toEqual({
       weekStart: dateToDayKey(lastWeek),
       winners: [
-        { rank: 1, name: "Gold W.", xp: 90, isYou: false },
-        { rank: 2, name: "Test L.", xp: 60, isYou: true },
-        { rank: 3, name: "Bronze W.", xp: 30, isYou: false },
+        { rank: 1, name: "Gold W.", xp: 90, isYou: false, tier: "BRONZE", avatarUrl: null },
+        { rank: 2, name: "Test L.", xp: 60, isYou: true, tier: "BRONZE", avatarUrl: null },
+        { rank: 3, name: "Bronze W.", xp: 30, isYou: false, tier: "BRONZE", avatarUrl: null },
       ],
     });
     expect(await prisma.leaderboardPlacement.count({ where: { courseId: fx.course.id, weekKey: lastWeek } })).toBe(3);
